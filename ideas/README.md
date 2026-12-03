@@ -4,6 +4,7 @@ One file per idea, using the template in the root README. Status is the first li
 
 | File | Status | Raised by |
 |---|---|---|
+| `token-weighted-governance.md` | building | Thomas |
 | `decision-ladder.md` | exploring | Thomas |
 | `single-view-of-arrow.md` | exploring | Thomas, Gavin |
 | `weighted-voting.md` | prototyping | Thomas, Gavin |

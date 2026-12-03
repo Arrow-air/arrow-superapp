@@ -9,6 +9,7 @@ import AppFooter from './frame/AppFooter.vue';
 import GlobalDrawer from './frame/GlobalDrawer.vue';
 import ThreadPanel from './modules/threads/ThreadPanel.vue';
 import SignInDialog from './frame/SignInDialog.vue';
+import LinkWallet from './modules/wallet/LinkWallet.vue';
 import { session } from './lib/session';
 import { useWorkspace } from './frame/useWorkspace';
 
@@ -62,6 +63,7 @@ watch(
     <AppFooter />
   </div>
   <SignInDialog />
+  <LinkWallet />
   <div v-if="session.notice" class="notice" role="status" @click="session.notice = ''">{{ session.notice }}</div>
   </div>
 </template>

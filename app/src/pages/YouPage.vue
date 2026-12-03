@@ -9,6 +9,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import Icon from '../frame/Icon.vue';
 import ProfileCard from '../modules/registry/ProfileCard.vue';
+import WalletsCard from '../modules/wallet/WalletsCard.vue';
 import { matchedFrom, matchesFor } from '../modules/registry/matching';
 import { DISCORD_INVITE, WELCOME_CALL, firstName, greeting, helloDraft, useTick } from '../modules/registry/you';
 import { deleteMyProfile, myProfile, type Card, type Person } from '../lib/registry';
@@ -161,6 +162,7 @@ const card = computed<Card | null>(() => {
         <p class="lede">Tell us what you want to build and what you can do. Three minutes, one question at a time, and a person on the core team reads it.</p>
         <RouterLink class="btn primary lg" to="/join">Fill in your profile</RouterLink>
       </template>
+      <WalletsCard class="start-wallets" />
     </div>
 
     <div v-else class="you">
@@ -237,6 +239,8 @@ const card = computed<Card | null>(() => {
           </div>
         </section>
 
+        <WalletsCard />
+
         <section class="sec" aria-labelledby="r-h">
           <h2 id="r-h">Your record</h2>
           <ul class="tl" data-record>
@@ -280,6 +284,8 @@ const card = computed<Card | null>(() => {
 .state { padding: 24px 0; color: var(--fg-muted); }
 .start { max-width: 560px; padding: 20px 0; }
 .start .btn { margin-top: 16px; }
+.start-wallets { margin-top: 36px; }
+.start .start-wallets .btn { margin-top: 0; }
 .you { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; max-width: 1180px; }
 .col { min-width: 0; }
 .title { margin: 0; color: var(--fg); font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }

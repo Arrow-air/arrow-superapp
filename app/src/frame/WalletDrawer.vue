@@ -2,19 +2,28 @@
 import { computed, ref } from 'vue';
 import Drawer from './Drawer.vue';
 import {
-  activity, contributor, formatMoney, holdings, quote, quoteValue, shortAddress, type Quote,
+  activity, contributor, formatMoney, quote, quoteValue, shortAddress, type Quote,
 } from './account';
+import { myArrow, myLinks, wallets } from '../modules/wallet/wallet';
 
 // The contributor's wallet in detail: identity, total value, holdings and
-// recent activity. Mock data from account.ts.
+// recent activity. The ARROW is what the wallets linked in this browser hold
+// (modules/wallet); the activity is mock data from account.ts.
 const open = defineModel<boolean>('open', { required: true });
 
-const total = computed(() => holdings.reduce((sum, h) => sum + quoteValue(h.amount, h.symbol, quote.value), 0));
+const holdings = computed(() => [{ symbol: 'ARROW', name: 'Arrow', amount: myArrow.value }]);
+const total = computed(() => holdings.value.reduce((sum, h) => sum + quoteValue(h.amount, h.symbol, quote.value), 0));
+const address = computed(() => myLinks.value[0]?.address ?? '');
+const handle = computed(() => (myLinks.value.length ? `Demo visitor · ${myLinks.value.length} ${myLinks.value.length === 1 ? 'wallet' : 'wallets'} linked` : contributor.handle));
+function linkWallet() {
+  open.value = false;
+  wallets.linkOpen = true;
+}
 
 const copied = ref(false);
 async function copyAddress() {
   try {
-    await navigator.clipboard.writeText(contributor.address);
+    await navigator.clipboard.writeText(address.value);
     copied.value = true;
     setTimeout(() => (copied.value = false), 1500);
   } catch { /* clipboard unavailable */ }
@@ -27,11 +36,14 @@ async function copyAddress() {
       <span class="avatar" aria-hidden="true">{{ contributor.name.slice(0, 1) }}</span>
       <div class="who">
         <span class="name">{{ contributor.name }}</span>
-        <span class="handle">{{ contributor.handle }}</span>
+        <span class="handle">{{ handle }}</span>
       </div>
-      <button class="address" type="button" :aria-label="`Copy address ${contributor.address}`" @click="copyAddress">
-        <span class="mono">{{ shortAddress(contributor.address) }}</span>
+      <button v-if="address" class="address" type="button" :aria-label="`Copy address ${address}`" @click="copyAddress">
+        <span class="mono">{{ shortAddress(address) }}</span>
         <span class="copy-state">{{ copied ? 'Copied' : 'Copy' }}</span>
+      </button>
+      <button v-else class="address" type="button" data-drawer-link @click="linkWallet">
+        <span>Link a wallet</span>
       </button>
     </div>
 

@@ -6,6 +6,7 @@ import Menu from './Menu.vue';
 import WalletDrawer from './WalletDrawer.vue';
 import logomark from '../assets/arrow-logomark-white.svg';
 import { contributor, formatMoney, quote, quoteValue, type Quote } from './account';
+import { arrowAmount, myArrow } from '../modules/wallet/wallet';
 import Avatar from '../modules/threads/Avatar.vue';
 import { remote } from '../lib/backend';
 import { session, signOut } from '../lib/session';
@@ -13,8 +14,9 @@ import { session, signOut } from '../lib/session';
 // Top right: the dashboard button on its own, then a toolbar (after coss ui
 // Toolbar) holding the balance with its quote select, and the contributor,
 // which opens the wallet drawer.
-const arrow = computed(() => contributor.arrow.toLocaleString('en-US'));
-const money = (q: Quote) => formatMoney(quoteValue(contributor.arrow, 'ARROW', q), q);
+// The demo's balance: the ARROW in the wallets linked in this browser.
+const arrow = computed(() => arrowAmount(myArrow.value));
+const money = (q: Quote) => formatMoney(quoteValue(myArrow.value, 'ARROW', q), q);
 const value = computed(() => money(quote.value));
 const quotes = computed(() =>
   (['USDC', 'ETH'] as Quote[]).map((q) => ({ id: q, label: q, hint: money(q) })),
