@@ -3,6 +3,7 @@ import { onBeforeUnmount, ref } from 'vue';
 import type { Role } from '../modules/threads/weights';
 import { resetDemo, state, touched } from '../modules/threads/store';
 import { resetDemoWallets, wallets } from '../modules/wallet/wallet';
+import { resetDemoGovernance } from '../modules/governance/governance';
 import { registryDemo, resetRegistryDemo, setDemoSignedOut } from '../lib/registry';
 import { forgetDraft } from '../modules/registry/join';
 import { loadCommunity } from '../modules/registry/community';
@@ -30,6 +31,7 @@ function reset() {
   if (confirm('Reset the demo? Your votes, replies, new threads, decisions, profile and linked wallets in this browser are cleared.')) {
     resetDemo();
     resetDemoWallets();
+    resetDemoGovernance();
     // The registry's sample people, and the visitor's own profile and join answers.
     resetRegistryDemo();
     void loadCommunity(true);

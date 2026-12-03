@@ -31,10 +31,13 @@ const { project } = useWorkspace();
 const base = computed(() => `/${project.value?.id ?? 'quiver'}`);
 const openThreads = computed(() => projectThreads.value.filter(isOpen).length);
 // The GitHub line for the project on screen: Quiver's claimable tasks, Longshot's open issues.
+// The DAO's votes aren't GitHub work, so it has no line.
 const github = computed(() =>
-  project.value?.id === 'longshot'
-    ? { at: lsGeneratedAt, n: lsOpenIssues.length, label: 'open issues', to: '/longshot/work/github' }
-    : { at: generatedAt, n: tasks.filter((t) => t.claimable).length, label: 'claimable tasks', to: '/quiver/work/tasks' },
+  project.value?.id === 'dao'
+    ? undefined
+    : project.value?.id === 'longshot'
+      ? { at: lsGeneratedAt, n: lsOpenIssues.length, label: 'open issues', to: '/longshot/work/github' }
+      : { at: generatedAt, n: tasks.filter((t) => t.claimable).length, label: 'claimable tasks', to: '/quiver/work/tasks' },
 );
 
 </script>
@@ -45,8 +48,10 @@ const github = computed(() =>
       <SessionStatus v-if="remote" />
       <DemoMenu v-else />
       <span class="sep hide-sm" aria-hidden="true"></span>
-      <span class="stat hide-sm"><Icon name="sync" :size="11" /> GitHub data from {{ shortDate(github.at) }}</span>
-      <span class="sep hide-md" aria-hidden="true"></span>
+      <template v-if="github">
+        <span class="stat hide-sm"><Icon name="sync" :size="11" /> GitHub data from {{ shortDate(github.at) }}</span>
+        <span class="sep hide-md" aria-hidden="true"></span>
+      </template>
       <template v-if="freeze.active.value">
         <RouterLink class="stat freeze" :to="freeze.path" :data-level="freeze.level.value" :title="freeze.at.value ? `Design freeze for ${freeze.version}: ${freeze.when.value}` : `${freeze.version} design frozen`">
           <i aria-hidden="true"></i>{{ freeze.frozen.value ? `${freeze.version} design frozen` : `${freeze.version} design freeze in ${freeze.label.value}` }}
@@ -56,7 +61,7 @@ const github = computed(() =>
       <RouterLink class="stat link hide-md" :to="`${base}/discussion/all`">
         <Icon name="vote" :size="11" /> {{ openThreads }} open threads
       </RouterLink>
-      <RouterLink class="stat link hide-md" :to="github.to">
+      <RouterLink v-if="github" class="stat link hide-md" :to="github.to">
         <Icon name="coin" :size="11" /> {{ github.n }} {{ github.label }}
       </RouterLink>
       <span class="sep hide-md" aria-hidden="true"></span>

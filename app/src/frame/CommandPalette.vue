@@ -46,7 +46,7 @@ const all = computed<Section[]>(() => [
       id: `project:${p.id}`,
       label: p.label,
       hint: [p.kind, defaultVersion(p)?.code].filter(Boolean).join(' · '),
-      icon: (p.id === 'longshot' ? 'battery' : p.id === 'community' ? 'people' : 'plane') as IconName,
+      icon: (p.id === 'longshot' ? 'battery' : p.id === 'community' ? 'people' : p.id === 'dao' ? 'vote' : 'plane') as IconName,
       action: 'Switch project',
       run: () => router.push(homePath(p)),
     })),

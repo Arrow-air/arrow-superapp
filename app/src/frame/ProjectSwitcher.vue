@@ -40,7 +40,7 @@ function switchProject(id: string) {
           <span class="thumb" aria-hidden="true">
             <img v-if="project?.thumb" :src="project.thumb" alt="" width="48" height="21" />
             <span v-else-if="project?.id === 'longshot'" class="sketch pack"></span>
-            <span v-else-if="project?.id === 'community'" class="sketch people"></span>
+            <span v-else-if="project?.id === 'community' || project?.id === 'dao'" class="sketch people"></span>
             <span v-else class="sketch"></span>
           </span>
           <span class="name">{{ project?.label ?? 'Select project' }}</span>

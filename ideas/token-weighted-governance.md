@@ -1,5 +1,5 @@
 # Token-weighted governance in the app
-Status: building (the wallet link); the votes wait on five answers from Thomas
+Status: building. Built on the branch: the wallet link and Arrow's binding votes (Snapshot's rules, here). Open: the weight cap, engineering calls in threads, the funding flow, bonded ARROW, and where to ratify.
 Raised by: Thomas, Kompakt voice, 2026-12-03 07:10
 
 ## The idea
@@ -25,14 +25,40 @@ This sharpens `weighted-voting.md`. On 2026-09-18 Thomas put it as "token for fu
   - `e2e/wallet-local.cjs`, the API against a local Supabase: 39 checks.
   - `e2e/wallet-local-ui.cjs`, the browser against the same local stack.
 
+## Built: Arrow's binding votes (Dec 3, on hex/two-seat)
+Snapshot refuses arrowair.eth's proposals, so the DAO had no vote. The Arrow DAO workspace (`/dao/proposals`) runs Snapshot's rules here.
+- **The rules.** 15,000 ARROW to propose. Voting opens a day after a proposal is made and runs 7 days. The quorum is 2M, counting every choice, Abstain included. For/Against/Abstain passes when For beats Against with quorum; named choices are won by the most ARROW.
+- **Weights.** At the moment a proposal is made, the database (http extension, public RPC nodes) reads the latest Ethereum block and the Optimism block at the same second. At those blocks it reads every linked wallet's ARROW on Ethereum, on Optimism, and vested-but-unclaimed in the Optimism escrows, then stores the numbers. An account votes with the wallets it had linked then. Checked against Snapshot's own scorer at the same block: identical.
+- **Recusal.** Anyone a proposal pays, or whose company it pays, sits out: refused at the vote and dropped from the tally if the affiliation comes later. Members list their companies; a lead can add them.
+- **Public.** Proposals, the two blocks, every wallet's numbers and every ballot are public, and there is a JSON export per proposal. The app's database admins could still edit rows, so results should also be archived somewhere public at close (open: GitHub).
+- **Withdrawing.** The author can withdraw before voting opens; a lead can withdraw any time before it closes, saying why.
+- **Not yet.** The cap (question 1), bonded ARROW, engineering votes inside threads (question 2), and the funding flow (question 3). The SQL keeps a `cap` slot in each proposal's rules, empty for now, so the ratification vote runs under the old rules.
+- **Tested.**
+  - `e2e/governance.cjs` (demo): 24 checks.
+  - `e2e/governance-local.cjs` (API, real chains): 40 checks.
+  - `e2e/governance-local-ui.cjs` (browser, real chains): 15 checks.
+
+## Bonded ARROW: a proposal (Thomas's idea, Dec 3)
+- **The rule.** ARROW locked in an AIP-009 manufacturer bond counts double on build and engineering votes: design and build choices, quality and build standards. It counts once everywhere else.
+- **Where it never applies.** Funding, rules and AIPs, leads, and bond, slashing or commission terms. Bonders are the affected party there, and a manufacturer sits out a vote to slash their own bond.
+- **Only real bonds.** It must be on-chain and slashable by the DAO, bonded before the vote opens, with an exit notice longer than a vote (14 days).
+- **The cap applies after the boost.**
+- **Why.** Bonders carry the risk of a bad build and know the build best, and a real say gives a manufacturer a reason to bond.
+- **Plainly.** Today the only would-be bonders are JPL (Thomas) and Julius's shop, so the boost mostly doubles Thomas's weight on build votes. That's why the cap matters.
+- **Order of work.** The bond contract (deposit, exit notice, slashing by the treasury Safe) comes first; until it exists nobody has a boost.
+- **Options sent.** Double (my pick), 1.5 times, more weight for a longer lock (up to 3 times), or no boost.
+
+## Ratifying: where
+Snapshot isn't dead, it's paywalled. Its sequencer lets a free space create proposals only on its premium (free) networks, and a space on Snapshot Plus credits (0.008 ETH a proposal, 0.0004 ETH a vote) or Pro ($600 a month) skips the check. One ratification vote on Snapshot would cost about $30 to $50. It would let the venue the bylaws vote set approve the new one, instead of the app approving itself. Thomas said ratify on the app; this is on his Kompakt as a choice.
+
 ## Proposed: the votes (phase 2, after Thomas's answers)
-Five choices are on Thomas's Kompakt (2026-12-03). My pick is first in each. Answered so far: 4.
+Five choices are on Thomas's Kompakt (2026-12-03). My pick is first in each. Answered so far: 4 and 5.
 
 1. **One account's weight.** Cap any one account at a third of the votes cast. The alternatives are just under half, or no cap (1 ARROW = 1 vote). Uncapped, Thomas decides every vote alone. A cap only binds an honest holder: a holder who wants around it can split tokens across accounts. As a public pre-commitment it still does what matters here.
 2. **Engineering calls.** The token vote picks among a thread's options, and the lead may block one only for safety, in writing (the existing override flag, with its reason). The alternatives are no veto, or AIP-006 as now (the lead decides, the vote advises). On a crewed aircraft the manufacturer signs the statement of compliance (21.190(d)), so a vote shouldn't overrule an airworthiness call.
 3. **Funding without set budgets.** Full 7-day votes for what to build: a project, its lead and its total budget. Inside a project, each grant or bounty passes in 3 days unless 500K ARROW (0.5% of supply, Lido's Easy Track level) objects; an objection makes it a full vote. The alternatives are a full vote on everything (it stalls at 3 to 10 voters), or keeping monthly caps.
 4. **Votes that pay the voter. Decided (Thomas, Dec 3): they sit out.** Anyone a vote pays, or whose company it pays, sits out, in code, for everyone. Every funding vote names its payee, and the app keeps who is affiliated with which company (JPL, JW and so on): a member's own statement, which a lead can add to. Thomas already sat these out by habit; the 2025 OTC vote still counted the buyer's own tokens.
-5. **When it binds.** Run the app's votes as advice for a month, with the signers paying what passes by convention, then write the AIP from what worked. The alternative is drafting the AIP now.
+5. **When it binds. Decided (Thomas, Dec 3): now.** Snapshot stopped taking arrowair.eth's proposals: its sequencer refuses a free space whose strategies use a network outside its premium list ("space is using a non-premium network"), Optimism is outside it, and two of the space's three strategies are on Optimism. The last proposal was Sep 3. So the app becomes the main governance layer now, with Snapshot's rules (15,000 ARROW to propose, a 2M quorum, a 1-day delay, a 7-day vote, the same voting power), and an AIP ratifies the move. Snapshot Plus credits (0.008 ETH a proposal, 0.0004 ETH a vote) would lift the gate, so the ratification could also run on Snapshot itself for about $30–50; that choice is with Thomas.
 
 Mechanics I'd use under any answers:
 - **How a vote runs.** A vote opens on a thread's top-level options. It records the Ethereum block it opened at and reads every linked wallet's ARROW at that block once, storing it so the tally can be reproduced. It counts the ARROW each account had linked at that moment, and runs 7 days with a 2M quorum, as Snapshot does.

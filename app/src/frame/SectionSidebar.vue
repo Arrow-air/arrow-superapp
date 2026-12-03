@@ -4,6 +4,7 @@ import Icon from './Icon.vue';
 import { useWorkspace } from './useWorkspace';
 import { sidebarCollapsed as collapsed, toggleSidebar } from './layout';
 import { communitySidebar, type SideGroup } from '../modules/registry/community';
+import { daoSidebar } from '../modules/governance/governance';
 
 const { project, tab, item, base, route } = useWorkspace();
 
@@ -11,6 +12,7 @@ const { project, tab, item, base, route } = useWorkspace();
 // and the taxonomy, with counts from the registry.
 const groups = computed<(SideGroup & { sortable?: boolean })[]>(() => {
   if (project.value?.id === 'community') return communitySidebar(route, typeof route.query.from === 'string' ? `view:${route.query.from}` : undefined);
+  if (project.value?.id === 'dao') return daoSidebar(route);
   return (tab.value?.groups ?? []).map((g) => ({
     id: g.id, label: g.label, sortable: g.sortable,
     items: g.items.map((i) => ({ id: i.id, label: i.label, icon: i.icon, to: `${base.value}/${tab.value!.id}/${i.id}`, active: i.id === item.value?.id })),

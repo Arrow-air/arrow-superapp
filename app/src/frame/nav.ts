@@ -13,6 +13,7 @@ import { ref } from 'vue';
 import { isZone, item, type Project, type Tab, type Version } from './navkit';
 import { longshot } from '../projects/longshot/nav';
 import { community } from '../projects/community/nav';
+import { dao } from '../projects/dao/nav';
 
 export * from './navkit';
 
@@ -232,7 +233,7 @@ const quiver: Project = {
   home: 'overview/v1-1',
 };
 
-export const projects: Project[] = [quiver, longshot, community];
+export const projects: Project[] = [quiver, longshot, community, dao];
 /** Quiver's tabs, for the pages that are only Quiver's. */
 export const tabs = quiverTabs;
 
