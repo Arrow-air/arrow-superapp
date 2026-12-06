@@ -14,7 +14,7 @@ This sharpens `weighted-voting.md`. On 2026-09-18 Thomas put it as "token for fu
 - **Who holds.** About 76M ARROW sits in the treasury Safe. Thomas held about 12M in April (10.67M on Optimism plus the 1.33M OTC purchase): roughly half of all ARROW outside the treasury.
 - **The precedent.** Hex's Oct 2026 governance research found founder dominance to be the largest legitimacy risk (ENS 2026: a founder voting about half of active supply decided lawfully and set off a crisis). For small DAOs funding engineering, its evidence favors accountable leads with bounded budgets plus holder objection and veto rights, over holders actively allocating everything.
 
-## Built: the wallet link (phase 1, on hex/two-seat)
+## Built: the wallet link (phase 1, on hex/arrow-dao)
 - **One signature.** From Your Arrow, the wallet signs a Sign in with Ethereum message whose statement names the account and carries a one-time code. Supabase Auth (GoTrue) checks the signature. The wallet's identity then moves onto the account, so Sign in with Ethereum opens that account from then on. `supabase/migrations/20261203000000_sa_wallets.sql` has the flow and the reasons for each step.
 - **A wallet that isn't in the browser.** A hardware wallet, a phone, or a key kept offline: the app shows the message to sign there and takes the signature back within 10 minutes.
 - **Weight is read, not frozen.** A vote will read the wallet's ARROW when it opens, through Snapshot's scorer with the space's own strategies. Your Arrow shows the same number now. Moving tokens moves their vote, and nothing counts twice.
@@ -25,7 +25,7 @@ This sharpens `weighted-voting.md`. On 2026-09-18 Thomas put it as "token for fu
   - `e2e/wallet-local.cjs`, the API against a local Supabase: 39 checks.
   - `e2e/wallet-local-ui.cjs`, the browser against the same local stack.
 
-## Built: Arrow's binding votes (Dec 3, on hex/two-seat)
+## Built: Arrow's binding votes (Dec 3, on hex/arrow-dao)
 Snapshot refuses arrowair.eth's proposals, so the DAO had no vote. The Arrow DAO workspace (`/dao/proposals`) runs Snapshot's rules here.
 - **The rules.** 15,000 ARROW to propose. Voting opens a day after a proposal is made and runs 7 days. The quorum is 2M, counting every choice, Abstain included. For/Against/Abstain passes when For beats Against with quorum; named choices are won by the most ARROW.
 - **Weights.** At the moment a proposal is made, the database (http extension, public RPC nodes) reads the latest Ethereum block and the Optimism block at the same second. At those blocks it reads every linked wallet's ARROW on Ethereum, on Optimism, and vested-but-unclaimed in the Optimism escrows, then stores the numbers. An account votes with the wallets it had linked then. Checked against Snapshot's own scorer at the same block: identical.

@@ -9,7 +9,7 @@ type: Governance
 created: 2026-12-03
 ---
 
-<!-- Draft by Hex for Thomas (Dec 3 2026), from what the branch hex/two-seat builds. Bracketed items wait on his choices. Not posted. -->
+<!-- Draft by Hex for Thomas (Dec 3 2026), from what the branch hex/arrow-dao builds. Bracketed items wait on his choices. Not posted. -->
 
 ## Abstract
 
