@@ -3,6 +3,7 @@
 // new thread, a lead decision funded as a bounty, a member claiming it.
 //   BASE=http://localhost:4331 SUPA=http://127.0.0.1:55321 ANON=… SERVICE=… node e2e/live.cjs
 const { chromium } = require('playwright-core');
+const { fixedPrices } = require('./price-mocks.cjs');
 const fs = require('node:fs');
 const { BASE, SUPA, ANON, SERVICE } = process.env;
 const exe = ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium'].find((p) => fs.existsSync(p));
@@ -38,6 +39,7 @@ async function signIn(p, email) {
   const leadId = await makeUser(users.lead, 'Test Lead');
   const memberId = await makeUser(users.member, 'Test Member');
   const b = await chromium.launch({ executablePath: exe });
+  fixedPrices(b); // the price hosts answer with fixed prices (e2e/price-mocks.cjs)
   const ctx = await b.newContext({ viewport: { width: 1280, height: 860 } });
   const p = await ctx.newPage();
   p.on('dialog', (d) => d.accept());

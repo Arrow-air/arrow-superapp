@@ -1,4 +1,5 @@
 import { ref, watch } from 'vue';
+import { arrowRate, ethRate } from '../lib/prices';
 
 // The demo visitor: no account, no wallet linked, no history. Identity and
 // wallets plug in later; until then nothing here should look like a balance.
@@ -19,22 +20,31 @@ export const activity: { id: string; kind: 'in' | 'out'; label: string; detail: 
 // snapshot taken at build time.
 export const network = { name: 'Demo', connected: false };
 
-// USDC per ARROW is the AIP-010 policy rate (effective $0.20/token), not a
-// market price. The ETH price is a placeholder.
-export const USDC_PER_ARROW = 0.2;
-export const USDC_PER_ETH = 2500;
-const USDC_PER: Record<string, number> = { ARROW: USDC_PER_ARROW, USDC: 1, ETH: USDC_PER_ETH };
+// What one of each token is worth in US dollars: ARROW and ETH at market
+// prices (lib/prices.ts), USDC as a dollar. When a refresh fails that's the
+// last known price; for ARROW with no price at all, AIP-010's policy rate.
+// Wherever a value shows, a line beside it says which price it used.
+function usdPer(symbol: string): number | null {
+  if (symbol === 'USDC') return 1;
+  if (symbol === 'ARROW') return arrowRate.value.usd;
+  if (symbol === 'ETH') return ethRate.value?.usd ?? null;
+  return null;
+}
 
 export type Quote = 'USDC' | 'ETH';
 
-// Value of an amount of any held token, in the chosen quote currency.
-export function quoteValue(amount: number, symbol: string, q: Quote) {
-  const usdc = amount * (USDC_PER[symbol] ?? 0);
-  return q === 'USDC' ? usdc : usdc / USDC_PER_ETH;
+// Value of an amount of any held token, in the chosen quote currency. Null
+// when a price it needs hasn't loaded (anything in ETH before an ETH price).
+export function quoteValue(amount: number, symbol: string, q: Quote): number | null {
+  const usd = usdPer(symbol);
+  const per = q === 'USDC' ? 1 : usdPer('ETH');
+  return usd === null || !per ? null : (amount * usd) / per;
 }
 // How amounts read on screen. No uppercase tickers: USDC shows as dollars,
-// ETH with the ether sign, and ARROW as the word "Arrow".
-export function formatMoney(n: number, symbol: string, signed = false) {
+// ETH with the ether sign, and ARROW as the word "Arrow". A value with no
+// price shows as a dash.
+export function formatMoney(n: number | null, symbol: string, signed = false) {
+  if (n === null) return '—';
   const sign = signed && n > 0 ? '+' : n < 0 ? '−' : '';
   const abs = Math.abs(n);
   if (symbol === 'USDC') return `${sign}$${abs.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

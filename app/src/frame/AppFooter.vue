@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import Icon from './Icon.vue';
 import { computed } from 'vue';
-import { formatMoney, network, quote, quoteValue, type Quote } from './account';
+import { quote, type Quote } from './account';
+import { arrowLine, arrowNote, arrowRate, usd, usePrices } from '../lib/prices';
 import { generatedAt, shortDate, tasks } from '../data/quiver';
 import { lsGeneratedAt, lsOpenIssues } from '../projects/longshot/github';
 import { isOpen, projectThreads } from '../modules/threads/store';
@@ -15,6 +16,9 @@ import logomark from '../assets/arrow-logomark-white.svg';
 import { theme, type Theme } from './theme';
 const freeze = useFreeze();
 import type { IconName } from './icons';
+// Arrow's market price, with where it's from on hover (lib/prices.ts). When
+// it isn't the current market price, a word beside it says so.
+usePrices();
 
 const themes: { id: Theme; label: string; icon: IconName }[] = [
   { id: 'system', label: 'System', icon: 'monitor' },
@@ -31,10 +35,13 @@ const { project } = useWorkspace();
 const base = computed(() => `/${project.value?.id ?? 'quiver'}`);
 const openThreads = computed(() => projectThreads.value.filter(isOpen).length);
 // The GitHub line for the project on screen: Quiver's claimable tasks, Longshot's open issues.
+// The DAO's votes aren't GitHub work, so it has no line.
 const github = computed(() =>
-  project.value?.id === 'longshot'
-    ? { at: lsGeneratedAt, n: lsOpenIssues.length, label: 'open issues', to: '/longshot/work/github' }
-    : { at: generatedAt, n: tasks.filter((t) => t.claimable).length, label: 'claimable tasks', to: '/quiver/work/tasks' },
+  project.value?.id === 'dao'
+    ? undefined
+    : project.value?.id === 'longshot'
+      ? { at: lsGeneratedAt, n: lsOpenIssues.length, label: 'open issues', to: '/longshot/work/github' }
+      : { at: generatedAt, n: tasks.filter((t) => t.claimable).length, label: 'claimable tasks', to: '/quiver/work/tasks' },
 );
 
 </script>
@@ -45,8 +52,10 @@ const github = computed(() =>
       <SessionStatus v-if="remote" />
       <DemoMenu v-else />
       <span class="sep hide-sm" aria-hidden="true"></span>
-      <span class="stat hide-sm"><Icon name="sync" :size="11" /> GitHub data from {{ shortDate(github.at) }}</span>
-      <span class="sep hide-md" aria-hidden="true"></span>
+      <template v-if="github">
+        <span class="stat hide-sm"><Icon name="sync" :size="11" /> GitHub data from {{ shortDate(github.at) }}</span>
+        <span class="sep hide-md" aria-hidden="true"></span>
+      </template>
       <template v-if="freeze.active.value">
         <RouterLink class="stat freeze" :to="freeze.path" :data-level="freeze.level.value" :title="freeze.at.value ? `Design freeze for ${freeze.version}: ${freeze.when.value}` : `${freeze.version} design frozen`">
           <i aria-hidden="true"></i>{{ freeze.frozen.value ? `${freeze.version} design frozen` : `${freeze.version} design freeze in ${freeze.label.value}` }}
@@ -56,7 +65,7 @@ const github = computed(() =>
       <RouterLink class="stat link hide-md" :to="`${base}/discussion/all`">
         <Icon name="vote" :size="11" /> {{ openThreads }} open threads
       </RouterLink>
-      <RouterLink class="stat link hide-md" :to="github.to">
+      <RouterLink v-if="github" class="stat link hide-md" :to="github.to">
         <Icon name="coin" :size="11" /> {{ github.n }} {{ github.label }}
       </RouterLink>
       <span class="sep hide-md" aria-hidden="true"></span>
@@ -69,8 +78,9 @@ const github = computed(() =>
     </div>
 
     <div class="side">
-      <span class="stat price hide-sm" title="Arrow at the AIP-010 rate">
-        <span class="coin arrow" aria-hidden="true"><img :src="logomark" alt="" /></span>{{ formatMoney(quoteValue(1, 'ARROW', 'USDC'), 'USDC') }}
+      <span class="stat price hide-sm" :title="arrowLine()" :data-kind="arrowRate.kind" data-arrow-price>
+        <span class="coin arrow" aria-hidden="true"><img :src="logomark" alt="" /></span>{{ usd(arrowRate.usd) }}
+        <span v-if="arrowNote()" class="price-note">{{ arrowNote() }}</span>
       </span>
       <span class="sep hide-sm" aria-hidden="true"></span>
       <a class="stat link hide-sm" href="https://discord.com/invite/arrow" target="_blank" rel="noopener"><Icon name="discord" :size="12" /> Community Support</a>
@@ -164,6 +174,8 @@ const github = computed(() =>
 .socials a:hover { background: var(--surface-hover); color: var(--fg); }
 
 .price { font-family: var(--font-mono); color: var(--fg-2); }
+.price-note { font-family: var(--font-sans); color: var(--fg-muted); }
+.price[data-kind='policy'] .price-note { color: var(--amber-11); }
 .coin {
   display: grid;
   place-items: center;

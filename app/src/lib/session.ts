@@ -57,7 +57,13 @@ async function onUser(user: { id: string; email?: string } | null) {
   session.member = null;
   if (user && sb && !onForumPage()) {
     const { data, error } = await sb.rpc('sa_join');
-    if (error) say(`Couldn't join the workspace: ${error.message}`);
+    if (error?.hint === 'wallet_not_linked') {
+      // A wallet signed in that no account has linked: GoTrue made it an account
+      // of its own (only without the before-user-created hook). Remove it.
+      await sb.rpc('sa_wallet_discard');
+      await sb.auth.signOut({ scope: 'local' });
+      say(error.message);
+    } else if (error) say(`Couldn't join the workspace: ${error.message}`);
     else {
       session.member = data as Member;
       // Links a registry record the team added for them; never blocks sign-in.

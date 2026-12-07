@@ -49,7 +49,7 @@ const due = computed(() => isOpen(t.value) && t.value.version === plan.value.nex
 const showWhy = ref(false);
 // Your weight shows where you use it: on hover over the vote buttons.
 const formula = computed(() =>
-  `Your vote counts ${mine.value.total}: (${mine.value.base} base + ${mine.value.token} token + ${mine.value.expertise} expertise + ${mine.value.builder} builder) × ${mine.value.roleMultiplier} ${mine.value.role}. Technical calls weigh role, verified expertise and intent to build more than holdings. No wallet is linked in the demo.`,
+  `Your vote counts ${mine.value.total}: (${mine.value.base} base + ${mine.value.token} token + ${mine.value.expertise} expertise + ${mine.value.builder} builder) × ${mine.value.roleMultiplier} ${mine.value.role}. Technical calls weigh role, verified expertise and intent to build more than holdings. ARROW in linked wallets doesn't count here yet.`,
 );
 
 // Top-level comments ordered by weighted score, so the leader reads first;

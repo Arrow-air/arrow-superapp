@@ -2,19 +2,40 @@
 import { computed, ref } from 'vue';
 import Drawer from './Drawer.vue';
 import {
-  activity, contributor, formatMoney, holdings, quote, quoteValue, shortAddress, type Quote,
+  activity, contributor, formatMoney, quote, quoteValue, shortAddress, type Quote,
 } from './account';
+import { myArrow, myLinks, wallets } from '../modules/wallet/wallet';
+import { arrowLine, arrowRate, ethLine, ethRate, usePrices } from '../lib/prices';
 
 // The contributor's wallet in detail: identity, total value, holdings and
-// recent activity. Mock data from account.ts.
+// recent activity. The ARROW is what the wallets linked in this browser hold
+// (modules/wallet); the activity is mock data from account.ts. Values are at
+// market prices (lib/prices.ts), and the lines under the total say which.
 const open = defineModel<boolean>('open', { required: true });
+usePrices();
 
-const total = computed(() => holdings.reduce((sum, h) => sum + quoteValue(h.amount, h.symbol, quote.value), 0));
+const holdings = computed(() => [{ symbol: 'ARROW', name: 'Arrow', amount: myArrow.value }]);
+// No total while a price it needs is missing (ETH before any ETH price).
+const total = computed(() => {
+  let sum = 0;
+  for (const h of holdings.value) {
+    const v = quoteValue(h.amount, h.symbol, quote.value);
+    if (v === null) return null;
+    sum += v;
+  }
+  return sum;
+});
+const address = computed(() => myLinks.value[0]?.address ?? '');
+const handle = computed(() => (myLinks.value.length ? `Demo visitor · ${myLinks.value.length} ${myLinks.value.length === 1 ? 'wallet' : 'wallets'} linked` : contributor.handle));
+function linkWallet() {
+  open.value = false;
+  wallets.linkOpen = true;
+}
 
 const copied = ref(false);
 async function copyAddress() {
   try {
-    await navigator.clipboard.writeText(contributor.address);
+    await navigator.clipboard.writeText(address.value);
     copied.value = true;
     setTimeout(() => (copied.value = false), 1500);
   } catch { /* clipboard unavailable */ }
@@ -27,11 +48,14 @@ async function copyAddress() {
       <span class="avatar" aria-hidden="true">{{ contributor.name.slice(0, 1) }}</span>
       <div class="who">
         <span class="name">{{ contributor.name }}</span>
-        <span class="handle">{{ contributor.handle }}</span>
+        <span class="handle">{{ handle }}</span>
       </div>
-      <button class="address" type="button" :aria-label="`Copy address ${contributor.address}`" @click="copyAddress">
-        <span class="mono">{{ shortAddress(contributor.address) }}</span>
+      <button v-if="address" class="address" type="button" :aria-label="`Copy address ${address}`" @click="copyAddress">
+        <span class="mono">{{ shortAddress(address) }}</span>
         <span class="copy-state">{{ copied ? 'Copied' : 'Copy' }}</span>
+      </button>
+      <button v-else class="address" type="button" data-drawer-link @click="linkWallet">
+        <span>Link a wallet</span>
       </button>
     </div>
 
@@ -51,6 +75,14 @@ async function copyAddress() {
       </div>
       <div class="figure">
         <span class="mono big">{{ formatMoney(total, quote) }}</span>
+      </div>
+      <div class="rates">
+        <p class="rate" :data-kind="arrowRate.kind" data-price-line>
+          <template v-for="(part, i) in arrowLine().split(' · ')" :key="i"><template v-if="i"> · </template><span class="part">{{ part }}</span></template>
+        </p>
+        <p v-if="quote === 'ETH'" class="rate" :data-kind="ethRate?.kind ?? 'none'" data-eth-line>
+          <template v-for="(part, i) in ethLine().split(' · ')" :key="i"><template v-if="i"> · </template><span class="part">{{ part }}</span></template>
+        </p>
       </div>
       <div class="actions">
         <button class="btn primary" type="button">Send</button>
@@ -151,7 +183,13 @@ async function copyAddress() {
   background: var(--slate-a2);
 }
 .total-head { display: flex; align-items: center; justify-content: space-between; }
-.figure { display: flex; align-items: baseline; gap: 6px; margin: var(--space-2) 0 var(--space-4); }
+.figure { display: flex; align-items: baseline; gap: 6px; margin: var(--space-2) 0 var(--space-1); }
+/* Which price the total uses: muted at the market price, amber otherwise. */
+.rates { display: flex; flex-direction: column; gap: 2px; margin-bottom: var(--space-4); }
+.rate { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
+/* Lines break between parts, never inside "3 min ago". */
+.part { white-space: nowrap; }
+.rate:not([data-kind='market']) { color: var(--amber-11); }
 .big { font-size: var(--text-xl); color: var(--fg); letter-spacing: -0.02em; }
 
 /* Small segmented control, same shape as the workspace tabs, flat. */

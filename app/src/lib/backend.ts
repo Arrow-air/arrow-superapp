@@ -10,3 +10,8 @@ export const remote = !!(url && key);
 // asked for it, so nobody can send a link that signs someone into another
 // account (which flights and the forum would then share).
 export const sb: SupabaseClient | null = remote ? createClient(url!, key!, { auth: { flowType: 'pkce' } }) : null;
+/** A client that keeps nothing in the browser, for a sign-in that mustn't
+ * replace the signed-in account: a wallet's signature while it's being linked
+ * (modules/wallet/wallet.ts). */
+export const throwawayClient = (): SupabaseClient =>
+  createClient(url!, key!, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'arrow-throwaway-auth' } });

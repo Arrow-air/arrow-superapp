@@ -33,6 +33,93 @@ Longshot, Arrow's own battery pack, has its own workspace beside Quiver (added 2
 
 How projects fit together: each project has its tabs (`src/frame/nav.ts`, `src/projects/longshot/nav.ts`) and its plan (`src/projects/plans.ts`: thread prefix, next version, next-version zones). Zone ids are unique across projects, so a thread's zone names its project; the frame keeps `currentProject` in step with the route, and the store's `projectThreads` is what each view lists. Part numbers and board ids never collide either.
 
+## ARROW and wallets
+
+Holders link Ethereum wallets to their Arrow account so a vote can count the ARROW they hold (Thomas, 2026-12-03: "a one-time signed attestation that links the wallet's ARROW to the account, so nobody needs a wallet at hand all the time"). The design and what comes next, token-weighted votes on engineering and funding, are in `ideas/token-weighted-governance.md`.
+
+- **Your ARROW** (`src/modules/wallet/`, on Your Arrow): the wallets linked to your account, each one's ARROW, by Ethereum, Optimism and vesting, the message it signed, Check the signature, and Unlink. The number comes from Snapshot's scorer (`score.snapshot.org`, `get_vp`) with the arrowair.eth space's own strategies, so it's the voting power Snapshot would give the wallet. A vote will read it at the block the vote opens; links keep their history for that.
+- **Linking** (`LinkWallet.vue`) takes one signature, three ways. The message is Sign in with Ethereum (EIP-4361), and its statement names the account and carries a one-time code. Nothing goes on chain and nothing is spent.
+  - **A wallet in this browser.** While the dialog is open it listens for wallets announcing themselves (EIP-6963), so one that loads late still appears. It also reads `window.ethereum`: each wallet in its `providers` list when several share it, and again on `ethereum#initialized`. These injected wallets are named by their flags, the specific ones before `isMetaMask`, which many wallets set. They show when no wallet announced itself, or when it's a named one that didn't (`watchWallets` in `wallet.ts`, `useWallets.ts`, `WalletChoices.vue`). With none, one line says why it may be: the page isn't on https (some wallets only connect to https pages), or the wallet's extension isn't allowed on this site; Look again asks once more.
+  - **WalletConnect**, for a wallet on a phone or another device, once the build has a project ID (below).
+  - **Sign elsewhere and paste**, for a hardware wallet or a key kept offline: the app shows the message to sign there with "Sign message" and takes the signature back within 10 minutes.
+- **Several wallets.** An account links any number ("Link another wallet"), and each adds its ARROW. A wallet is on one account at a time: moving it to another takes that wallet's own signature.
+- **WalletConnect** (`@walletconnect/ethereum-provider` 2.26.1, pinned, with its QR modal, `@reown/appkit` 1.8.19):
+  - The same flow as a browser wallet: the account, the same message, `personal_sign`, the same check by GoTrue. The code is made once the wallet is connected, so scanning doesn't eat into its ten minutes. It's also in Sign in with a linked wallet: with one way to reach a wallet the button takes it, with several it lists them.
+  - Loaded with a dynamic import when someone picks it: about 460 kB (140 kB gzip) for the provider, then about 590 kB (170 kB gzip) for the QR modal, and more of the modal's views as they open (1.6 MB, 470 kB gzip, in all). A build without a project ID has none of it.
+  - The provider gets optional chains 1 and 10, the name Arrow, the page's origin and `public/arrow-icon.png`; its telemetry is off. The session is closed when the link finishes or fails, or when the dialog closes mid-way.
+  - Errors in words: the wallet declined, the QR window closed, the relay can't be reached (also when no QR code shows within 20 seconds; the provider itself retries for over a minute), and a smart-contract wallet.
+  - The project ID ships in the page, like the Supabase publishable key: it isn't a secret, and the allow-list is what limits it.
+- **To switch WalletConnect on:**
+  1. The Reown Cloud project (cloud.reown.com, WalletConnect's dashboard; made Dec 6 on Thomas's go) has the ID `bb94fb414a287137fb49469416161d90`.
+  2. Its allow-list: `https://app.arrowair.com` and `http://10.3.10.123:4342` (the LAN preview). The redirect domains send people to app.arrowair.com, so they don't need a place on it. Reown takes up to 6 hours to apply a change.
+  3. Every AppKit extra is off on the project (email and social login, onramp, swaps, event tracking, activity), so the QR modal offers wallets only. The app passes no AppKit features of its own; keep it that way.
+  4. Set `VITE_WALLETCONNECT_PROJECT_ID=bb94fb414a287137fb49469416161d90` as a build env on the Openship superapp project (`superapp-beta`) and redeploy. The source never holds it; the build reads it from the env. Unset, the option doesn't show.
+- **Smart-contract wallets** (a Safe, Coinbase Smart Wallet and the like) can't link yet: their signatures are checked by a contract on chain (EIP-1271, or EIP-6492 before the wallet is deployed), and GoTrue checks ordinary signatures only. The app says so before GoTrue sees the signature: one that isn't 65 bytes, or doesn't come from the account the wallet shared.
+- **Live** (`supabase/migrations/20261203000000_sa_wallets.sql`):
+  - Supabase Auth (GoTrue) checks the signature. A throwaway client (`throwawayClient()` in `lib/backend.ts`) signs in with it, which leaves the signed-in account alone.
+  - `sa_wallet_link_finish` then moves the wallet's identity onto the account: Sign in with Ethereum opens that account from then on. It deletes the account GoTrue made for the signature, and records the link with the signed message and signature.
+  - The proof is the statement GoTrue stores on the identity after checking a signature: it carries the random code, so that wallet signed this request.
+  - Links are public (`sa_wallet_links`). Codes aren't readable.
+  - A wallet moves between accounts only by its own signature. Unlink closes the link and removes the identity.
+  - `sa_hook_before_user_created` (GoTrue's before-user-created hook) refuses a wallet account unless its signature carries a live code. A wallet nobody linked can't sign in, and email and GitHub sign-ups pass untouched. Without the hook, `sa_join` refuses wallet-only accounts and the app removes the one it just made (`sa_wallet_discard`).
+- **Sign in with a linked wallet** is in the sign-in box once the build sets `VITE_WALLET_SIGN_IN=1`.
+- **To switch it on**, in this order, with Thomas's OK:
+  1. Back up the database and apply the migration.
+  2. Set these on the auth service and restart it:
+     - `GOTRUE_EXTERNAL_WEB3_ETHEREUM_ENABLED=true`
+     - `GOTRUE_HOOK_BEFORE_USER_CREATED_ENABLED=true`
+     - `GOTRUE_HOOK_BEFORE_USER_CREATED_URI=pg-functions://postgres/public/sa_hook_before_user_created`
+  3. Set `VITE_WALLET_SIGN_IN=1` on the build and merge.
+
+  Until then Your ARROW says linking isn't switched on.
+- **Demo**: links stay in this browser and the app checks the signature itself with the same rules. "Link a sample wallet" makes a throwaway wallet with 25,000 made-up ARROW, marked sample; Reset demo forgets them all.
+- **Tests**:
+  - `node e2e/wallet.cjs` (demo build): a mock EIP-6963 wallet whose signatures are real (viem, in Node), the sign-elsewhere path, a wrong signature, a declined request, a smart-contract wallet's signature, sample wallets, the evidence check, unlinking, Link another wallet, the top bar and the drawer, Snapshot's scorer down, reload, Reset demo and a phone. Finding wallets: one announcing itself late, `window.ethereum.providers`, `ethereum#initialized`, Look again, and the hint on and off https (`isSecureContext` overridden). No WalletConnect without a project ID. Snapshot's scorer is mocked; shots go to `/tmp/wallet-shots`.
+  - `node e2e/wallet-connect.cjs` builds two copies with a test project ID and `VITE_E2E_WALLETCONNECT=1`, which swaps the provider for `src/modules/wallet/walletconnect-e2e.ts`: no relay and no QR code, and its wallet signs in Node with viem. Other builds compile that branch out. The demo copy: a link through WalletConnect and the provider's settings, the session closed after every attempt, declined, the QR window closed, the relay unreachable both ways, smart-contract wallets, the dialog closed mid-signature, a phone. The other runs against a Supabase mocked in the browser: the sign-in box's choices, signing in through WalletConnect, and a live-path link (the code, GoTrue's web3 grant on the throwaway client, `sa_wallet_link_finish` as the wallet). Chrome resolves no host but localhost, so nothing reaches the real relay; a real phone wallet over the real relay is checked by hand (the LAN preview is on the allow-list).
+  - `node e2e/wallet-local.cjs` and `node e2e/wallet-local-ui.cjs` run against a local Supabase, never the shared one: the API (39 checks) and the browser path (sign up, link, sign back in with the wallet, unlink, refused). The local stack needs every migration here, `[auth.web3.ethereum] enabled = true`, `[auth.hook.before_user_created]` with the URI above, a `site_url` of `http://localhost:4318`, and production's `on_auth_user_created` trigger (flights' `user_profiles`). Environment: `SUPA`, `ANON`, `SERVICE`, `DB` and `SITE`.
+
+## Prices
+
+ARROW and ETH show at market prices (`src/lib/prices.ts`): the footer, the top bar's balance and its currency menu, and the wallet drawer. Before Dec 6 every value used a fixed $0.20, which is AIP-010's policy rate, not a price; the market was about $0.105.
+
+- **Sources.** DefiLlama first (`coins.llama.fi`): one call for both, each price with its time, ARROW with a confidence. GeckoTerminal (`api.geckoterminal.com`) fills in what DefiLlama can't price or is unsure of (confidence under 0.9): ARROW from its deepest Ethereum pool (Uniswap v4 ARROW/USDC), ETH as WETH. Both are public, need no key and allow any origin. There's no Content-Security-Policy; one would need both hosts in `connect-src`.
+- **Kept and refreshed.** Prices refresh every five minutes while the tab is visible and never hold up the page. They stay in localStorage (`arrow.prices.v1`) with their times; when a refresh fails, the last known price shows, saying how old it is.
+- **Nothing at all.** ARROW falls back to `AIP010_POLICY_RATE` ($0.20), labelled as the policy rate, not a market price. Values in ETH show a dash until an ETH price loads.
+- **Where it says so.** The footer price has its source and age on hover, and a word beside it when it isn't the current market price. The currency menu and the wallet drawer carry a line: "Market price $0.105 · DefiLlama · 3 min ago".
+- **The policy rate.** Nothing in the app applies AIP-010 today: grants, bounties and the retro pool are in ARROW, never converted. Anything that does later uses `AIP010_POLICY_RATE` and says so where it shows.
+- **Demo and live** behave the same: a price is public market data, not account data.
+- **Tests:** `node e2e/prices.cjs` (demo build, plus its own live build against a mocked Supabase) mocks both APIs: the market price with its source, DefiLlama down or unsure so GeckoTerminal, both down so the last known price with its time, nothing so the policy rate, the ETH quote at the live ETH price, the five-minute refresh only while visible, and 390 px. Every other browser suite gets fixed prices for both hosts from inside the page (`fixedPrices` in `e2e/price-mocks.cjs`, one line each), so none depends on the market; it intercepts no requests, because `context.route` turns off the browser cache and changes a suite's timing.
+
+## Arrow DAO
+
+Arrow's binding votes, in the app since Snapshot stopped taking the arrowair.eth space's proposals (Thomas, 2026-12-03). Snapshot's sequencer refuses a free space whose strategies use a network outside its premium list, and two of the space's three strategies are on Optimism. The design, open choices and a plain view of the legal side are in `ideas/token-weighted-governance.md`; the ratifying AIP's draft is `ideas/aip-draft-votes-in-the-app.md`.
+
+- **Pages.** `/dao/proposals` lists proposals by phase. `/dao/proposals/new` makes one (with Your companies). `/dao/proposals/:id` shows the count against the quorum (capped weights), your vote, every ballot with its ARROW (and, for an account over the cap, what it counts as), the two blocks with every wallet's numbers, and Download the ballots (JSON). Sidebar: `daoSidebar` in `src/modules/governance/governance.ts`; project: `src/projects/dao/nav.ts`.
+- **Rules (Snapshot's, from the Jan 2024 bylaws vote, plus the cap):** 15,000 ARROW to propose, voting opens a day later and runs 7 days, a 2,000,000 quorum across every choice, Abstain included. For/Against/Abstain passes when For beats Against with quorum; named choices are won by the most ARROW. Each proposal keeps its rules (`rules`).
+- **The cap** (Thomas, 2026-12-06: "still the biggest voice, never the only one"): no account counts for more than a third of the ARROW counted; an account above that counts as exactly a third.
+  - **How.** Over the counted ballots (anyone sitting out is left out first), sort the accounts' ARROW W1 ≥ W2 ≥ … ≥ Wn. For k = 0, 1, 2, with S = W(k+1) + … + Wn (0 when k ≥ n), k is valid when (k = 0 or Wk·(3−k) ≥ S) and (k ≥ n or W(k+1)·(3−k) ≤ S); the first valid k wins. k = 0: nobody is capped. Otherwise every account counts min(W, c) with c = S/(3−k), rounded to 18 decimals, so each capped account holds exactly a third. `sa_cap_level` in the migration; `src/modules/governance/cap.ts` is the same rule for the pages; `e2e/cap-cases.json` checks both.
+  - **The quorum counts capped weight.** With quorum on raw ARROW, one big holder's turnout would let two 100-ARROW accounts outvote 12M ARROW. On the capped total, once one holder is capped the others need about 1.33M ARROW of their own.
+  - **What follows.** With fewer than three accounts with ARROW voting, every vote counts 0, so the vote can't reach quorum. Three equal accounts count in full. Splitting the other accounts' ARROW across more accounts doesn't move the cap.
+  - **Which proposals.** Every new proposal's `rules.cap` is 3 (with the rule in words in `rules.cap_rule`); a proposal whose `rules.cap` is null keeps the old, uncapped count.
+- **Weights** (`supabase/migrations/20261203100000_sa_governance.sql`):
+  - **When.** When a proposal is made, the database reads the latest Ethereum block and the Optimism block at the same second (`sa_chain_now`). It does this through the `http` extension and the RPC endpoints in `sa_chain_rpc`, which are public nodes by default and not readable through the API.
+  - **What.** At those blocks, every linked wallet's ARROW: on Ethereum, on Optimism, and the `unclaimed()` of its Optimism vesting escrows that have started (`sa_weights_read`). These are the arrowair.eth space's three strategies, and the numbers match Snapshot's own scorer at the same block.
+  - **Stored.** They go into `sa_proposal_weights`. An account votes with the wallets it had linked at that moment.
+  - **The escrow cache.** About 2,600 escrows are read once into `sa_vesting_escrows` (`sa_vesting_sync`), and new ones are picked up when a proposal is made.
+- **Recusal:** anyone a proposal pays (`payees`), or whose company it pays (`payee_orgs`, matched against `sa_affiliations`), sits out: their vote is refused, and dropped from the tally if the affiliation comes later. Members list their own companies (`sa_affiliation_set`); a lead can set anyone's. Taking a company off the list keeps it (`removed_at`), and it still counts for proposals made before; the pages count it the same way. Only a lead names another member, or a company the author isn't part of, as a payee.
+- **Writes:** `sa_proposal_create`, `sa_proposal_vote` (changeable while open), `sa_proposal_cancel` (the author before voting opens; a lead before it closes, saying why), `sa_affiliation_set`. `sa_proposal_tally` is the canonical count, and anyone can call it. Proposals, weights, ballots and affiliations are public.
+- **The tally's fields** (`sa_proposal_tally`; the pages' `tally()` gives the same): `scores` and `total` are capped weights now, and `quorum_met`, `winner` and `outcome` follow from them; `id`, `quorum` and `voters` are as before. New: `cap` (3, or null under the old rules), `cap_at` (the level accounts over a third count as, or null when nobody is over it; 0 with fewer than three accounts), `capped` (`[{user_id, weight, counted}]`, the accounts over it) and `uncapped_total` (the counted ballots' ARROW before the cap).
+- **To switch it on**, with Thomas's OK, after the wallet link:
+  1. Back up the database and apply the migration (it creates the `http` extension).
+  2. From psql, as postgres: `select public.sa_vesting_sync(5000);`. It takes about 20 seconds and returns 0; through the API it would time out.
+  3. Merge.
+
+  Until then the page says voting isn't switched on.
+- **Demo:** sample proposals and voters (the registry's invented people, made-up ARROW), the visitor's linked wallets as they are now, and "Open voting now" and "End the vote now" buttons to skip time. One sample voter's 1.15M is more than a third of the ARROW voted on P-1 and P-2, so that ballot shows its 1.15M and what it counts as. Reset demo puts the sample back.
+- **Tests:**
+  - `node e2e/governance.cjs` (demo, 61 checks): `cap.ts` on every case in `e2e/cap-cases.json` and on 2,000 random sets, then the pages, with the capped voter, one account counting 0, and the cap in the rules text.
+  - `node e2e/governance-local.cjs` and `node e2e/governance-local-ui.cjs`: against a local Supabase with the `http` extension and real chain reads, never the shared one. API, 81 checks: `sa_cap_level` on every case in `e2e/cap-cases.json` and against `cap.ts` on 400 random sets, weights equal Snapshot's scorer at the same block, the threshold, the window, quorum and outcomes, the cap with real holders, two accounts counting 0, the old count when `rules.cap` is null, a capped 12M outvoted, a recused account left out of the cap, quorum on the capped total, recusal, withdrawing, a chain that can't be read. Browser, 22 checks, ending with a capped 12M outvoted on the page, which matches `sa_proposal_tally`.
+
 ## What is real
 
 - **GitHub data**, generated by `npm run data` and committed (last refreshed October 30, 2026, from project-quiver main at 7ea076a): the Dev Kit BOM (96 parts), the task board (T-01 to T-22), issues, and open pull requests. `scripts/build-data.mjs` is carried over from `prototypes/quiver-app`; `scripts/build-prs.mjs` is new.
@@ -144,4 +231,5 @@ node e2e/registry.cjs       # the join wizard and Your Arrow (demo build); shots
 node e2e/registry-team.cjs  # Community as each role (demo build); shots to /tmp/registry-team-shots
 node e2e/registry-reach.cjs # Add a person and Reach out as core and lead, refused for others (demo build); shots to /tmp/registry-reach-shots
 node e2e/registry-mock.cjs  # the same against a mocked Supabase: sign-in round trip and saves, Community, Add a person and the after-call note as core (builds its own copy)
+node e2e/prices.cjs         # market prices: sources, fallbacks, the kept price, the policy rate, refresh, 390 px, a live build; shots to /tmp/price-shots
 ```

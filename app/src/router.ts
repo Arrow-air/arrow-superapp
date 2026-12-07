@@ -23,6 +23,10 @@ export const router = createRouter({
     { path: '/:project(community)/:tab(people)/add', component: () => import('./pages/community/AddPersonPage.vue') },
     { path: '/:project(community)/:tab(people)/:person', component: () => import('./pages/community/PersonPage.vue') },
     { path: '/:project(community)/:tab(reach-out)', component: () => import('./pages/community/ReachOutPage.vue') },
+    // Arrow DAO: the proposals, a new one, and each proposal with its count and ballots.
+    { path: '/:project(dao)/:tab(proposals)', component: () => import('./pages/dao/ProposalsPage.vue') },
+    { path: '/:project(dao)/:tab(proposals)/new', component: () => import('./pages/dao/NewProposalPage.vue') },
+    { path: '/:project(dao)/:tab(proposals)/:id', component: () => import('./pages/dao/ProposalPage.vue') },
     {
       path: '/:project/:tab/:item?',
       component: () => import('./pages/ModuleHost.vue'),

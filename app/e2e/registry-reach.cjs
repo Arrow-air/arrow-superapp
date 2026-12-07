@@ -13,6 +13,7 @@
 // 390 and 1440 px, both themes, to /tmp/registry-reach-shots.
 // npm run build && node e2e/registry-reach.cjs
 const { chromium } = require('playwright-core');
+const { fixedPrices } = require('./price-mocks.cjs');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const PORT = 4317;
@@ -30,6 +31,7 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
   const srv = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' });
   await new Promise((r) => setTimeout(r, 2000));
   const b = await chromium.launch({ executablePath: exe, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  fixedPrices(b); // the price hosts answer with fixed prices (e2e/price-mocks.cjs)
   const errors = [];
   const open = async (opts) => {
     const ctx = await b.newContext({ timezoneId: 'America/Chicago', colorScheme: 'dark', viewport: { width: 1440, height: 900 }, ...opts });

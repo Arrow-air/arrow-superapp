@@ -8,6 +8,7 @@
 // Builds its own copy with fake env vars into /tmp.
 // node e2e/registry-mock.cjs
 const { chromium } = require('playwright-core');
+const { fixedPrices } = require('./price-mocks.cjs');
 const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const PORT = 4315, ORIGIN = `http://localhost:${PORT}`;
@@ -21,6 +22,7 @@ let failed = 0; const check = (ok, w) => { console.log(`${ok ? 'ok  ' : 'FAIL'} 
   await new Promise((r) => setTimeout(r, 2000));
   const exe = ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium'].find((x) => fs.existsSync(x));
   const b = await chromium.launch({ executablePath: exe });
+  fixedPrices(b); // the price hosts answer with fixed prices (e2e/price-mocks.cjs)
   const ctx = await b.newContext({ timezoneId: 'Europe/Berlin' });
   const p = await ctx.newPage();
   const errors = []; p.on('pageerror', (e) => errors.push(String(e)));

@@ -7,6 +7,8 @@ import { sb } from '../../lib/backend';
 import { onReload, session, type Member } from '../../lib/session';
 import type { Thread } from './data';
 import { state, type Release, type Work } from './store';
+import { loadWalletLinks } from '../wallet/wallet';
+import { gov, loadGovernance } from '../governance/governance';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
@@ -70,6 +72,10 @@ export function load(): Promise<void> {
         allocation: r.allocation ? { ...r.allocation, lines: (r.allocation.lines ?? []).map((l: Row) => ({ ...l, recipient: mine(l.recipient) })) } : undefined,
       }]));
       state.role = session.member?.role ?? 'member';
+      // Wallet links (public), on their own: a missing table never takes the workspace down.
+      void loadWalletLinks();
+      // Proposals, once someone has opened them: other people's votes show up as they come in.
+      if (gov.phase === 'ready') void loadGovernance(true);
     } catch (e) {
       session.notice = `Couldn't load the workspace: ${(e as Error).message}`;
     } finally {

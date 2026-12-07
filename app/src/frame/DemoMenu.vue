@@ -2,6 +2,8 @@
 import { onBeforeUnmount, ref } from 'vue';
 import type { Role } from '../modules/threads/weights';
 import { resetDemo, state, touched } from '../modules/threads/store';
+import { resetDemoWallets, wallets } from '../modules/wallet/wallet';
+import { resetDemoGovernance } from '../modules/governance/governance';
 import { registryDemo, resetRegistryDemo, setDemoSignedOut } from '../lib/registry';
 import { forgetDraft } from '../modules/registry/join';
 import { loadCommunity } from '../modules/registry/community';
@@ -26,8 +28,10 @@ function viewAs(r: Role | 'out') {
 }
 const note = () => (registryDemo.signedOut ? 'Community shows the public cards' : roles.find((r) => r.id === state.role)?.note);
 function reset() {
-  if (confirm('Reset the demo? Your votes, replies, new threads, decisions and profile in this browser are cleared.')) {
+  if (confirm('Reset the demo? Your votes, replies, new threads, decisions, profile and linked wallets in this browser are cleared.')) {
     resetDemo();
+    resetDemoWallets();
+    resetDemoGovernance();
     // The registry's sample people, and the visitor's own profile and join answers.
     resetRegistryDemo();
     void loadCommunity(true);
@@ -52,7 +56,7 @@ function reset() {
       </div>
       <p class="note">{{ note() }}</p>
       <label class="check"><input v-model="state.builder" type="checkbox" /> I'd help build what I vote for (+1 weight)</label>
-      <button class="reset" type="button" :disabled="!touched" @click="reset">Reset demo</button>
+      <button class="reset" type="button" :disabled="!touched && !wallets.links.length" @click="reset">Reset demo</button>
     </div>
   </div>
 </template>
