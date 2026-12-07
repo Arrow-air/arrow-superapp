@@ -53,10 +53,24 @@ create table if not exists public.sa_wallet_links (
 create unique index if not exists sa_wallet_links_open on public.sa_wallet_links (address) where unlinked_at is null;
 create index if not exists sa_wallet_links_user on public.sa_wallet_links (user_id);
 alter table public.sa_wallet_links enable row level security;
-drop policy if exists "sa public read" on public.sa_wallet_links;
-create policy "sa public read" on public.sa_wallet_links for select to anon, authenticated using (true);
 revoke insert, update, delete on public.sa_wallet_links from anon, authenticated;
-grant select on public.sa_wallet_links to anon, authenticated;
+-- The message and signature a wallet produces to link are the SAME credential
+-- GoTrue accepts for Sign in with Ethereum, and GoTrue keeps no record of
+-- consumed SIWE nonces, so a freshly-published signature can be replayed to
+-- sign in as the account for as long as GoTrue considers the message fresh
+-- (~10 minutes). The base table is therefore not public: reads go through the
+-- view below, which reveals the signature only once the link is closed or old
+-- enough that GoTrue would reject the message. Address, account and the signed
+-- message stay public immediately, so a link is still checkable after the fact.
+drop policy if exists "sa public read" on public.sa_wallet_links;
+revoke select on public.sa_wallet_links from anon, authenticated;
+create or replace view public.sa_wallet_links_public with (security_invoker = false) as
+  select id, address, user_id, linked_at, unlinked_at, unlinked_by, message,
+    case when unlinked_at is not null or linked_at <= now() - interval '15 minutes'
+      then signature end as signature
+  from public.sa_wallet_links;
+alter view public.sa_wallet_links_public owner to postgres;
+grant select on public.sa_wallet_links_public to anon, authenticated;
 
 -- One-time codes. Nobody reads these through the API.
 create table if not exists public.sa_wallet_link_codes (

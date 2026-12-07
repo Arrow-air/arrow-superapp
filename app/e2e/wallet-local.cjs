@@ -81,8 +81,17 @@ async function link(owner, account) {
 
   // Anyone can read who holds which wallet; nobody can write it or the codes.
   const anon = client();
-  const { data: pub } = await anon.from('sa_wallet_links').select('address,user_id').eq('address', addr);
+  const { data: pub } = await anon.from('sa_wallet_links_public').select('address,user_id,signature').eq('address', addr);
   check(pub?.length === 1 && pub[0].user_id === a.id, 'the link is public');
+  // The signature is the same credential GoTrue accepts for sign-in, so it is
+  // withheld while the message is still fresh; only who-holds-what is public now.
+  check(pub?.[0]?.signature == null, 'a fresh link withholds its signature (nothing to replay)');
+  const base = await anon.from('sa_wallet_links').select('signature').eq('address', addr);
+  check(!!base.error || (base.data?.length ?? 0) === 0, 'the base sa_wallet_links table is not anon-readable');
+  sql(`update public.sa_wallet_links set linked_at = now() - interval '20 minutes' where address = '${addr}'`);
+  const { data: aged } = await anon.from('sa_wallet_links_public').select('signature').eq('address', addr);
+  check(aged?.[0]?.signature === l.signature.toLowerCase(), 'past the replay window the signature is public and checkable');
+  sql(`update public.sa_wallet_links set linked_at = now() where address = '${addr}'`);
   const { error: ins } = await anon.from('sa_wallet_links').insert({ address: '0x' + '1'.repeat(40), user_id: a.id, message: 'x', signature: '0x' + 'a'.repeat(130) });
   check(!!ins, 'nobody inserts a link through the API');
   const { data: codes } = await a.c.from('sa_wallet_link_codes').select('*');

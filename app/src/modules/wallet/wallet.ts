@@ -91,10 +91,12 @@ export const myArrow = computed(() => myLinks.value.reduce((s, l) => s + amountO
  * missing table (before the migration) never takes the workspace down. */
 export async function loadWalletLinks() {
   if (!sb) return;
-  const { data, error } = await sb.from('sa_wallet_links').select('address,user_id,linked_at,message,signature').is('unlinked_at', null).order('linked_at');
+  // sa_wallet_links_public withholds the signature until the link is closed or
+  // past GoTrue's sign-in window, so the public evidence can't be replayed.
+  const { data, error } = await sb.from('sa_wallet_links_public').select('address,user_id,linked_at,message,signature').is('unlinked_at', null).order('linked_at');
   if (error) { wallets.unavailable = true; return; }
   wallets.unavailable = false;
-  wallets.links = (data ?? []).map((r) => ({ address: r.address, userId: r.user_id, linkedAt: r.linked_at, message: r.message, signature: r.signature }));
+  wallets.links = (data ?? []).map((r) => ({ address: r.address, userId: r.user_id, linkedAt: r.linked_at, message: r.message, signature: r.signature ?? '' }));
 }
 
 const FRESH_MS = 5 * 60_000;

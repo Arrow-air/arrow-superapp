@@ -10,7 +10,7 @@ import {
 // holds as Snapshot counts it, the message each one signed (anyone can check
 // it), and Link a wallet.
 const open = ref<string | null>(null);
-const checked = ref<Record<string, 'checking' | 'holds' | 'fails'>>({});
+const checked = ref<Record<string, 'checking' | 'holds' | 'fails' | 'pending'>>({});
 const error = ref('');
 
 onMounted(refreshMyPower);
@@ -30,6 +30,9 @@ function amount(l: WalletLink) {
   return { text: `${arrowAmount(p.total)} ARROW`, state: p.state, parts: p.parts };
 }
 async function check(l: WalletLink) {
+  // The signed evidence is published ~15 min after linking (so it can't be
+  // replayed as a sign-in); until then there is nothing to check.
+  if (!l.signature) { checked.value[l.address] = 'pending'; return; }
   checked.value[l.address] = 'checking';
   checked.value[l.address] = (await evidenceHolds(l)) ? 'holds' : 'fails';
 }
@@ -69,13 +72,14 @@ const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 
             <details class="msg">
               <summary>The message it signed</summary>
               <pre data-signed-message>{{ l.message }}</pre>
-              <p class="sig mono">{{ l.signature }}</p>
+              <p class="sig mono">{{ l.signature || 'Published about 15 minutes after linking, so it cannot be replayed as a sign-in.' }}</p>
             </details>
             <div class="acts">
               <button class="btn sm ghost" type="button" :disabled="checked[l.address] === 'checking'" data-check-signature @click="check(l)">Check the signature</button>
               <button class="btn sm ghost danger" type="button" data-unlink @click="unlink(l)">Unlink</button>
             </div>
             <p v-if="checked[l.address] === 'holds'" class="ok" data-signature-ok>The signature checks out: {{ shortAddr(l.address) }} signed this message.</p>
+            <p v-else-if="checked[l.address] === 'pending'" class="why" data-signature-pending>The signed evidence becomes public to check about 15 minutes after linking.</p>
             <p v-else-if="checked[l.address] === 'fails'" class="err" data-signature-bad>The signature doesn't match this wallet.</p>
           </div>
         </li>
