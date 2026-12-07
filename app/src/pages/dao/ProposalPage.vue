@@ -5,7 +5,7 @@ import { remote } from '../../lib/backend';
 import { session } from '../../lib/session';
 import { wallets } from '../../modules/wallet/wallet';
 import {
-  KINDS, arrow, ballotsOf, canWithdraw, capWords, demoShift, gov, isBasic, loadGovernance, me, nameOf, outcomeLabel, paysWhom, phaseOf, tally, until, vote, weightOf, weightRows, when, withdraw,
+  ARCHIVE, KINDS, arrow, ballotsOf, canWithdraw, capWords, demoShift, gov, isBasic, loadGovernance, me, nameOf, outcomeLabel, paysWhom, phaseOf, recordUrl, tally, until, vote, weightOf, weightRows, when, withdraw,
 } from '../../modules/governance/governance';
 import '../../modules/registry/registry.css';
 
@@ -13,7 +13,8 @@ import '../../modules/registry/registry.css';
 // every ballot with its weight, and how it was counted (the two blocks and
 // every wallet's ARROW at them), so anyone can check it. The count and the
 // quorum are capped weights: an account over a third of the count shows its
-// ARROW and what it counts as.
+// ARROW and what it counts as. Once a vote closes or is withdrawn, it links its
+// public record in Arrow-air/dao-votes (the closed samples do too, in the demo).
 const route = useRoute();
 const id = computed(() => String(route.params.id));
 const p = computed(() => gov.proposals.find((x) => x.id === id.value));
@@ -60,6 +61,8 @@ const capNow = computed(() => {
 const share = (s: number) => (t.value?.total ? s / t.value.total : 0);
 const quorumShare = computed(() => (p.value && t.value ? Math.min(1, t.value.total / p.value.quorum) : 0));
 const rows = computed(() => (p.value ? weightRows(p.value).filter((w) => w.l1 + w.op + w.vesting > 0) : []));
+// Live, every closed or withdrawn proposal; in the demo, the samples.
+const showRecord = computed(() => !!p.value && (phase.value === 'closed' || phase.value === 'withdrawn') && (remote || !!p.value.sample));
 function download() {
   if (!p.value) return;
   const data = { proposal: p.value, tally: t.value, weights: weightRows(p.value), ballots: ballotsOf(p.value) };
@@ -91,6 +94,10 @@ const fmt = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 
         <template v-else-if="phase === 'active'">voting closes {{ when(p.endsAt) }} ({{ until(p.endsAt) }})</template>
         <template v-else-if="phase === 'withdrawn'">withdrawn{{ p.cancelReason ? `: ${p.cancelReason}` : '' }}</template>
         <template v-else>closed {{ when(p.endsAt) }}</template>
+      </p>
+      <p v-if="showRecord" class="record" data-public-record>
+        Public record: <a :href="recordUrl(p.id)" target="_blank" rel="noopener">{{ ARCHIVE.label }}</a>
+        <span class="rnote">Archived within about 15 minutes of closing, never rewritten. Anyone can check it.<template v-if="p.sample"> Samples aren't archived.</template></span>
       </p>
       <p v-if="p.body" class="body">{{ p.body }}</p>
       <p v-if="p.discussion" class="meta">Discussion: <a v-if="/^https?:/.test(p.discussion)" :href="p.discussion" target="_blank" rel="noopener">{{ p.discussion }}</a><RouterLink v-else :to="{ query: { thread: p.discussion } }">{{ p.discussion }}</RouterLink></p>
@@ -216,6 +223,9 @@ const fmt = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 
 .sample { background: var(--amber-a3, var(--slate-a3)); color: var(--amber-11, var(--fg-muted)); }
 .meta { margin: 6px 0 0; color: var(--fg-muted); font-size: var(--text-sm); }
 .meta a { color: var(--indigo-11); }
+.record { margin: 8px 0 0; color: var(--fg-2); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.record a { color: var(--indigo-11); }
+.rnote { display: block; color: var(--fg-muted); }
 .body { margin: 14px 0 0; max-width: 760px; color: var(--fg-2); font-size: var(--text-nav); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pays { margin: 10px 0 0; padding: 8px 12px; border-radius: 8px; background: var(--amber-a2, var(--slate-a2)); color: var(--fg-2); font-size: var(--text-sm); }
 .grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 20px; }

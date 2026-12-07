@@ -33,6 +33,13 @@ export const RULES = {
   cap: 3,
 };
 export const BASIC = ['For', 'Against', 'Abstain'];
+/**
+ * The public record (Dec 7 2026): a scheduled job in Arrow-air/dao-votes copies every closed or
+ * withdrawn proposal there, in full, within about 15 minutes, never rewrites a copy, and opens an
+ * issue there if the database changes afterwards.
+ */
+export const ARCHIVE = { label: 'github.com/Arrow-air/dao-votes', url: 'https://github.com/Arrow-air/dao-votes' };
+export const recordUrl = (id: string) => `${ARCHIVE.url}/blob/main/proposals/${encodeURIComponent(id)}.json`;
 export type Kind = 'governance' | 'funding' | 'engineering';
 export const KINDS: Record<Kind, { label: string; hint: string }> = {
   governance: { label: 'Governance', hint: 'AIPs, rules, leads, the board' },
