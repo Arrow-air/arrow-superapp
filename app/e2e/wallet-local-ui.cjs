@@ -85,6 +85,14 @@ const addr = key.address.toLowerCase();
     check(sql(`select count(*) from auth.users where email is null and created_at > now() - interval '10 minutes' and id not in (select user_id from auth.identities where provider <> 'web3')`) === '0', 'no throwaway wallet account left behind');
     await card.locator(`[data-wallet="${addr}"] .wrow`).click();
     await card.locator('[data-check-signature]').click();
+    await card.locator('[data-signature-pending]').waitFor({ timeout: 5000 });
+    check(true, 'a fresh link keeps its signature private for now (GoTrue would still take it as a sign-in)');
+    // Past that window (the link backdated, locally), the stored signature checks out in the browser.
+    sql(`update public.sa_wallet_links set linked_at = now() - interval '16 minutes' where address = '${addr}' and unlinked_at is null`);
+    await p.reload();
+    await card.locator(`[data-wallet="${addr}"]`).waitFor({ timeout: 10000 });
+    await card.locator(`[data-wallet="${addr}"] .wrow`).click();
+    await card.locator('[data-check-signature]').click();
     await card.locator('[data-signature-ok]').waitFor({ timeout: 5000 });
     check(true, "the stored signature checks out in the browser");
     check(!fs.existsSync('x') && (await p.evaluate(() => Object.keys(localStorage).filter((k) => /throwaway/.test(k)).length)) === 0, 'the throwaway sign-in left nothing in storage');
