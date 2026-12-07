@@ -2,11 +2,11 @@
 import { computed, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { remote } from '../../lib/backend';
-import { KINDS, RULES, arrow, gov, loadGovernance, outcomeLabel, phaseOf, tally, until, type Proposal } from '../../modules/governance/governance';
+import { KINDS, RULES, arrow, capWords, gov, loadGovernance, outcomeLabel, phaseOf, tally, until, type Proposal } from '../../modules/governance/governance';
 import '../../modules/registry/registry.css';
 
 // Arrow's proposals: voting now, opening soon, closed. The rules sit at the
-// top, since they're the same Snapshot ran.
+// top: Snapshot's, plus the one-account cap (Dec 6 2026).
 const route = useRoute();
 onMounted(() => { document.title = 'Proposals · Arrow DAO'; void loadGovernance(); });
 const view = computed(() => String(route.query.view ?? 'all'));
@@ -26,8 +26,9 @@ function line(p: Proposal) {
   if (ph === 'active') return `Closes ${until(p.endsAt)} · ${arrow(t.total)} of ${arrow(p.quorum)} quorum · ${t.voters} ${t.voters === 1 ? 'voter' : 'voters'}`;
   if (ph === 'withdrawn') return `Withdrawn${p.cancelReason ? `: ${p.cancelReason}` : ''}`;
   const lead = t.winner ? `${p.choices[t.winner - 1]} ${arrow(t.scores[t.winner - 1])}` : '';
-  return `${outcomeLabel[t.outcome]}${lead && t.outcome !== 'no quorum' ? ` · ${lead}` : ''} · ${arrow(t.total)} voted`;
+  return `${outcomeLabel[t.outcome]}${lead && t.outcome !== 'no quorum' ? ` · ${lead}` : ''} · ${arrow(t.total)} counted`;
 }
+const words = capWords(RULES.cap);
 const bars = (p: Proposal) => { const t = tally(p); return t.scores.map((s, i) => ({ label: p.choices[i], share: t.total ? s / t.total : 0 })).filter((b) => b.share > 0); };
 </script>
 
@@ -37,8 +38,9 @@ const bars = (p: Proposal) => { const t = tally(p); return t.scores.map((s, i) =
       <div>
         <h1 class="view-title">Proposals</h1>
         <p class="view-lede">
-          Arrow's binding votes, here since Snapshot stopped taking the space's proposals. Same rules as before: {{ RULES.proposeMin.toLocaleString('en-US') }} ARROW to propose,
+          Arrow's binding votes, here since Snapshot stopped taking the space's proposals. Snapshot's rules carry over: {{ RULES.proposeMin.toLocaleString('en-US') }} ARROW to propose,
           voting opens a day later and runs 7 days, a {{ arrow(RULES.quorum) }} quorum, and your ARROW on Ethereum and Optimism plus vesting, in the wallets you linked.
+          One rule is new: no account counts for more than {{ words.share }} of the ARROW counted, so a vote needs at least {{ words.accounts }} accounts.
         </p>
         <p v-if="!remote" class="sample" data-sample-note>Sample proposals and voters, not real.</p>
       </div>

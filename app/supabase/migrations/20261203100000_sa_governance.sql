@@ -14,6 +14,11 @@
 -- ARROW in the Optimism vesting escrows (the arrow-vesting strategy: factory
 -- 0xB934…411a, each escrow's unclaimed() when its start_time has passed).
 --
+-- One rule is new (Thomas, Dec 6 2026: "still the biggest voice, never the
+-- only one"): no account counts for more than a third of the weight counted,
+-- and an account above that counts as exactly a third (sa_cap_level). The
+-- quorum counts that capped weight (sa_proposal_tally says why).
+--
 -- The chain is read here, by the database, through the http extension and
 -- public JSON-RPC endpoints (sa_chain_rpc), once, when a proposal is made:
 -- the latest Ethereum block, the Optimism block at the same moment, and every
@@ -249,11 +254,64 @@ create or replace function public.sa_governance_rules() returns jsonb language s
       jsonb_build_object('name', 'erc20-balance-of', 'network', '10', 'address', '0x78b3c724a2f663d11373c4a1978689271895256f'),
       jsonb_build_object('name', 'arrow-vesting', 'network', '10', 'factory', '0xb93427b83573c8f27a08a909045c3e809610411a', 'counts', 'unclaimed() of escrows whose start_time has passed')),
     'weight', 'the wallets an account had linked when the proposal was made, at its two blocks',
-    'quorum_counts', 'every choice, Abstain too',
+    'quorum_counts', 'every choice, Abstain too, by capped weight',
     'passes', 'For beats Against, with quorum (For/Against/Abstain); otherwise the choice with the most weight, with quorum',
     'recusal', 'anyone the proposal pays, or whose company it pays, sits out',
-    'cap', null)
+    'cap', 3,
+    'cap_rule', 'No account counts for more than 1/cap of the weight counted; an account above that counts as exactly 1/cap. '
+      || 'Over the counted ballots, sort the accounts'' weights W1 >= W2 >= ... >= Wn. For k = 0 .. cap-1, with S = W(k+1) + ... + Wn (0 when k >= n), '
+      || 'k is valid when (k = 0 or Wk*(cap-k) >= S) and (k >= n or W(k+1)*(cap-k) <= S). The first valid k wins. '
+      || 'k = 0: nobody is capped. Otherwise c = S/(cap-k), rounded to 18 decimals, and every account counts least(its weight, c) (sa_cap_level). '
+      || 'Scores, the total and the quorum use the capped weights. Fewer than cap accounts with weight: everything counts 0.')
 $$;
+
+-- The one-account cap (Thomas, Dec 6 2026): no account counts for more than
+-- 1/p_cap of the weight counted (a third: p_cap = 3), and an account above
+-- that counts as exactly 1/p_cap. Given the counted accounts' weights, in
+-- any order, returns the level c that every account is capped at, or null
+-- when nobody is over it; each account then counts least(weight, c).
+--
+-- Sort the weights W1 >= W2 >= ... >= Wn. For k = 0 .. p_cap-1 (k accounts
+-- capped), with S = W(k+1) + ... + Wn (0 when k >= n), k is valid when
+--   (k = 0 or Wk*(p_cap-k) >= S) and (k >= n or W(k+1)*(p_cap-k) <= S).
+-- The first valid k wins; one always exists, since k = p_cap-1 passes the
+-- second test and a failed second test at k passes the first at k+1. With
+-- k = 0 nobody is capped. Otherwise c = S/(p_cap-k): the k capped accounts
+-- count c each and hold k*c + S = p_cap*c in all, so each holds exactly a
+-- 1/p_cap share, and every other account (at most c) counts in full.
+-- Comparisons multiply instead of dividing, so a tie is exact, and c is
+-- rounded half up to 18 decimals exactly (numeric multiplication keeps every
+-- digit and div() truncates).
+--
+-- What follows from it: with fewer than p_cap accounts with weight, c = 0 and
+-- nothing counts (a third can't hold with two); p_cap equal accounts count
+-- in full; splitting the uncapped accounts' weight across more accounts
+-- doesn't move c. src/modules/governance/cap.ts is the same rule for the
+-- browser, and e2e/cap-cases.json checks both.
+create or replace function public.sa_cap_level(p_weights numeric[], p_cap int) returns numeric
+language plpgsql immutable set search_path = public, pg_temp as $$
+declare
+  w numeric[] := array(select x from unnest(p_weights) x where x is not null order by x desc);
+  n int := coalesce(array_length(w, 1), 0);
+  s numeric;
+  m int;
+  q numeric;
+begin
+  if p_cap is null or p_cap < 1 then return null; end if;
+  select coalesce(sum(x), 0) into s from unnest(w) x;  -- S for k = 0: everything
+  for k in 0 .. p_cap - 1 loop
+    if k between 1 and n then s := s - w[k]; end if;  -- S = W(k+1) + ... + Wn, exactly
+    if (k = 0 or w[k] * (p_cap - k) >= s) and (k >= n or w[k + 1] * (p_cap - k) <= s) then
+      if k = 0 then return null; end if;
+      m := p_cap - k;
+      q := div(s * 1e18, m);
+      if (s * 1e18 - q * m) * 2 >= m then q := q + 1; end if;
+      return q * 1e-18;
+    end if;
+  end loop;
+  return null;  -- not reached
+end $$;
+revoke execute on function public.sa_cap_level(numeric[], int) from public, anon, authenticated;
 
 create or replace function public.sa_proposal_create(p_title text, p_body text, p_kind text, p_choices jsonb default null,
   p_discussion text default null, p_payees uuid[] default '{}', p_payee_orgs text[] default '{}', p_key text default null) returns text
@@ -372,21 +430,54 @@ revoke execute on function public.sa_proposal_cancel(text, text) from public, an
 grant execute on function public.sa_proposal_cancel(text, text) to authenticated;
 
 -- The count: each choice's weight, the total for quorum, and the outcome.
+--
+-- With a cap in the proposal's rules (every proposal made since Dec 6 2026),
+-- each counted account counts least(its weight, cap_at), cap_at from
+-- sa_cap_level over the counted ballots (recused accounts sit out first).
+-- The scores and the total are those capped weights, and the quorum is
+-- checked against the capped total, not the raw ARROW. With quorum on raw
+-- weight, one big holder's turnout would let two 100-ARROW accounts outvote
+-- 12M ARROW: the 12M counts as 100 against their 200, and the raw total still
+-- clears 2M. With the capped total, once one holder is capped the others need
+-- about 1.33M ARROW of their own (the capped holder adds half of theirs).
+-- A proposal whose rules.cap is null keeps the old count: raw weights.
+--
+-- The fields: scores, total, quorum_met, winner and outcome as before, now on
+-- capped weights; cap (the rule's 3, or null), cap_at (the level, or null
+-- when nobody is over it; 0 with fewer than three accounts), capped (each
+-- account over it: user_id, weight, counted), uncapped_total (the counted
+-- ballots' raw weight).
 create or replace function public.sa_proposal_tally(p_id text) returns jsonb language plpgsql stable security definer set search_path = public, pg_temp as $$
-declare p public.sa_proposals; scores numeric[]; total numeric; n int; win int; outcome text; voters int;
+declare
+  p public.sa_proposals; scores numeric[]; total numeric; n int; win int; outcome text; voters int;
+  d int; c numeric; who uuid[]; picks int[]; ws numeric[]; raw numeric; capped jsonb;
 begin
   select * into p from public.sa_proposals where id = p_id;
   if not found then raise exception 'No such proposal'; end if;
   n := jsonb_array_length(p.choices);
+  d := (p.rules->>'cap')::int;
+  -- Each counted ballot: its account's weight on this proposal, its choice.
+  select coalesce(array_agg(b.user_id order by b.user_id), '{}'), coalesce(array_agg(b.choice order by b.user_id), '{}'),
+         coalesce(array_agg(b.w order by b.user_id), '{}')
+    into who, picks, ws
+    from (
+      select v.user_id, v.choice, sum(w.l1 + w.op + w.vesting) as w
+      from public.sa_proposal_votes v
+      join public.sa_proposal_weights w on w.proposal_id = v.proposal_id and w.user_id = v.user_id
+      where v.proposal_id = p_id and v.choice between 1 and n and public.sa_proposal_pays(p, v.user_id) is null
+      group by v.user_id, v.choice
+    ) b;
+  c := case when d is not null then public.sa_cap_level(ws, d) end;
   select array_agg(coalesce(s.w, 0) order by k), coalesce(sum(s.w), 0) into scores, total
     from generate_series(1, n) k
     left join (
-      select v.choice, sum(w.l1 + w.op + w.vesting) as w
-      from public.sa_proposal_votes v
-      join public.sa_proposal_weights w on w.proposal_id = v.proposal_id and w.user_id = v.user_id
-      where v.proposal_id = p_id and public.sa_proposal_pays(p, v.user_id) is null
-      group by v.choice
+      select x.choice, sum(case when c is null then x.w else least(x.w, c) end) as w
+      from unnest(picks, ws) x(choice, w)
+      group by x.choice
     ) s on s.choice = k;
+  select coalesce(sum(x), 0) into raw from unnest(ws) x;
+  select coalesce(jsonb_agg(jsonb_build_object('user_id', x.u, 'weight', x.w, 'counted', c) order by x.w desc, x.u), '[]'::jsonb) into capped
+    from unnest(who, ws) x(u, w) where c is not null and x.w > c;
   select count(*) into voters from public.sa_proposal_votes v where v.proposal_id = p_id and public.sa_proposal_pays(p, v.user_id) is null;
   if p.choices = '["For","Against","Abstain"]'::jsonb then
     win := case when scores[1] > scores[2] then 1 when scores[2] > scores[1] then 2 else null end;
@@ -403,7 +494,8 @@ begin
     when win is null then 'tied'
     else 'decided' end;
   return jsonb_build_object('id', p_id, 'scores', to_jsonb(scores), 'total', total, 'quorum', p.quorum, 'quorum_met', total >= p.quorum,
-    'winner', win, 'outcome', outcome, 'voters', voters);
+    'winner', win, 'outcome', outcome, 'voters', voters,
+    'cap', d, 'cap_at', c, 'capped', capped, 'uncapped_total', raw);
 end $$;
 revoke execute on function public.sa_proposal_tally(text) from public, anon, authenticated;
 grant execute on function public.sa_proposal_tally(text) to anon, authenticated;

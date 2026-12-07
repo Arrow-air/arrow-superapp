@@ -3,6 +3,9 @@
 // voting opens a day later and runs 7 days, a 2M quorum across every choice,
 // ARROW on Ethereum and Optimism plus vesting). The app is the venue since
 // Snapshot stopped taking arrowair.eth's proposals (Thomas, Dec 3 2026).
+// One rule is new (Thomas, Dec 6 2026): no account counts for more than a
+// third of the weight counted; an account above that counts as exactly a
+// third (cap.ts), and the quorum counts the capped weight.
 //
 // Live, the database reads the chains once when a proposal is made and keeps
 // every linked wallet's ARROW at those blocks; votes and the tally come from
@@ -19,12 +22,15 @@ import { requireSignIn, session } from '../../lib/session';
 import { SAMPLE_PEOPLE } from '../../data/registry-sample';
 import { myLinks, powerFor } from '../wallet/wallet';
 import type { SideGroup } from '../registry/community';
+import { capLevel, counted } from './cap';
 
 export const RULES = {
   proposeMin: 15_000,
   quorum: 2_000_000,
   delayMs: 24 * 3600_000,
   periodMs: 7 * 24 * 3600_000,
+  /** No account counts for more than 1/cap of the weight counted (sa_governance_rules' 'cap'). */
+  cap: 3,
 };
 export const BASIC = ['For', 'Against', 'Abstain'];
 export type Kind = 'governance' | 'funding' | 'engineering';
@@ -39,12 +45,15 @@ export interface Proposal {
   authorId: string | null; discussion: string | null; payees: string[]; payeeOrgs: string[];
   createdAt: string; startsAt: string; endsAt: string;
   l1Block: number; opBlock: number; snapshotAt: string; quorum: number;
+  /** The cap its rules were made with (3: a third), or null for the old, uncapped count. */
+  cap: number | null;
   cancelledAt: string | null; cancelReason: string | null;
   sample?: boolean;
 }
 export interface Weight { proposalId: string; address: string; userId: string | null; l1: number; op: number; vesting: number }
 export interface Ballot { proposalId: string; userId: string; choice: number; reason: string | null; votedAt: string }
-export interface Affiliation { userId: string; org: string }
+/** removedAt: when the member took the company off their list (kept, as the database keeps it). */
+export interface Affiliation { userId: string; org: string; removedAt?: string | null }
 export type Outcome = 'pending' | 'active' | 'no quorum' | 'passed' | 'rejected' | 'decided' | 'tied' | 'withdrawn';
 
 export const gov = reactive({
@@ -81,10 +90,12 @@ export const ballotsOf = (p: Proposal) => gov.ballots.filter((b) => b.proposalId
 const rowTotal = (w: Weight) => w.l1 + w.op + w.vesting;
 /** An account's ARROW on this proposal: its wallets at the proposal's blocks. */
 export const weightOf = (p: Proposal, userId: string) => weightRows(p).filter((w) => w.userId === userId).reduce((s, w) => s + rowTotal(w), 0);
-/** Who the proposal pays among this account's own and its companies: 'you', a company, or null. */
+/** Who the proposal pays among this account's own and its companies: 'you', a company, or null.
+ *  As sa_proposal_pays: a company counts while it's on the list, or if it came off only after the proposal was made. */
 export function paysWhom(p: Proposal, userId: string): string | null {
   if (p.payees.includes(userId)) return 'you';
-  return gov.affiliations.find((a) => a.userId === userId && p.payeeOrgs.includes(a.org))?.org ?? null;
+  return gov.affiliations.find((a) => a.userId === userId && p.payeeOrgs.includes(a.org)
+    && (!a.removedAt || Date.parse(a.removedAt) > Date.parse(p.createdAt)))?.org ?? null;
 }
 export const isBasic = (p: Proposal) => p.choices.length === 3 && p.choices.every((c, i) => c === BASIC[i]);
 export function phaseOf(p: Proposal, now = gov.now): 'withdrawn' | 'pending' | 'active' | 'closed' {
@@ -93,17 +104,36 @@ export function phaseOf(p: Proposal, now = gov.now): 'withdrawn' | 'pending' | '
   if (now < Date.parse(p.endsAt)) return 'active';
   return 'closed';
 }
-export interface Tally { scores: number[]; total: number; voters: number; quorumMet: boolean; winner: number | null; outcome: Outcome; recused: string[] }
-/** The same count as sa_proposal_tally: recused ballots never count. */
+export interface Capped { userId: string; weight: number; counted: number }
+export interface Tally {
+  /** Each choice's weight, capped; total is their sum, and the quorum is checked against it. */
+  scores: number[]; total: number; voters: number; quorumMet: boolean; winner: number | null; outcome: Outcome; recused: string[];
+  /** The proposal's cap (3), or null for the old count. */
+  cap: number | null;
+  /** The level accounts over a third count as, or null when nobody is over it; 0 with fewer than three accounts. */
+  capAt: number | null;
+  /** The accounts over it, heaviest first: their ARROW and what it counts as. */
+  capped: Capped[];
+  /** The counted ballots' ARROW before the cap. */
+  uncappedTotal: number;
+}
+/** The same count as sa_proposal_tally: recused ballots never count, then the cap. */
 export function tally(p: Proposal, now = gov.now): Tally {
   const scores = p.choices.map(() => 0);
   let voters = 0;
   const recused: string[] = [];
+  const counting: { userId: string; choice: number; weight: number }[] = [];
   for (const b of ballotsOf(p)) {
     if (paysWhom(p, b.userId)) { recused.push(b.userId); continue; }
-    const w = weightOf(p, b.userId);
-    if (b.choice >= 1 && b.choice <= scores.length) { scores[b.choice - 1] += w; voters++; }
+    if (b.choice >= 1 && b.choice <= scores.length) { counting.push({ userId: b.userId, choice: b.choice, weight: weightOf(p, b.userId) }); voters++; }
   }
+  const cap = p.cap ?? null;
+  const capAt = cap === null ? null : capLevel(counting.map((c) => c.weight), cap);
+  for (const c of counting) scores[c.choice - 1] += counted(c.weight, capAt);
+  const capped = capAt === null ? [] : counting.filter((c) => c.weight > capAt)
+    .map((c) => ({ userId: c.userId, weight: c.weight, counted: capAt }))
+    .sort((a, b) => b.weight - a.weight || a.userId.localeCompare(b.userId));
+  const uncappedTotal = counting.reduce((s, c) => s + c.weight, 0);
   const total = scores.reduce((a, b) => a + b, 0);
   let winner: number | null = null;
   if (isBasic(p)) winner = scores[0] > scores[1] ? 1 : scores[1] > scores[0] ? 2 : null;
@@ -115,7 +145,7 @@ export function tally(p: Proposal, now = gov.now): Tally {
   const quorumMet = total >= p.quorum;
   const outcome: Outcome = ph === 'withdrawn' ? 'withdrawn' : ph === 'pending' ? 'pending' : ph === 'active' ? 'active'
     : !quorumMet ? 'no quorum' : isBasic(p) ? (winner === 1 ? 'passed' : 'rejected') : winner === null ? 'tied' : 'decided';
-  return { scores, total, voters, quorumMet, winner, outcome, recused };
+  return { scores, total, voters, quorumMet, winner, outcome, recused, cap, capAt, capped, uncappedTotal };
 }
 
 // Loading ------------------------------------------------------------------------------------
@@ -129,7 +159,7 @@ export async function loadGovernance(force = false) {
       sb!.from('sa_proposals').select('*').order('created_at', { ascending: false }),
       sb!.from('sa_proposal_weights').select('*'),
       sb!.from('sa_proposal_votes').select('*'),
-      sb!.from('sa_affiliations').select('user_id,org').is('removed_at', null),
+      sb!.from('sa_affiliations').select('user_id,org,removed_at'),
     ]);
     const err = p.error ?? w.error ?? b.error ?? a.error;
     if (err) {
@@ -140,11 +170,12 @@ export async function loadGovernance(force = false) {
       id: r.id, title: r.title, body: r.body ?? '', kind: r.kind, choices: r.choices ?? BASIC,
       authorId: r.author_id, discussion: r.discussion, payees: r.payees ?? [], payeeOrgs: r.payee_orgs ?? [],
       createdAt: r.created_at, startsAt: r.starts_at, endsAt: r.ends_at, l1Block: num(r.l1_block), opBlock: num(r.op_block),
-      snapshotAt: r.snapshot_at, quorum: num(r.quorum), cancelledAt: r.cancelled_at, cancelReason: r.cancel_reason,
+      snapshotAt: r.snapshot_at, quorum: num(r.quorum), cap: r.rules?.cap == null ? null : num(r.rules.cap),
+      cancelledAt: r.cancelled_at, cancelReason: r.cancel_reason,
     }));
     gov.weights = (w.data ?? []).map((r) => ({ proposalId: r.proposal_id, address: r.address, userId: r.user_id, l1: num(r.l1), op: num(r.op), vesting: num(r.vesting) }));
     gov.ballots = (b.data ?? []).map((r) => ({ proposalId: r.proposal_id, userId: r.user_id, choice: r.choice, reason: r.reason, votedAt: r.voted_at }));
-    gov.affiliations = (a.data ?? []).map((r) => ({ userId: r.user_id, org: r.org }));
+    gov.affiliations = (a.data ?? []).map((r) => ({ userId: r.user_id, org: r.org, removedAt: r.removed_at ?? null }));
     gov.unavailable = false;
     gov.phase = 'ready';
   } catch (e) {
@@ -154,7 +185,8 @@ export async function loadGovernance(force = false) {
 }
 
 // Demo state ---------------------------------------------------------------------------------
-const DEMO_KEY = 'arrow-demo.governance.v1';
+// v2: proposals carry their cap (Dec 6 2026); a v1 demo would count without it.
+const DEMO_KEY = 'arrow-demo.governance.v2';
 interface DemoState { proposals: Proposal[]; weights: Weight[]; ballots: Ballot[]; affiliations: Affiliation[]; next: number }
 function seed(): DemoState {
   const day = 24 * 3600_000;
@@ -164,10 +196,11 @@ function seed(): DemoState {
     id, title, body, kind, choices, authorId: 'tomasz', discussion: null, payees: [], payeeOrgs: [],
     createdAt: iso(created), startsAt: iso(created + RULES.delayMs), endsAt: iso(created + RULES.delayMs + RULES.periodMs),
     l1Block: 26_540_000 + Math.round((created - t) / 12_000), opBlock: 160_300_000 + Math.round((created - t) / 2_000), snapshotAt: iso(created),
-    quorum: RULES.quorum, cancelledAt: null, cancelReason: null, sample: true, ...extra,
+    quorum: RULES.quorum, cap: RULES.cap, cancelledAt: null, cancelReason: null, sample: true, ...extra,
   });
+  // Diego's 1.15M is over a third of what's counted on P-1 and P-2, so it counts as a third there.
   const proposals = [
-    mk('P-1', 'Sample: ratify moving Arrow\'s votes to app.arrowair.com', 'A sample proposal for the demo. Snapshot stopped taking the space\'s proposals, so the DAO votes here, by the same rules: 15,000 ARROW to propose, a day\'s delay, 7 days to vote, a 2M quorum, the same voting power.', 'governance', BASIC, t - 3 * day, { authorId: 'maya' }),
+    mk('P-1', 'Sample: ratify moving Arrow\'s votes to app.arrowair.com', 'A sample proposal for the demo. Snapshot stopped taking the space\'s proposals, so the DAO votes here, by the same rules: 15,000 ARROW to propose, a day\'s delay, 7 days to vote, a 2M quorum, the same voting power. One rule is new: no account counts for more than a third of the ARROW counted.', 'governance', BASIC, t - 3 * day, { authorId: 'maya' }),
     mk('P-2', 'Sample: fund the BMS board bounty, 5,000 USDC', 'A sample funding proposal. It pays Rafael\'s shop, so anyone in that shop sits out.', 'funding', BASIC, t - 12 * day, { authorId: 'diego', payeeOrgs: ['Costa Fabrication'] }),
     mk('P-3', 'Sample: busbar metal for the 14S9P', 'A sample engineering choice between two options a lead has cleared.', 'engineering', ['Copper', 'H62 brass'], t - 0.2 * day, { authorId: 'omar' }),
   ];
@@ -256,7 +289,7 @@ export async function propose(d: Draft): Promise<string> {
     id, title: d.title.trim(), body: d.body, kind: d.kind, choices: [...choices], authorId: 'me', discussion: d.discussion.trim() || null,
     payees: [...d.payees], payeeOrgs: d.payeeOrgs.map((o) => o.trim()).filter(Boolean), createdAt: new Date(t).toISOString(),
     startsAt: new Date(t + RULES.delayMs).toISOString(), endsAt: new Date(t + RULES.delayMs + RULES.periodMs).toISOString(),
-    l1Block: 26_550_000, opBlock: 160_350_000, snapshotAt: new Date(t).toISOString(), quorum: RULES.quorum, cancelledAt: null, cancelReason: null,
+    l1Block: 26_550_000, opBlock: 160_350_000, snapshotAt: new Date(t).toISOString(), quorum: RULES.quorum, cap: RULES.cap, cancelledAt: null, cancelReason: null,
   });
   for (const v of SAMPLE_VOTERS) demo.weights.push({ proposalId: id, address: `sample:${v.id}`, userId: v.id, l1: Math.round(v.arrow * 0.3), op: v.arrow - Math.round(v.arrow * 0.3), vesting: 0 });
   syncDemoVisitor();
@@ -298,7 +331,7 @@ export const canWithdraw = (p: Proposal) => {
   const lead = remote ? session.member?.role === 'lead' : false;
   return lead || (p.authorId === me() && ph === 'pending');
 };
-export const myCompanies = computed(() => gov.affiliations.filter((a) => a.userId === me()).map((a) => a.org));
+export const myCompanies = computed(() => gov.affiliations.filter((a) => a.userId === me() && !a.removedAt).map((a) => a.org));
 export async function setCompany(org: string, on: boolean) {
   const o = org.trim();
   if (!o) return;
@@ -308,7 +341,11 @@ export async function setCompany(org: string, on: boolean) {
     await loadGovernance(true);
     return;
   }
-  demo.affiliations = on ? [...demo.affiliations.filter((a) => !(a.userId === 'me' && a.org === o)), { userId: 'me', org: o }] : demo.affiliations.filter((a) => !(a.userId === 'me' && a.org === o));
+  // Kept when removed, as the database keeps it: a proposal made before still has you sit out.
+  const rest = demo.affiliations.filter((a) => !(a.userId === 'me' && a.org === o));
+  const was = demo.affiliations.find((a) => a.userId === 'me' && a.org === o);
+  if (on) demo.affiliations = [...rest, { userId: 'me', org: o, removedAt: null }];
+  else if (was && !was.removedAt) demo.affiliations = [...rest, { ...was, removedAt: new Date().toISOString() }];
   saveDemo();
 }
 
@@ -336,6 +373,12 @@ export function until(iso: string, now = gov.now) {
   return ms >= 0 ? `in ${span}` : `${span} ago`;
 }
 export const when = (iso: string) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const COUNTS = ['none', 'one', 'two', 'three', 'four', 'five', 'six'];
+/** The cap in words: a third, and the three accounts a vote needs. */
+export const capWords = (d: number) => ({
+  share: d === 2 ? 'half' : d === 3 ? 'a third' : d === 4 ? 'a quarter' : `1/${d}`,
+  accounts: COUNTS[d] ?? String(d),
+});
 export const outcomeLabel: Record<Outcome, string> = {
   pending: 'Opening soon', active: 'Voting now', 'no quorum': 'No quorum', passed: 'Passed', rejected: 'Rejected', decided: 'Decided', tied: 'Tied', withdrawn: 'Withdrawn',
 };

@@ -5,7 +5,7 @@ import { remote } from '../../lib/backend';
 import { requireSignIn, session } from '../../lib/session';
 import { SAMPLE_PEOPLE } from '../../data/registry-sample';
 import { wallets } from '../../modules/wallet/wallet';
-import { BASIC, KINDS, RULES, arrow, loadGovernance, myArrowNow, myCompanies, propose, setCompany, type Kind } from '../../modules/governance/governance';
+import { BASIC, KINDS, RULES, arrow, capWords, loadGovernance, myArrowNow, myCompanies, propose, setCompany, type Kind } from '../../modules/governance/governance';
 import '../../modules/registry/registry.css';
 
 // A new proposal: what it asks, what kind it is, its choices, and whom it
@@ -31,6 +31,7 @@ function addPayee() { if (pick.value && !payees.value.includes(pick.value)) paye
 const nameOf = (id: string) => people.value.find((p) => p.id === id)?.name ?? id;
 const enough = computed(() => myArrowNow.value >= RULES.proposeMin);
 const isLead = computed(() => (remote ? session.member?.role === 'lead' : true));
+const words = capWords(RULES.cap);
 async function publish() {
   if (!requireSignIn()) return;
   busy.value = true; error.value = '';
@@ -51,7 +52,10 @@ async function addCompany() { companyError.value = ''; try { await setCompany(co
   <div class="view newp rg" data-new-proposal-page>
     <RouterLink class="back" to="/dao/proposals">All proposals</RouterLink>
     <h1 class="view-title">New proposal</h1>
-    <p class="view-lede">Proposing takes {{ RULES.proposeMin.toLocaleString('en-US') }} ARROW in your linked wallets. Voting opens a day after you publish and runs 7 days; it needs {{ arrow(RULES.quorum) }} ARROW to vote, Abstain included.</p>
+    <p class="view-lede" data-new-rules>
+      Proposing takes {{ RULES.proposeMin.toLocaleString('en-US') }} ARROW in your linked wallets. Voting opens a day after you publish and runs 7 days; it needs {{ arrow(RULES.quorum) }} ARROW counted, Abstain included.
+      No account counts for more than {{ words.share }} of the ARROW counted, so it needs at least {{ words.accounts }} accounts voting.
+    </p>
     <p class="have" :class="{ short: !enough }" data-propose-weight>
       Your linked wallets: {{ Math.round(myArrowNow).toLocaleString('en-US') }} ARROW{{ enough ? '.' : `, short of ${RULES.proposeMin.toLocaleString('en-US')}.` }}
       <button v-if="!enough" class="link" type="button" @click="wallets.linkOpen = true">Link a wallet</button>

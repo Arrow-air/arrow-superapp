@@ -5,13 +5,15 @@ import { remote } from '../../lib/backend';
 import { session } from '../../lib/session';
 import { wallets } from '../../modules/wallet/wallet';
 import {
-  KINDS, arrow, ballotsOf, canWithdraw, demoShift, gov, isBasic, loadGovernance, me, nameOf, outcomeLabel, paysWhom, phaseOf, tally, until, vote, weightOf, weightRows, when, withdraw,
+  KINDS, arrow, ballotsOf, canWithdraw, capWords, demoShift, gov, isBasic, loadGovernance, me, nameOf, outcomeLabel, paysWhom, phaseOf, tally, until, vote, weightOf, weightRows, when, withdraw,
 } from '../../modules/governance/governance';
 import '../../modules/registry/registry.css';
 
 // One proposal: what it asks, the count so far against the quorum, your vote,
 // every ballot with its weight, and how it was counted (the two blocks and
-// every wallet's ARROW at them), so anyone can check it.
+// every wallet's ARROW at them), so anyone can check it. The count and the
+// quorum are capped weights: an account over a third of the count shows its
+// ARROW and what it counts as.
 const route = useRoute();
 const id = computed(() => String(route.params.id));
 const p = computed(() => gov.proposals.find((x) => x.id === id.value));
@@ -41,7 +43,20 @@ async function pull() {
   error.value = '';
   try { await withdraw(p.value, withdrawWhy.value.trim()); withdrawing.value = false; } catch (e) { error.value = (e as Error).message; }
 }
-const ballots = computed(() => (p.value ? ballotsOf(p.value).map((b) => ({ ...b, weight: weightOf(p.value!, b.userId), recused: !!paysWhom(p.value!, b.userId) })).sort((a, b) => b.weight - a.weight) : []));
+const countsAs = (userId: string) => t.value?.capped.find((c) => c.userId === userId)?.counted ?? null;
+const ballots = computed(() => (p.value ? ballotsOf(p.value).map((b) => ({
+  ...b, weight: weightOf(p.value!, b.userId), recused: !!paysWhom(p.value!, b.userId), counts: countsAs(b.userId),
+})).sort((a, b) => b.weight - a.weight) : []));
+const myCount = computed(() => countsAs(me()));
+const words = computed(() => capWords(t.value?.cap ?? 3));
+// What the cap does to this count right now, or '' when nobody is over it.
+const capNow = computed(() => {
+  const x = t.value;
+  if (!x || x.capAt === null) return '';
+  if (x.capAt === 0) return phase.value === 'closed' ? `Fewer than ${words.value.accounts} accounts with ARROW voted, so nothing counted.` : `Fewer than ${words.value.accounts} accounts with ARROW have voted, so nothing counts yet.`;
+  const n = x.capped.length;
+  return `${n === 1 ? 'One account' : `${n} accounts`} over ${words.value.share} ${n === 1 ? 'counts' : 'count'} as ${arrow(x.capAt)}: ${arrow(x.total)} of the ${arrow(x.uncappedTotal)} ARROW voted counts.`;
+});
 const share = (s: number) => (t.value?.total ? s / t.value.total : 0);
 const quorumShare = computed(() => (p.value && t.value ? Math.min(1, t.value.total / p.value.quorum) : 0));
 const rows = computed(() => (p.value ? weightRows(p.value).filter((w) => w.l1 + w.op + w.vesting > 0) : []));
@@ -97,7 +112,11 @@ const fmt = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 
             <span>{{ arrow(t!.total) }} of {{ arrow(p.quorum) }} quorum{{ t!.quorumMet ? ': reached' : '' }}</span>
             <span class="qbar"><span :style="{ width: `${quorumShare * 100}%` }" :class="{ met: t!.quorumMet }"></span></span>
           </div>
-          <p class="muted small">{{ isBasic(p) ? 'Passes when For beats Against and the votes, Abstain included, reach the quorum.' : 'The choice with the most ARROW wins once the votes reach the quorum.' }}</p>
+          <p class="muted small" data-count-rule>
+            {{ isBasic(p) ? 'Passes when For beats Against and the votes, Abstain included, reach the quorum.' : 'The choice with the most ARROW wins once the votes reach the quorum.' }}
+            <template v-if="t!.cap !== null">No account counts for more than {{ words.share }} of the ARROW counted; one with more counts as exactly {{ words.share }}. So fewer than {{ words.accounts }} accounts can't pass a vote: with fewer, every vote counts 0.</template>
+          </p>
+          <p v-if="capNow" class="capnow small" data-cap-now>{{ capNow }}</p>
         </section>
 
         <section class="view-section yourvote" aria-labelledby="v-h" data-your-vote>
@@ -110,6 +129,7 @@ const fmt = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 
           </template>
           <template v-else>
             <p class="muted small" data-my-weight>{{ remote ? `Your wallets held ${fmt(mine)} ARROW when ${p.id} was made.` : `Your linked wallets: ${fmt(mine)} ARROW.` }}</p>
+            <p v-if="myBallot && myCount !== null" class="muted small" data-my-cap>Your vote counts as {{ fmt(myCount) }} under the cap.</p>
             <fieldset class="opts" :disabled="phase !== 'active' || busy">
               <legend class="sr">Choose</legend>
               <label v-for="(c, i) in p.choices" :key="c" class="opt" :class="{ on: choice === i + 1 }">
@@ -145,7 +165,7 @@ const fmt = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 
             <tr v-for="b in ballots" :key="b.userId" :class="{ recused: b.recused }">
               <td>{{ nameOf(b.userId) }}<span v-if="b.recused" class="tag">sits out</span></td>
               <td>{{ p.choices[b.choice - 1] }}</td>
-              <td class="num">{{ arrow(b.weight) }}</td>
+              <td class="num">{{ arrow(b.weight) }}<span v-if="b.counts !== null && !b.recused" class="counts" data-counts-as>counts as {{ arrow(b.counts) }}</span></td>
               <td class="hide-sm muted">{{ b.reason }}</td>
             </tr>
           </tbody>
@@ -211,6 +231,8 @@ const fmt = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 
 .qbar span { background: var(--slate-8); }
 .qbar span.met { background: var(--jade-9, var(--indigo-9)); }
 .quorum { display: grid; gap: 6px; color: var(--fg-2); font-size: var(--text-sm); }
+.capnow { margin: 6px 0 0; color: var(--fg-2); }
+.counts { display: block; color: var(--fg-muted); font-size: var(--text-xs); white-space: nowrap; }
 .small { font-size: var(--text-sm); }
 .muted { color: var(--fg-muted); }
 .note { margin: 0 0 8px; color: var(--fg-2); font-size: var(--text-base); line-height: 1.55; }
