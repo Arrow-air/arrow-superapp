@@ -12,9 +12,13 @@ import SignInDialog from './frame/SignInDialog.vue';
 import LinkWallet from './modules/wallet/LinkWallet.vue';
 import { session } from './lib/session';
 import { useWorkspace } from './frame/useWorkspace';
+import Icon from './frame/Icon.vue';
+import { backTo } from './frame/back';
 
 const { route, project, tab, item } = useWorkspace();
 const inWorkspace = computed(() => !!project.value && !!tab.value);
+// Your Arrow and Join sit outside the workspaces: a bar on top leads back to the one you came from.
+const onDashboard = computed(() => route.path === '/you' || route.path === '/join');
 
 // A page that throws is contained to the content slot; the frame stays usable.
 const pageError = ref<Error | null>(null);
@@ -43,6 +47,9 @@ watch(
 
     <div class="card">
       <WorkspaceHeader v-if="inWorkspace" />
+      <nav v-else-if="onDashboard" class="backbar" aria-label="Back">
+        <RouterLink class="back" :to="backTo.path" data-back-to-workspace><Icon name="chevron-right" :size="14" class="flip" />Back to {{ backTo.label }}</RouterLink>
+      </nav>
       <div class="body">
         <SectionSidebar v-if="inWorkspace" />
         <div class="column">
@@ -121,4 +128,27 @@ watch(
   .body { flex-direction: column; }
   .slot { margin: var(--space-3); min-height: 60dvh; }
 }
+.backbar {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-header);
+  border-bottom: 1px solid var(--border);
+}
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 6px 6px;
+  border-radius: 8px;
+  color: var(--fg-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-decoration: none;
+}
+.back:hover { background: var(--slate-a3); color: var(--fg); }
+.back:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }
+.back .flip { transform: rotate(180deg); }
+@media (max-width: 767px) { .backbar { padding-inline: var(--gutter); } }
 </style>

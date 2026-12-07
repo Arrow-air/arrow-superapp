@@ -244,6 +244,16 @@ export const defaultVersion = (p: Project): Version | undefined => p.versions.fi
 /** The project on screen, kept in step with the route (router.ts), for code outside components. */
 export const currentProject = ref('quiver');
 
+/** The last workspace page on screen (its full path), so pages outside the
+ * workspaces (Your Arrow, Join) can take you back to it. Kept for the browser
+ * tab's session, so a reload on Your Arrow still knows. */
+const LAST_KEY = 'arrow.lastWorkspace';
+export const lastWorkspace = ref<string | null>((() => { try { return sessionStorage.getItem(LAST_KEY); } catch { return null; } })());
+export function rememberWorkspace(path: string) {
+  lastWorkspace.value = path;
+  try { sessionStorage.setItem(LAST_KEY, path); } catch { /* storage unavailable */ }
+}
+
 export const findProject = (id: unknown) => projects.find((p) => p.id === id);
 export const projectTabs = (id: unknown = currentProject.value) => findProject(id)?.tabs ?? quiverTabs;
 export const findTab = (id: unknown, project: unknown = currentProject.value) => projectTabs(project).find((t) => t.id === id);
