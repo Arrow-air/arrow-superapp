@@ -16,6 +16,7 @@
 // Chrome resolves no host but localhost, so nothing reaches a real relay.
 // Shots to /tmp/wallet-shots. node e2e/wallet-connect.cjs
 const { chromium } = require('playwright-core');
+const { fixedPrices } = require('./price-mocks.cjs');
 const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const { generatePrivateKey, privateKeyToAccount } = require('viem/accounts');
@@ -324,6 +325,7 @@ async function live(b, errors) {
   const srv = [serve('/tmp/wallet-connect-demo', PORT), serve('/tmp/wallet-connect-live', LIVE_PORT)];
   await new Promise((r) => setTimeout(r, 2500));
   const b = await chromium.launch({ executablePath: exe, args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost'] });
+  fixedPrices(b); // the price hosts answer with fixed prices (e2e/price-mocks.cjs)
   const errors = [];
   try {
     await demo(b, errors);
