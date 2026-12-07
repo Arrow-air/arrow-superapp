@@ -2,11 +2,12 @@
 import { computed, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { remote } from '../../lib/backend';
-import { KINDS, RULES, arrow, capWords, gov, loadGovernance, outcomeLabel, phaseOf, tally, until, type Proposal } from '../../modules/governance/governance';
+import { ARCHIVE, KINDS, RULES, arrow, capWords, gov, loadGovernance, outcomeLabel, phaseOf, tally, until, type Proposal } from '../../modules/governance/governance';
 import '../../modules/registry/registry.css';
 
 // Arrow's proposals: voting now, opening soon, closed. The rules sit at the
-// top: Snapshot's, plus the one-account cap (Dec 6 2026).
+// top: Snapshot's, plus the one-account cap (Dec 6 2026), and where closed
+// votes are copied (Arrow-air/dao-votes, Dec 7 2026).
 const route = useRoute();
 onMounted(() => { document.title = 'Proposals · Arrow DAO'; void loadGovernance(); });
 const view = computed(() => String(route.query.view ?? 'all'));
@@ -41,6 +42,7 @@ const bars = (p: Proposal) => { const t = tally(p); return t.scores.map((s, i) =
           Arrow's binding votes, here since Snapshot stopped taking the space's proposals. Snapshot's rules carry over: {{ RULES.proposeMin.toLocaleString('en-US') }} ARROW to propose,
           voting opens a day later and runs 7 days, a {{ arrow(RULES.quorum) }} quorum, and your ARROW on Ethereum and Optimism plus vesting, in the wallets you linked.
           One rule is new: no account counts for more than {{ words.share }} of the ARROW counted, so a vote needs at least {{ words.accounts }} accounts.
+          Every closed vote is copied to a <a :href="ARCHIVE.url" target="_blank" rel="noopener" data-archive-link>public record</a>.
         </p>
         <p v-if="!remote" class="sample" data-sample-note>Sample proposals and voters, not real.</p>
       </div>
@@ -78,6 +80,7 @@ const bars = (p: Proposal) => { const t = tally(p); return t.scores.map((s, i) =
 .dao { max-width: 980px; }
 .view-head { align-items: flex-start; }
 .sample { margin: 8px 0 0; color: var(--amber-11, var(--fg-muted)); font-size: var(--text-sm); }
+.view-lede a { color: var(--indigo-11); }
 .n { margin-left: 4px; color: var(--fg-muted); }
 .plist { margin: 0; padding: 0; list-style: none; border: 1px solid var(--slate-a4); border-radius: 12px; overflow: hidden; }
 .plist li + li { border-top: 1px solid var(--slate-a3); }

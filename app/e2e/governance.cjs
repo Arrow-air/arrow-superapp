@@ -5,7 +5,8 @@
 // vote that hasn't opened (one account: it counts 0), opening and ending votes
 // (demo buttons), a passed result, sitting out a proposal that pays your
 // company, the 15,000 ARROW to propose, withdrawing, named choices,
-// downloading the ballots, Reset demo, and a phone. Shots to
+// downloading the ballots, the public record (Arrow-air/dao-votes) linked from
+// the closed sample and the rules, Reset demo, and a phone. Shots to
 // /tmp/governance-shots.
 // node e2e/governance.cjs
 const { chromium } = require('playwright-core');
@@ -97,11 +98,23 @@ function capChecks() {
     check(/Voting now\s*1/.test(list) && /Opening soon\s*1/.test(list) && /Closed\s*1/.test(list), 'the switcher opens Arrow DAO: one proposal voting, one opening, one closed');
     check(list.includes('15,000 ARROW to propose') && list.includes('2M quorum') && (await p.locator('[data-sample-note]').count()) === 1, 'the rules are on the page, and the sample is labelled');
     check(list.includes('no account counts for more than a third of the ARROW counted, so a vote needs at least three accounts'), 'and the cap: a third at most, so at least three accounts');
+    check(list.includes('Every closed vote is copied to a public record.') && (await p.locator('[data-archive-link]').getAttribute('href')) === 'https://github.com/Arrow-air/dao-votes',
+      'and that every closed vote is copied to a public record, linked');
     check(/Passed · For 2\.04M · 2\.04M counted/.test(await p.locator('[data-proposal="P-2"]').innerText()), 'closed P-2 passed on the capped count (2.04M counted)');
     check(!(await p.locator('footer.footer').innerText()).includes('GitHub data'), 'no GitHub line in the footer here');
     const side = await p.locator('aside.sidebar').innerText();
     check(/Voting now\s*1/.test(side) && side.includes('New proposal'), 'the sidebar counts them by phase');
     await p.screenshot({ path: `${SHOTS}/list-1440.png`, fullPage: true });
+
+    // The closed sample links its public record.
+    await p.goto(`${BASE}/dao/proposals/P-2`);
+    await p.locator('[data-proposal-page]').waitFor();
+    const rec = p.locator('[data-public-record]');
+    check((await rec.locator('a').getAttribute('href')) === 'https://github.com/Arrow-air/dao-votes/blob/main/proposals/P-2.json'
+      && (await rec.innerText()).replace(/\s+/g, ' ').trim() === "Public record: github.com/Arrow-air/dao-votes Archived within about 15 minutes of closing, never rewritten. Anyone can check it. Samples aren't archived.",
+    'closed sample P-2: "Public record: github.com/Arrow-air/dao-votes", linking proposals/P-2.json, and what that means');
+    await p.goto(`${BASE}/dao/proposals`);
+    await p.locator('[data-proposal]').first().waitFor();
 
     // A proposal: the count and the quorum, and no vote without ARROW.
     await p.locator('[data-proposal="P-1"]').click();
@@ -113,6 +126,7 @@ function capChecks() {
     check(rule.includes('No account counts for more than a third of the ARROW counted; one with more counts as exactly a third.') && rule.includes("fewer than three accounts can't pass a vote"), 'under the count: the cap, and that fewer than three accounts can\'t pass a vote');
     check((await p.locator('[data-cap-now]').innerText()) === 'One account over a third counts as 690K: 2.07M of the 2.53M ARROW voted counts.', 'and what it does here: one account over a third, 2.07M of 2.53M counts');
     check((await p.locator('[data-no-weight]').count()) === 1, 'no linked ARROW: no vote, and a way to link a wallet');
+    check((await p.locator('[data-public-record]').count()) === 0, 'no public record while the vote is open');
 
     // Link a sample wallet from here and vote.
     await p.locator('[data-your-vote]').getByRole('button', { name: 'Link a wallet' }).click();
