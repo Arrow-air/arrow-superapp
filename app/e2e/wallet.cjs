@@ -11,6 +11,7 @@
 // suite, e2e/wallet-connect.cjs). Screenshots to /tmp/wallet-shots.
 // node e2e/wallet.cjs
 const { chromium } = require('playwright-core');
+const { fixedPrices } = require('./price-mocks.cjs');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const { generatePrivateKey, privateKeyToAccount } = require('viem/accounts');
@@ -58,6 +59,7 @@ async function setup(context, { scorerDown = false } = {}) {
   const srv = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' });
   await new Promise((r) => setTimeout(r, 2000));
   const b = await chromium.launch({ executablePath: exe, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  fixedPrices(b); // the price hosts answer with fixed prices (e2e/price-mocks.cjs)
   const errors = [];
   try {
     const ctx = await b.newContext({ viewport: { width: 1440, height: 900 } });

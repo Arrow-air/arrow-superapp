@@ -7,6 +7,7 @@
 // Builds its own copy of the app against the stack, served at SITE.
 //   SUPA=http://127.0.0.1:56321 ANON=sb_publishable_... DB=postgresql://... SITE=http://localhost:4318 node e2e/wallet-local-ui.cjs
 const { chromium } = require('playwright-core');
+const { fixedPrices } = require('./price-mocks.cjs');
 const { spawn, execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -33,6 +34,7 @@ const addr = key.address.toLowerCase();
   const srv = spawn(path.join('node_modules', '.bin', 'serve'), ['-s', out, '-l', `tcp://0.0.0.0:${port}`, '--no-clipboard'], { stdio: 'ignore' });
   await new Promise((r) => setTimeout(r, 1500));
   const b = await chromium.launch({ executablePath: exe });
+  fixedPrices(b); // the price hosts answer with fixed prices (e2e/price-mocks.cjs)
   const errors = [];
   try {
     const ctx = await b.newContext({ viewport: { width: 1280, height: 860 } });

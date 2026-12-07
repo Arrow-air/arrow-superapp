@@ -1,5 +1,6 @@
 // Serves dist and screenshots the main screens. node e2e/shots.cjs [outDir]
 const { chromium } = require('playwright-core');
+const { fixedPrices } = require('./price-mocks.cjs');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const out = process.argv[2] || '/tmp/superapp-shots';
@@ -28,6 +29,7 @@ const shots = [
   const srv = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' });
   await new Promise((r) => setTimeout(r, 2000));
   const b = await chromium.launch({ executablePath: exe, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  fixedPrices(b); // the price hosts answer with fixed prices (e2e/price-mocks.cjs)
   const errors = [];
   const p = await b.newPage({ viewport: { width: 1280, height: 800 } });
   p.on('pageerror', (e) => errors.push(String(e)));

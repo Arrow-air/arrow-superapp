@@ -6,6 +6,7 @@ import Menu from './Menu.vue';
 import WalletDrawer from './WalletDrawer.vue';
 import logomark from '../assets/arrow-logomark-white.svg';
 import { contributor, formatMoney, quote, quoteValue, type Quote } from './account';
+import { arrowLine, arrowRate, ethLine, usePrices } from '../lib/prices';
 import { arrowAmount, myArrow } from '../modules/wallet/wallet';
 import Avatar from '../modules/threads/Avatar.vue';
 import { remote } from '../lib/backend';
@@ -15,12 +16,16 @@ import { session, signOut } from '../lib/session';
 // Toolbar) holding the balance with its quote select, and the contributor,
 // which opens the wallet drawer.
 // The demo's balance: the ARROW in the wallets linked in this browser.
+// It's worth what the market says (lib/prices.ts); each currency in the menu
+// names the price it uses, with its source and age.
+usePrices();
 const arrow = computed(() => arrowAmount(myArrow.value));
 const money = (q: Quote) => formatMoney(quoteValue(myArrow.value, 'ARROW', q), q);
 const value = computed(() => money(quote.value));
-const quotes = computed(() =>
-  (['USDC', 'ETH'] as Quote[]).map((q) => ({ id: q, label: q, hint: money(q) })),
-);
+const quotes = computed(() => [
+  { id: 'USDC', label: 'USDC', hint: money('USDC'), note: arrowLine() },
+  { id: 'ETH', label: 'ETH', hint: money('ETH'), note: ethLine() },
+]);
 const walletOpen = ref(false);
 // Your Arrow when signed in (the demo visitor always is); the join wizard otherwise.
 const route = useRoute();
@@ -56,12 +61,14 @@ const onDashboard = computed(() => route.path === '/you' || route.path === '/joi
             type="button"
             aria-haspopup="menu"
             :aria-expanded="open"
-            :aria-label="`${arrow} Arrow, worth about ${value}. Change currency`"
+            :aria-label="`${arrow} Arrow, worth about ${value}. ${arrowLine()}. Change currency`"
+            :title="arrowLine()"
             @click="toggle"
           >
             <span class="token" aria-hidden="true"><img :src="logomark" alt="" /></span>
             <span class="amount"><span class="num">{{ arrow }}</span> Arrow</span>
             <span class="approx">≈ <span class="num">{{ value }}</span></span>
+            <span v-if="arrowRate.kind === 'policy'" class="policy">policy rate</span>
             <svg class="chev-v" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 15 5 5 5-5M7 9l5-5 5 5" /></svg>
           </button>
         </template>
@@ -112,6 +119,7 @@ const onDashboard = computed(() => route.path === '/you' || route.path === '/joi
 .num { font-family: var(--font-mono); font-size: var(--text-sm); color: var(--fg); }
 .approx { color: var(--fg-muted); font-weight: 400; }
 .approx .num { color: var(--fg-2); }
+.policy { color: var(--amber-11); font-weight: 400; }
 
 /* Profile: avatar with initial and a connected dot. */
 .who { padding-left: 3px; gap: 8px; color: var(--fg); }
