@@ -112,8 +112,13 @@ async function scorer(address, block) {
   t = (await anon.rpc('sa_proposal_tally', { p_id: p2 })).data;
   check(t.outcome === 'passed' && t.winner === 1 && t.quorum_met, `For beats Against with quorum: passed (${p2})`);
 
-  // Anyone a proposal pays, or whose company it pays, sits out.
+  // Anyone a proposal pays, or whose company it pays, sits out. A lead names
+  // who a funding proposal pays (a non-lead may only recuse themselves).
+  sql(`update public.sa_members set role = 'lead' where user_id = '${a.id}'`);
   const p3 = (await a.c.rpc('sa_proposal_create', { p_title: 'Pay B and JPL', p_body: '', p_kind: 'funding', p_payees: [b.id], p_payee_orgs: ['JPL'] })).data;
+  sql(`update public.sa_members set role = 'member' where user_id = '${a.id}'`);
+  const forge = await a.c.rpc('sa_proposal_create', { p_title: 'Silence D', p_body: '', p_kind: 'governance', p_payees: [d.id], p_key: 'silence' });
+  check(!!forge.error && /Only a lead can name another member/.test(forge.error.message), 'a non-lead cannot name another member as a payee (no vote suppression)');
   open(p3);
   const bPays = await b.c.rpc('sa_proposal_vote', { p_id: p3, p_choice: 1 });
   check(!!bPays.error && bPays.error.hint === 'recused' && /pays you/.test(bPays.error.message), `the payee sits out (${bPays.error?.message})`);

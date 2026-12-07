@@ -30,6 +30,7 @@ const pick = ref('');
 function addPayee() { if (pick.value && !payees.value.includes(pick.value)) payees.value.push(pick.value); pick.value = ''; }
 const nameOf = (id: string) => people.value.find((p) => p.id === id)?.name ?? id;
 const enough = computed(() => myArrowNow.value >= RULES.proposeMin);
+const isLead = computed(() => (remote ? session.member?.role === 'lead' : true));
 async function publish() {
   if (!requireSignIn()) return;
   busy.value = true; error.value = '';
@@ -74,11 +75,17 @@ async function addCompany() { companyError.value = ''; try { await setCompany(co
       <label class="f"><span>Discussion <span class="muted">(a forum link or a thread id, optional)</span></span><input v-model="discussion" type="text" maxlength="300" /></label>
       <fieldset class="f">
         <legend>Whom it pays <span class="muted">(they sit out its vote)</span></legend>
-        <div class="row">
-          <select v-model="pick" aria-label="A member it pays" @change="addPayee"><option value="">A member…</option><option v-for="m in people" :key="m.id" :value="m.id">{{ m.name }}</option></select>
-        </div>
-        <p v-if="payees.length" class="chips"><span v-for="id in payees" :key="id" class="chip">{{ nameOf(id) }} <button type="button" aria-label="Remove" @click="payees = payees.filter((x) => x !== id)">✕</button></span></p>
-        <input v-model="orgs" type="text" maxlength="200" placeholder="Companies it pays, comma between (JPL, JW…)" aria-label="Companies it pays" />
+        <template v-if="isLead">
+          <div class="row">
+            <select v-model="pick" aria-label="A member it pays" @change="addPayee"><option value="">A member…</option><option v-for="m in people" :key="m.id" :value="m.id">{{ m.name }}</option></select>
+          </div>
+          <p v-if="payees.length" class="chips"><span v-for="id in payees" :key="id" class="chip">{{ nameOf(id) }} <button type="button" aria-label="Remove" @click="payees = payees.filter((x) => x !== id)">✕</button></span></p>
+          <input v-model="orgs" type="text" maxlength="200" placeholder="Companies it pays, comma between (JPL, JW…)" aria-label="Companies it pays" />
+        </template>
+        <template v-else>
+          <input v-model="orgs" type="text" maxlength="200" placeholder="A company you're part of that this pays" aria-label="Companies it pays" />
+          <p class="muted small">Only a lead can name other members, or a company you're not part of, as payees.</p>
+        </template>
       </fieldset>
       <button class="btn primary lg" type="submit" :disabled="busy || !title.trim() || !enough" data-publish>{{ busy ? 'Reading the chains…' : 'Publish' }}</button>
       <p v-if="error" class="err" role="alert" data-propose-error>{{ error }}</p>

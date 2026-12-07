@@ -273,6 +273,18 @@ begin
      or exists (select 1 from jsonb_array_elements_text(ch) c where length(trim(c)) = 0 or length(c) > 80) then
     raise exception 'Give 2 to 20 choices, each a few words';
   end if;
+  -- Recusal names real beneficiaries: only a lead may recuse anyone other than
+  -- the author and the author's own companies, so a proposer can't silence
+  -- specific holders by naming them as payees.
+  if public.sa_role() <> 'lead' then
+    if exists (select 1 from unnest(coalesce(p_payees, '{}')) x where x <> uid) then
+      raise exception 'Only a lead can name another member as a payee';
+    end if;
+    if exists (select 1 from unnest(coalesce(p_payee_orgs, '{}')) o where length(trim(o)) > 0
+        and not exists (select 1 from public.sa_affiliations a where a.user_id = uid and a.org = trim(o))) then
+      raise exception 'Only a lead can name a company you are not part of as a payee';
+    end if;
+  end if;
   left_ := public.sa_vesting_sync(100);
   if left_ > 0 then raise exception 'The vesting escrows are still being read (% left); try again shortly', left_; end if;
   select * into snap from public.sa_chain_now();
