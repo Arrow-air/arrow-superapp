@@ -100,8 +100,8 @@ const addr = key.address.toLowerCase();
     check(!fs.existsSync('x') && (await p.evaluate(() => Object.keys(localStorage).filter((k) => /throwaway/.test(k)).length)) === 0, 'the throwaway sign-in left nothing in storage');
 
     // Sign out, sign back in with the wallet.
-    await p.getByRole('button', { name: /ui-/ }).click();
-    await p.getByRole('menuitem', { name: /Sign out/ }).click().catch(async () => { await p.getByText('Sign out').click(); });
+    await p.locator('[data-wallet-button]').click(); // your name opens the wallet drawer, which has Sign out
+    await p.locator('[data-sign-out]').click();
     await p.waitForTimeout(800);
     await p.goto(`${SITE}/#/quiver/overview/v1-1`);
     await p.getByRole('button', { name: 'Sign in', exact: true }).click();
@@ -116,8 +116,8 @@ const addr = key.address.toLowerCase();
     await card.locator('[data-unlink]').click();
     await p.waitForTimeout(800);
     check(sql(`select count(*) from public.sa_wallet_links where address = '${addr}' and unlinked_at is null`) === '0' && (await card.locator('[data-no-wallets]').count()) === 1, 'Unlink closes the link');
-    await p.getByRole('button', { name: /ui-/ }).click();
-    await p.getByText('Sign out').click();
+    await p.locator('[data-wallet-button]').click();
+    await p.locator('[data-sign-out]').click();
     await p.waitForTimeout(800);
     await p.getByRole('button', { name: 'Sign in', exact: true }).click();
     await p.locator('[data-wallet-sign-in]').click();

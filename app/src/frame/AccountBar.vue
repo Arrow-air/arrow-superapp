@@ -7,10 +7,10 @@ import WalletDrawer from './WalletDrawer.vue';
 import logomark from '../assets/arrow-logomark-white.svg';
 import { contributor, formatMoney, quote, quoteValue, type Quote } from './account';
 import { arrowLine, arrowRate, ethLine, usePrices } from '../lib/prices';
-import { arrowAmount, myArrow } from '../modules/wallet/wallet';
+import { arrowAmount, myArrow, myLinks } from '../modules/wallet/wallet';
 import Avatar from '../modules/threads/Avatar.vue';
 import { remote } from '../lib/backend';
-import { session, signOut } from '../lib/session';
+import { session } from '../lib/session';
 import { backTo } from './back';
 
 // Top right: the dashboard button on its own, then a toolbar (after coss ui
@@ -28,6 +28,10 @@ const quotes = computed(() => [
   { id: 'ETH', label: 'ETH', hint: money('ETH'), note: ethLine() },
 ]);
 const walletOpen = ref(false);
+// Live, signed in: the balance shows once a wallet is linked (the demo visitor
+// always has one), and your name opens the same wallet drawer.
+const showBalance = computed(() => !remote || myLinks.value.length > 0);
+const whoName = computed(() => (remote ? session.member?.display_name ?? '' : contributor.name));
 // Your Arrow when signed in (the demo visitor always is); the join wizard otherwise.
 const route = useRoute();
 const dashboard = computed(() => (!remote || session.userId ? '/you' : '/join'));
@@ -45,20 +49,9 @@ const dashLabel = computed(() => (onDashboard.value ? `Back to ${backTo.value.la
       <span class="show-md">Dashboard</span>
     </RouterLink>
 
-    <template v-if="remote">
-      <button v-if="!session.member" class="tbtn signin" type="button" @click="session.signInOpen = true">Sign in</button>
-      <Menu v-else :items="[{ id: 'out', label: 'Sign out', note: session.email }]" align="end" @select="signOut()">
-        <template #trigger="{ open, toggle }">
-          <button class="tbtn who" type="button" aria-haspopup="menu" :aria-expanded="open" @click="toggle">
-            <Avatar id="me" :size="22" />
-            <span class="hide-sm">{{ session.member.display_name }}</span>
-            <span v-if="session.member.role !== 'member'" class="rolechip">{{ session.member.role }}</span>
-          </button>
-        </template>
-      </Menu>
-    </template>
+    <button v-if="remote && !session.member" class="tbtn signin" type="button" @click="session.signInOpen = true">Sign in</button>
     <div v-else class="toolbar" role="toolbar" aria-label="Wallet">
-      <Menu class="hide-sm" :items="quotes" :current="quote" align="end" @select="quote = $event as Quote">
+      <Menu v-if="showBalance" class="hide-sm" :items="quotes" :current="quote" align="end" @select="quote = $event as Quote">
         <template #trigger="{ open, toggle }">
           <button
             class="tbtn balance"
@@ -78,25 +71,33 @@ const dashLabel = computed(() => (onDashboard.value ? `Back to ${backTo.value.la
         </template>
       </Menu>
 
-      <span class="tsep hide-sm" aria-hidden="true"></span>
+      <span v-if="showBalance" class="tsep hide-sm" aria-hidden="true"></span>
 
       <button
         class="tbtn who"
         type="button"
         aria-haspopup="dialog"
         :aria-expanded="walletOpen"
-        :aria-label="`Open wallet for ${contributor.name}`"
+        :aria-label="`Open wallet for ${whoName}`"
+        data-wallet-button
         @click="walletOpen = true"
       >
-        <span class="avatar" aria-hidden="true">
-          {{ contributor.name.slice(0, 1) }}
-          <span class="status" title="Wallet connected"></span>
-        </span>
-        <span class="hide-sm">{{ contributor.name }}</span>
+        <template v-if="remote">
+          <Avatar id="me" :size="22" />
+          <span class="hide-sm">{{ whoName }}</span>
+          <span v-if="session.member && session.member.role !== 'member'" class="rolechip">{{ session.member.role }}</span>
+        </template>
+        <template v-else>
+          <span class="avatar" aria-hidden="true">
+            {{ contributor.name.slice(0, 1) }}
+            <span class="status" title="Wallet connected"></span>
+          </span>
+          <span class="hide-sm">{{ contributor.name }}</span>
+        </template>
       </button>
     </div>
 
-    <WalletDrawer v-if="!remote" v-model:open="walletOpen" />
+    <WalletDrawer v-if="!remote || session.member" v-model:open="walletOpen" />
   </div>
 </template>
 

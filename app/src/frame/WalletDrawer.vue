@@ -4,13 +4,20 @@ import Drawer from './Drawer.vue';
 import {
   activity, contributor, formatMoney, quote, quoteValue, shortAddress, type Quote,
 } from './account';
-import { myArrow, myLinks, wallets } from '../modules/wallet/wallet';
+import { etherscan, myArrow, myLinks, powerFor, wallets } from '../modules/wallet/wallet';
+import Avatar from '../modules/threads/Avatar.vue';
+import { remote } from '../lib/backend';
+import { session, signOut } from '../lib/session';
 import { arrowLine, arrowRate, ethLine, ethRate, usePrices } from '../lib/prices';
 
 // The contributor's wallet in detail: identity, total value, holdings and
-// recent activity. The ARROW is what the wallets linked in this browser hold
-// (modules/wallet); the activity is mock data from account.ts. Values are at
-// market prices (lib/prices.ts), and the lines under the total say which.
+// recent activity, at market prices (lib/prices.ts; the lines under the total
+// say which). The ARROW is what your linked wallets hold, as Snapshot's scorer
+// counts it (modules/wallet).
+// Live (Dec 7, Thomas: the drawer was demo-only): your account, a row per
+// linked wallet, when each was linked, and only buttons that work: link a
+// wallet, manage them on Your Arrow, Etherscan, sign out. The demo keeps its
+// mock activity and its Send, Receive and Swap placeholders.
 const open = defineModel<boolean>('open', { required: true });
 usePrices();
 
@@ -26,7 +33,30 @@ const total = computed(() => {
   return sum;
 });
 const address = computed(() => myLinks.value[0]?.address ?? '');
-const handle = computed(() => (myLinks.value.length ? `Demo visitor · ${myLinks.value.length} ${myLinks.value.length === 1 ? 'wallet' : 'wallets'} linked` : contributor.handle));
+const linked = computed(() => myLinks.value.length);
+const wallets_ = computed(() => (linked.value ? `${linked.value} ${linked.value === 1 ? 'wallet' : 'wallets'} linked` : 'no wallet linked yet'));
+const role = computed(() => {
+  const r = session.member?.role ?? 'member';
+  return r.charAt(0).toUpperCase() + r.slice(1);
+});
+const name = computed(() => (remote ? session.member?.display_name ?? '' : contributor.name));
+const handle = computed(() => {
+  if (remote) return `${role.value} · ${wallets_.value}`;
+  return linked.value ? `Demo visitor · ${wallets_.value}` : contributor.handle;
+});
+// Live: a row per linked wallet, with what Snapshot's scorer last said it holds.
+const walletRows = computed(() => myLinks.value.map((l) => {
+  const pw = powerFor(l);
+  const amount = pw && pw !== 'loading' && 'total' in pw ? pw.total : null;
+  const note = amount !== null ? formatMoney(amount, 'ARROW') : pw && pw !== 'loading' && 'error' in pw ? pw.error : 'Reading Snapshot…';
+  return { address: l.address, amount, note };
+}));
+const linkedEvents = computed(() => [...myLinks.value].sort((a, b) => b.linkedAt.localeCompare(a.linkedAt)));
+const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+async function leave() {
+  open.value = false;
+  await signOut();
+}
 function linkWallet() {
   open.value = false;
   wallets.linkOpen = true;
@@ -43,11 +73,12 @@ async function copyAddress() {
 </script>
 
 <template>
-  <Drawer v-model:open="open" title="Wallet" description="Your balance and recent activity.">
+  <Drawer v-model:open="open" title="Wallet" :description="remote ? 'Your ARROW and the wallets you linked.' : 'Your balance and recent activity.'">
     <div class="identity">
-      <span class="avatar" aria-hidden="true">{{ contributor.name.slice(0, 1) }}</span>
+      <Avatar v-if="remote" id="me" :size="40" class="avatar-live" />
+      <span v-else class="avatar" aria-hidden="true">{{ contributor.name.slice(0, 1) }}</span>
       <div class="who">
-        <span class="name">{{ contributor.name }}</span>
+        <span class="name" data-drawer-name>{{ name }}</span>
         <span class="handle">{{ handle }}</span>
       </div>
       <button v-if="address" class="address" type="button" :aria-label="`Copy address ${address}`" @click="copyAddress">
@@ -84,7 +115,11 @@ async function copyAddress() {
           <template v-for="(part, i) in ethLine().split(' · ')" :key="i"><template v-if="i"> · </template><span class="part">{{ part }}</span></template>
         </p>
       </div>
-      <div class="actions">
+      <div v-if="remote" class="actions two">
+        <button class="btn primary" type="button" data-drawer-link-another @click="linkWallet">{{ linked ? 'Link another wallet' : 'Link a wallet' }}</button>
+        <RouterLink class="btn" to="/you" data-drawer-manage @click="open = false">Manage wallets</RouterLink>
+      </div>
+      <div v-else class="actions">
         <button class="btn primary" type="button">Send</button>
         <button class="btn" type="button">Receive</button>
         <button class="btn" type="button">Swap</button>
@@ -93,7 +128,20 @@ async function copyAddress() {
 
     <section class="block">
       <h3 class="label caps">Holdings</h3>
-      <ul class="list">
+      <template v-if="remote">
+        <ul v-if="walletRows.length" class="list" data-drawer-wallets>
+          <li v-for="w in walletRows" :key="w.address" class="row" :data-wallet="w.address">
+            <span class="token" data-symbol="ARROW">A</span>
+            <span class="row-main">
+              <a class="row-title mono addr" :href="etherscan(w.address)" target="_blank" rel="noopener" :title="`${w.address} on Etherscan`">{{ shortAddress(w.address) }}</a>
+              <span class="row-sub">{{ w.note }}</span>
+            </span>
+            <span class="row-value mono">{{ w.amount === null ? '—' : formatMoney(quoteValue(w.amount, 'ARROW', quote), quote) }}</span>
+          </li>
+        </ul>
+        <p v-else class="empty">No wallet linked yet. Link one and its ARROW counts in Arrow's votes.</p>
+      </template>
+      <ul v-else class="list">
         <li v-for="h in holdings" :key="h.symbol" class="row">
           <span class="token" :data-symbol="h.symbol">{{ h.symbol.slice(0, 1) }}</span>
           <span class="row-main">
@@ -107,7 +155,19 @@ async function copyAddress() {
 
     <section class="block">
       <h3 class="label caps">Recent activity</h3>
-      <ul class="list">
+      <template v-if="remote">
+        <ul v-if="linkedEvents.length" class="list" data-drawer-activity>
+          <li v-for="l in linkedEvents" :key="l.address + l.linkedAt" class="row">
+            <span class="dir in" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M17 7 7 17M7 8v9h9" /></svg></span>
+            <span class="row-main">
+              <span class="row-title">Linked a wallet</span>
+              <span class="row-sub"><span class="mono">{{ shortAddress(l.address) }}</span> · {{ day(l.linkedAt) }}</span>
+            </span>
+          </li>
+        </ul>
+        <p v-else class="empty">Nothing yet.</p>
+      </template>
+      <ul v-else class="list">
         <li v-for="a in activity" :key="a.id" class="row">
           <span class="dir" :class="a.kind" aria-hidden="true">
             <svg viewBox="0 0 24 24"><path :d="a.kind === 'in' ? 'M17 7 7 17M7 8v9h9' : 'M7 17 17 7M8 7h9v9'" /></svg>
@@ -123,7 +183,14 @@ async function copyAddress() {
       </ul>
     </section>
 
-    <template #footer>
+    <template v-if="remote" #footer>
+      <div class="foot-row">
+        <span class="foot-note">{{ session.email }}</span>
+        <a v-if="address" class="btn ghost" :href="etherscan(address)" target="_blank" rel="noopener" data-drawer-etherscan>View on Etherscan</a>
+      </div>
+      <button class="btn" type="button" data-sign-out @click="leave">Sign out</button>
+    </template>
+    <template v-else #footer>
       <div class="foot-row">
         <button class="btn ghost" type="button">Settings</button>
         <button class="btn ghost" type="button">View on Etherscan</button>
@@ -209,6 +276,13 @@ async function copyAddress() {
 .seg button[aria-checked='true'] { background: var(--slate-a4); color: var(--fg); }
 
 .actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); }
+.actions.two { grid-template-columns: repeat(2, 1fr); }
+a.btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.addr { text-decoration: none; }
+.addr:hover { text-decoration: underline; }
+.empty { margin: var(--space-2) 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
+.foot-note { font-size: var(--text-sm); color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.avatar-live { flex: none; }
 .btn {
   height: 30px;
   padding: 0 var(--space-3);
