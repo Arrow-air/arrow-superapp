@@ -266,6 +266,12 @@ begin
     select id into existing from public.sa_proposals where author_id = uid and client_key = p_key;
     if existing is not null then return existing; end if;
   end if;
+  -- A proposer must hold a wallet before the database spends effort reading the
+  -- chains for them: the 15,000-ARROW check needs those reads, so reject the
+  -- walletless (necessarily 0-ARROW) case cheaply first.
+  if not exists (select 1 from public.sa_wallet_links where user_id = uid and unlinked_at is null) then
+    raise exception 'Link a wallet that holds ARROW before proposing';
+  end if;
   if length(trim(coalesce(p_title, ''))) = 0 then raise exception 'A proposal needs a title'; end if;
   if length(p_title) > 200 then raise exception 'Keep the title under 200 characters'; end if;
   if coalesce(p_kind, '') not in ('governance', 'funding', 'engineering') then raise exception 'Pick what kind of proposal it is'; end if;
