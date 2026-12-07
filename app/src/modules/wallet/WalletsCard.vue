@@ -8,7 +8,8 @@ import {
 
 // Your ARROW on Your Arrow: the wallets linked to your account, what each
 // holds as Snapshot counts it, the message each one signed (anyone can check
-// it), and Link a wallet.
+// it), and Link a wallet (Link another wallet once one is linked: an account
+// can have any number, each wallet on one account at a time).
 const open = ref<string | null>(null);
 const checked = ref<Record<string, 'checking' | 'holds' | 'fails' | 'pending'>>({});
 const error = ref('');
@@ -86,7 +87,8 @@ const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 
       </ul>
       <p v-else class="why" data-no-wallets>No wallet linked yet. Link one and its ARROW counts in votes: the wallet signs one message naming your account, and after that you vote without it.</p>
       <p v-if="error" class="err" role="alert">{{ error }}</p>
-      <div class="row"><button class="btn sm" type="button" data-link-wallet @click="link">Link a wallet</button></div>
+      <div class="row"><button class="btn sm" type="button" data-link-wallet @click="link">{{ myLinks.length ? 'Link another wallet' : 'Link a wallet' }}</button></div>
+      <p class="why" data-wallets-rule>Each wallet you link adds its ARROW. A wallet belongs to one account at a time, and only its own signature moves it to another.</p>
       <p class="why">A vote counts the ARROW in your wallets when it opens, the way Snapshot counts it: ARROW on Ethereum and on Optimism, plus vesting. Moving tokens to another wallet moves their vote with them.</p>
     </template>
   </section>

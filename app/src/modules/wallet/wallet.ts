@@ -14,6 +14,7 @@
 // space's own strategies (ARROW on Ethereum and on Optimism, plus vesting),
 // so the number is the voting power Snapshot would give the wallet.
 import { computed, reactive, watch } from 'vue';
+import type { EthereumProviderOptions } from '@walletconnect/ethereum-provider';
 import { remote, sb, throwawayClient } from '../../lib/backend';
 import { session } from '../../lib/session';
 
@@ -157,37 +158,109 @@ export async function evidenceHolds(l: WalletLink) {
 // Browser wallets (EIP-6963, else window.ethereum) ------------------------------------------
 export interface Eip1193 { request(args: { method: string; params?: unknown[] }): Promise<unknown> }
 export interface FoundWallet { id: string; name: string; icon?: string; provider: Eip1193 }
-export function findWallets(wait = 350): Promise<FoundWallet[]> {
-  return new Promise((resolve) => {
-    const found = new Map<string, FoundWallet>();
-    const on = (e: Event) => {
-      const d = (e as CustomEvent).detail;
-      if (d?.info?.uuid && d.provider?.request) found.set(d.info.uuid, { id: d.info.uuid, name: d.info.name ?? 'Wallet', icon: d.info.icon, provider: d.provider });
-    };
-    window.addEventListener('eip6963:announceProvider', on);
+type Injected = Eip1193 & Record<string, unknown>;
+/** An injected wallet says which it is with a flag, and many set isMetaMask
+ * as well, so the specific flags are checked first. */
+const FLAGS: [flag: string, name: string][] = [
+  ['isRabby', 'Rabby'], ['isBraveWallet', 'Brave Wallet'], ['isCoinbaseWallet', 'Coinbase Wallet'], ['isTrust', 'Trust Wallet'], ['isTrustWallet', 'Trust Wallet'],
+  ['isOkxWallet', 'OKX Wallet'], ['isOKExWallet', 'OKX Wallet'], ['isPhantom', 'Phantom'], ['isZerion', 'Zerion'], ['isRainbow', 'Rainbow'], ['isFrame', 'Frame'],
+  ['isTaho', 'Taho'], ['isTally', 'Taho'], ['isBitKeep', 'Bitget Wallet'], ['isExodus', 'Exodus'], ['isTokenPocket', 'TokenPocket'], ['isOneKey', 'OneKey'],
+  ['isBackpack', 'Backpack'], ['isTalisman', 'Talisman'], ['isSubWallet', 'SubWallet'], ['isEnkrypt', 'Enkrypt'], ['isAvalanche', 'Core'], ['isCtrl', 'Ctrl'],
+  ['isXDEFI', 'Ctrl'], ['isOpera', 'Opera Wallet'], ['isImToken', 'imToken'], ['isMathWallet', 'MathWallet'], ['isStatus', 'Status'],
+  ['isMetaMask', 'MetaMask'],
+];
+const GENERIC = 'Browser wallet';
+export const injectedName = (p: Record<string, unknown>) => FLAGS.find(([flag]) => p[flag] === true)?.[1] ?? GENERIC;
+/** How long the dialogs give wallets to answer before saying none is here. */
+export const LOOK_MS = 400;
+/**
+ * The wallets in this browser, for as long as something is looking: each one
+ * that announces itself (EIP-6963), late ones too, and what's injected as
+ * window.ethereum, one per entry when several wallets share it
+ * (`window.ethereum.providers`), read again on `ethereum#initialized`. An
+ * injected wallet shows when no wallet announced itself, or when it's a named
+ * one that didn't. Returns `again` (ask once more) and `stop`.
+ */
+export function watchWallets(onChange: (found: FoundWallet[]) => void) {
+  const announced = new Map<string, FoundWallet>();
+  let injected: FoundWallet[] = [];
+  const merged = () => {
+    const list = [...announced.values()];
+    if (!list.length) return injected;
+    const names = list.map((w) => w.name.toLowerCase());
+    const providers = new Set<unknown>(list.map((w) => w.provider));
+    return [...list, ...injected.filter((w) => {
+      const n = w.name.toLowerCase();
+      return w.name !== GENERIC && w.name !== 'MetaMask' && !providers.has(w.provider) && !names.some((a) => a.includes(n) || n.includes(a));
+    })];
+  };
+  const onAnnounce = (e: Event) => {
+    const d = (e as CustomEvent).detail;
+    if (typeof d?.info?.uuid !== 'string' || typeof d.provider?.request !== 'function') return;
+    // EIP-6963 icons are data URIs; anything else (a remote image) is left out.
+    const icon = typeof d.info.icon === 'string' && d.info.icon.startsWith('data:image/') ? d.info.icon : undefined;
+    announced.set(d.info.uuid, { id: d.info.uuid, name: String(d.info.name || 'Wallet'), icon, provider: d.provider });
+    onChange(merged());
+  };
+  const readInjected = () => {
+    const eth = (window as unknown as { ethereum?: Injected }).ethereum;
+    const several = Array.isArray(eth?.providers) ? (eth.providers as Injected[]).filter(Boolean) : [];
+    const seen = new Set<unknown>();
+    injected = (several.length ? several : eth ? [eth] : []).filter((p) => typeof p?.request === 'function' && !seen.has(p) && !!seen.add(p))
+      .map((p, i) => ({ id: `injected-${i}`, name: injectedName(p), provider: p }));
+    onChange(merged());
+  };
+  const ask = () => {
     window.dispatchEvent(new Event('eip6963:requestProvider'));
-    window.setTimeout(() => {
-      window.removeEventListener('eip6963:announceProvider', on);
-      const eth = (window as unknown as { ethereum?: Eip1193 & { isMetaMask?: boolean; isRabby?: boolean } }).ethereum;
-      if (!found.size && eth?.request) found.set('injected', { id: 'injected', name: eth.isRabby ? 'Rabby' : eth.isMetaMask ? 'MetaMask' : 'Browser wallet', provider: eth });
-      resolve([...found.values()]);
-    }, wait);
-  });
+    readInjected();
+  };
+  window.addEventListener('eip6963:announceProvider', onAnnounce);
+  window.addEventListener('ethereum#initialized', readInjected);
+  ask();
+  return {
+    again: ask,
+    stop() {
+      window.removeEventListener('eip6963:announceProvider', onAnnounce);
+      window.removeEventListener('ethereum#initialized', readInjected);
+    },
+  };
 }
+
+/** A smart-contract wallet's signature (EIP-1271, or EIP-6492 before the
+ * wallet is deployed) is checked by a contract on chain. GoTrue checks
+ * ordinary signatures only, so these wallets can't link yet. */
+export class ContractWalletError extends Error {}
+const CONTRACT_WALLET = "This is a smart-contract wallet (a Safe, Coinbase Smart Wallet or the like). Arrow can only check ordinary signatures for now, so this kind of wallet can't link or sign in yet.";
+const ERC6492 = '6492649264926492649264926492649264926492649264926492649264926492';
+const ordinary = (signature: string) => /^0x[0-9a-fA-F]{130}$/.test(signature.trim());
+/** Longer than an ordinary signature, or wrapped for an undeployed wallet. */
+const contractSigned = (signature: string) => { const s = signature.trim().toLowerCase(); return /^0x[0-9a-f]*$/.test(s) && (s.length > 132 || s.endsWith(ERC6492)); };
 async function walletSigns(w: FoundWallet, makeMessage: (address: string) => Promise<string>) {
   const accounts = (await w.provider.request({ method: 'eth_requestAccounts' })) as string[];
   const address = accounts?.[0];
   if (!address) throw new Error('The wallet shared no account');
   const message = await makeMessage(address);
   const { stringToHex } = await import('viem');
-  const signature = (await w.provider.request({ method: 'personal_sign', params: [stringToHex(message), address] })) as string;
+  const signature = String((await w.provider.request({ method: 'personal_sign', params: [stringToHex(message), address] })) ?? '');
+  // Anything but 65 bytes that recover to the account is a contract's to check.
+  if (!ordinary(signature)) throw new ContractWalletError(CONTRACT_WALLET);
+  if ((await signer(message, signature)) !== address.toLowerCase()) {
+    throw new ContractWalletError(`The signature isn't from ${shortAddr(address.toLowerCase())}. If it's a smart-contract wallet (a Safe, Coinbase Smart Wallet or the like), it can't link yet: Arrow can only check ordinary signatures for now.`);
+  }
   return { address: address.toLowerCase(), message, signature };
 }
-/** Wallet errors in words: a rejected request is the common one. */
-export function walletError(e: unknown) {
-  const err = e as { code?: number; message?: string };
-  if (err?.code === 4001 || /reject|denied|cancel/i.test(err?.message ?? '')) return 'The wallet declined. Nothing was linked.';
-  return err?.message ?? String(e);
+/** Wallet errors in words. `signIn` for the sign-in box, where nothing links. */
+export function walletError(e: unknown, signIn = false) {
+  const err = e as { code?: number; message?: unknown };
+  const msg = typeof err?.message === 'string' ? err.message : String(e);
+  if (e instanceof ContractWalletError) return msg;
+  // WalletConnect's own words when its QR window is closed before a wallet connects.
+  if (/connection request reset/i.test(msg)) return `The WalletConnect window closed before a wallet connected.${signIn ? '' : ' Nothing was linked.'}`;
+  if (err?.code === 4001 || err?.code === 5000 || /reject|denied|cancel/i.test(msg)) return `The wallet declined.${signIn ? '' : ' Nothing was linked.'}`;
+  if (/relay|socket|subscrib|publish|internet connection|connection interrupted/i.test(msg)) return "Couldn't reach WalletConnect. Check the connection and try again.";
+  // Its code, loaded when picked, didn't arrive (the provider says the modal's package is missing).
+  if (/dynamically imported module|module script|@reown\/appkit/i.test(msg)) return "Couldn't load WalletConnect. Check the connection and try again.";
+  return msg;
 }
 
 // Linking ---------------------------------------------------------------------------------
@@ -202,6 +275,7 @@ async function newCode(): Promise<string> {
 }
 async function finish(code: string, message: string, signature: string, sample?: number) {
   signature = signature.trim();
+  if (contractSigned(signature)) throw new ContractWalletError(CONTRACT_WALLET);
   if (!remote) {
     const named = addressIn(message);
     if (!named) throw new Error("That isn't a Sign in with Ethereum message");
@@ -233,6 +307,108 @@ export async function linkBrowserWallet(w: FoundWallet) {
   const s = await walletSigns(w, (address) => siwe(address, linkStatement(code)));
   return finish(code, s.message, s.signature);
 }
+
+// WalletConnect: a wallet on a phone or another device -------------------------------------
+// On when the build has a project ID from Reown Cloud
+// (VITE_WALLETCONNECT_PROJECT_ID); its allow-list must name the site. The
+// provider and its QR modal load only when someone picks WalletConnect. The
+// flow is a browser wallet's: the account, the same Sign in with Ethereum
+// message, personal_sign, the same check by GoTrue. The session is closed
+// when the link finishes or fails, so none lingers on the phone.
+const WC_PROJECT_ID = import.meta.env.VITE_WALLETCONNECT_PROJECT_ID ?? '';
+export const walletConnectOn = !!WC_PROJECT_ID;
+export interface WalletConnectProvider extends Eip1193 {
+  session?: unknown;
+  enable(): Promise<string[]>;
+  disconnect(): Promise<void>;
+  modal?: { close?: () => void };
+  on?(event: 'display_uri', fn: (uri: string) => void): unknown;
+  removeListener?(event: 'display_uri', fn: (uri: string) => void): unknown;
+}
+/** The QR code shows once the relay has taken the pairing; without it this
+ * long, the relay can't be reached (the provider itself retries for over a
+ * minute behind an empty QR code). */
+const RELAY_MS = import.meta.env.VITE_E2E_WALLETCONNECT === '1' ? 1500 : 20_000;
+let wcProvider: Promise<WalletConnectProvider> | null = null;
+let wcBusy: WalletConnectProvider | null = null;
+/** Bumped by each attempt and by cancelling, so a cancelled one stops. */
+let wcTurn = 0;
+let wcClosing: Promise<unknown> = Promise.resolve();
+const within = (p: Promise<unknown>, ms: number) => Promise.race([p, new Promise((r) => window.setTimeout(r, ms))]);
+function walletConnect() {
+  if (wcProvider) return wcProvider;
+  wcProvider = (async () => {
+    const root = document.documentElement.dataset.theme;
+    const dark = root === 'dark' || (root !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    const opts: EthereumProviderOptions = {
+      projectId: WC_PROJECT_ID,
+      optionalChains: [1, 10],
+      showQrModal: true,
+      qrModalOptions: { themeMode: dark ? 'dark' : 'light', themeVariables: { '--wcm-z-index': '1000' } },
+      metadata: { name: 'Arrow', description: "Link a wallet's ARROW to an Arrow account", url: location.origin, icons: [new URL('arrow-icon.png', location.href).href] },
+      telemetryEnabled: false,
+    };
+    // e2e builds only (VITE_E2E_WALLETCONNECT=1, set by e2e/wallet-connect.cjs):
+    // a stand-in for the provider that needs no relay. Other builds drop this.
+    if (import.meta.env.VITE_E2E_WALLETCONNECT === '1') return (await import('./walletconnect-e2e')).init(opts);
+    // Only a build with a project ID carries WalletConnect at all.
+    if (import.meta.env.VITE_WALLETCONNECT_PROJECT_ID) {
+      const { EthereumProvider } = await import('@walletconnect/ethereum-provider');
+      return (await EthereumProvider.init(opts)) as unknown as WalletConnectProvider;
+    }
+    throw new Error('WalletConnect is off in this build');
+  })();
+  // Failed (its code didn't load): the next try starts over.
+  wcProvider.catch(() => { wcProvider = null; });
+  return wcProvider;
+}
+/** Connect a wallet through WalletConnect's QR modal, run `fn` with it, and
+ * close the session whatever happens. */
+async function withWalletConnect<T>(fn: (w: FoundWallet) => Promise<T>): Promise<T> {
+  const turn = ++wcTurn;
+  const p = await walletConnect();
+  // A session that couldn't be closed last time would skip the QR code.
+  await within(wcClosing, 5000);
+  if (p.session) await within(p.disconnect().catch(() => undefined), 5000);
+  // Cancelled while the provider loaded: no QR window over a closed dialog.
+  if (turn !== wcTurn) throw new Error('Cancelled');
+  wcBusy = p;
+  let silent = false;
+  const watchdog = window.setTimeout(() => { silent = true; p.modal?.close?.(); }, RELAY_MS);
+  const shown = () => window.clearTimeout(watchdog);
+  p.on?.('display_uri', shown);
+  try {
+    try {
+      await p.enable();
+    } catch (e) {
+      throw silent ? new Error("WalletConnect's relay didn't answer") : e;
+    } finally {
+      shown();
+      p.removeListener?.('display_uri', shown);
+    }
+    return await fn({ id: 'walletconnect', name: 'WalletConnect', provider: p });
+  } finally {
+    if (wcBusy === p) wcBusy = null;
+    // Not awaited: with the relay down, closing waits on retries.
+    wcClosing = p.disconnect().catch(() => undefined);
+  }
+}
+/** The dialog closed while WalletConnect waited: drop the request and the session. */
+export function cancelWalletConnect() {
+  wcTurn++;
+  const p = wcBusy;
+  if (!p) return;
+  wcBusy = null;
+  p.modal?.close?.();
+  wcClosing = p.disconnect().catch(() => undefined);
+}
+/** Link a wallet through WalletConnect. The code is made once the wallet is
+ * connected, so scanning doesn't eat into its ten minutes. */
+export const linkWithWalletConnect = () => withWalletConnect(async (w) => {
+  const code = await newCode();
+  const s = await walletSigns(w, (address) => siwe(address, linkStatement(code)));
+  return finish(code, s.message, s.signature);
+});
 /** For a wallet that isn't in this browser (a hardware wallet, a phone): the
  * message to sign there, and the code it carries. Ten minutes. */
 export async function prepareElsewhere(address: string) {
@@ -270,6 +446,7 @@ export async function signInWithWallet(w: FoundWallet) {
   const { error } = await sb!.auth.signInWithWeb3({ chain: 'ethereum', message: s.message, signature: s.signature as `0x${string}` });
   if (error) throw new Error(error.message);
 }
+export const signInWithWalletConnect = () => withWalletConnect((w) => signInWithWallet(w));
 
 // Formatting ------------------------------------------------------------------------------
 export const shortAddr = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;

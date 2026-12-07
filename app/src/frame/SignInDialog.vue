@@ -3,7 +3,11 @@ import { ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { pendingForumRequest } from '../lib/forum';
 import { sendPasswordReset, session, setNewPassword, signInWithGitHub, signInWithPassword, signUpWithPassword } from '../lib/session';
-import { findWallets, signInWithWallet, walletError, walletSignInOn } from '../modules/wallet/wallet';
+import WalletChoices from '../modules/wallet/WalletChoices.vue';
+import { useWallets } from '../modules/wallet/useWallets';
+import {
+  cancelWalletConnect, signInWithWallet, signInWithWalletConnect, walletConnectOn, walletError, walletSignInOn, type FoundWallet,
+} from '../modules/wallet/wallet';
 
 // Sign in with the same account as flights.arrowair.com: GitHub, or the email
 // and password you use there. New people can make an account here too; the
@@ -15,15 +19,19 @@ const sent = ref('');
 const busy = ref(false);
 const showEmail = ref(false);
 const mode = ref<'signin' | 'signup' | 'reset'>('signin');
+/** Showing the ways to reach a wallet; which one is waiting on its wallet. */
+const choosing = ref(false);
+const walletBusy = ref('');
 const router = useRouter();
 // Each opening starts clean: no message left from the last time.
-watch(() => session.signInOpen, (o) => { if (o) { error.value = ''; sent.value = ''; } });
+watch(() => session.signInOpen, (o) => { if (o) { error.value = ''; sent.value = ''; choosing.value = false; } });
 function to(m: typeof mode.value) {
   mode.value = m;
   error.value = '';
   sent.value = '';
 }
 function close() {
+  if (walletBusy.value === 'walletconnect') cancelWalletConnect();
   session.signInOpen = false;
   session.signInFor = '';
   session.newPassword = false;
@@ -55,20 +63,35 @@ async function withPassword() {
 }
 // A wallet linked to an Arrow account signs in to that account (Sign in with
 // Ethereum). On once the auth service has it switched on (VITE_WALLET_SIGN_IN).
+// With one way to reach a wallet the button takes it; with several (wallets
+// in this browser, WalletConnect) or none, it shows the choices.
+const { found, looked, again, settled } = useWallets(() => session.signInOpen && walletSignInOn);
 async function withWallet() {
+  error.value = '';
   busy.value = true;
+  await settled();
+  busy.value = false;
+  const ways = found.value.length + (walletConnectOn ? 1 : 0);
+  if (ways !== 1) choosing.value = true;
+  else if (found.value.length) await signWith(found.value[0]);
+  else await signWithWalletConnect();
+}
+async function signIn(what: string, fn: () => Promise<void>) {
+  busy.value = true;
+  walletBusy.value = what;
   error.value = '';
   try {
-    const [w] = await findWallets();
-    if (!w) throw new Error('No wallet in this browser. Sign in with GitHub or email, then link the wallet from Your Arrow.');
-    await signInWithWallet(w);
+    await fn();
     session.signInOpen = false;
   } catch (e) {
-    error.value = walletError(e);
+    if (session.signInOpen) error.value = walletError(e, true);
   } finally {
     busy.value = false;
+    walletBusy.value = '';
   }
 }
+const signWith = (w: FoundWallet) => signIn(w.id, () => signInWithWallet(w));
+const signWithWalletConnect = () => signIn('walletconnect', () => signInWithWalletConnect());
 async function withGitHub() {
   busy.value = true;
   const { error: e } = await signInWithGitHub();
@@ -105,7 +128,12 @@ async function withGitHub() {
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" /></svg>
         Continue with GitHub
       </button>
-      <button v-if="walletSignInOn" class="wallet" type="button" :disabled="busy" data-wallet-sign-in @click="withWallet">Sign in with a linked wallet</button>
+      <template v-if="walletSignInOn">
+        <button v-if="!choosing" class="wallet" type="button" :disabled="busy" data-wallet-sign-in @click="withWallet">{{ walletBusy ? 'Waiting for the wallet…' : 'Sign in with a linked wallet' }}</button>
+        <div v-else class="choices" data-wallet-choices>
+          <WalletChoices :found="found" :looked="looked" :busy="walletBusy" verb="Sign in with" @pick="signWith" @walletconnect="signWithWalletConnect" @again="again" />
+        </div>
+      </template>
       <button v-if="!showEmail" class="link" type="button" @click="showEmail = true">Use email and password instead</button>
       <form v-else class="pw" @submit.prevent="withPassword">
         <input v-model="email" type="email" autocomplete="email" placeholder="Email" aria-label="Email" required />
@@ -137,6 +165,7 @@ h2 { margin: 0; font-size: 16px; font-weight: 600; color: var(--fg); }
 .gh:disabled { opacity: 0.6; }
 .wallet { width: 100%; height: 34px; margin-top: 8px; border: 1px solid var(--slate-a5); border-radius: 9px; background: none; color: var(--fg); font: inherit; font-size: var(--text-nav); cursor: pointer; }
 .wallet:disabled { opacity: 0.6; }
+.choices { margin-top: 10px; }
 .link { display: block; margin: 12px auto 0; padding: 0; border: 0; background: none; color: var(--fg-muted); font: inherit; font-size: var(--text-sm); cursor: pointer; }
 .link:hover { color: var(--fg); }
 .pw { display: grid; gap: 8px; margin-top: 14px; }

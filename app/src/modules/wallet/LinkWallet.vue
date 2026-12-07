@@ -1,15 +1,19 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { remote } from '../../lib/backend';
+import WalletChoices from './WalletChoices.vue';
+import { useWallets } from './useWallets';
 import {
-  LINK_MINUTES, SAMPLE_ARROW, arrowAmount, finishElsewhere, findWallets, linkBrowserWallet, linkSampleWallet, prepareElsewhere, shortAddr, walletError, wallets,
-  type FoundWallet,
+  LINK_MINUTES, SAMPLE_ARROW, arrowAmount, cancelWalletConnect, finishElsewhere, linkBrowserWallet, linkSampleWallet, linkWithWalletConnect, myLinks, prepareElsewhere,
+  shortAddr, walletError, wallets, type FoundWallet,
 } from './wallet';
 
-// Link a wallet: one signature, from a wallet in this browser, or from one
-// that isn't (sign the message there and paste the signature back). Nothing
-// is sent to the chain and nothing is spent.
-const found = ref<FoundWallet[] | null>(null);
+// Link a wallet: one signature, from a wallet in this browser, through
+// WalletConnect from one on a phone, or from one that's neither (sign the
+// message there and paste the signature back). Nothing is sent to the chain
+// and nothing is spent. Wallets that announce themselves late still appear:
+// the dialog listens for as long as it's open.
+const { found, looked, again } = useWallets(() => wallets.linkOpen);
 const busy = ref('');
 const error = ref('');
 const linked = ref('');
@@ -21,22 +25,32 @@ const copied = ref(false);
 const now = ref(Date.now());
 let tick = 0;
 
-watch(() => wallets.linkOpen, async (o) => {
+watch(() => wallets.linkOpen, (o) => {
   if (!o) return;
-  found.value = null; busy.value = ''; error.value = ''; linked.value = ''; elsewhere.value = false;
+  busy.value = ''; error.value = ''; linked.value = ''; elsewhere.value = false;
   address.value = ''; prep.value = null; signature.value = ''; copied.value = false;
-  found.value = await findWallets();
 }, { immediate: true });
 onBeforeUnmount(() => window.clearInterval(tick));
 const left = computed(() => (prep.value ? Math.max(0, Math.round((prep.value.until - now.value) / 1000)) : 0));
 const leftText = computed(() => `${Math.floor(left.value / 60)}:${String(left.value % 60).padStart(2, '0')}`);
 
+let attempt = 0;
 async function run(what: string, fn: () => Promise<string>) {
+  const mine = ++attempt;
   busy.value = what;
   error.value = '';
-  try { linked.value = await fn(); } catch (e) { error.value = walletError(e); } finally { busy.value = ''; }
+  try {
+    const done = await fn();
+    if (mine === attempt) linked.value = done;
+  } catch (e) {
+    // An attempt the dialog gave up on (closed mid-way) says nothing.
+    if (mine === attempt) error.value = walletError(e);
+  } finally {
+    if (mine === attempt) busy.value = '';
+  }
 }
 const withWallet = (w: FoundWallet) => run(w.id, () => linkBrowserWallet(w));
+const withWalletConnect = () => run('walletconnect', () => linkWithWalletConnect());
 const withSample = () => run('sample', () => linkSampleWallet());
 async function makeMessage() {
   busy.value = 'prep';
@@ -52,6 +66,9 @@ async function copy() {
   try { await navigator.clipboard.writeText(prep.value!.message); copied.value = true; window.setTimeout(() => { copied.value = false; }, 1500); } catch { /* clipboard unavailable */ }
 }
 function close() {
+  if (busy.value === 'walletconnect') cancelWalletConnect();
+  if (busy.value) attempt++;
+  busy.value = '';
   wallets.linkOpen = false;
   window.clearInterval(tick);
 }
@@ -60,7 +77,7 @@ function close() {
 <template>
   <div v-if="wallets.linkOpen" class="scrim" @click.self="close">
     <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="lw-title" data-link-dialog>
-      <h2 id="lw-title">Link a wallet</h2>
+      <h2 id="lw-title">{{ myLinks.length && !linked ? 'Link another wallet' : 'Link a wallet' }}</h2>
 
       <template v-if="linked">
         <p class="sub" data-linked>Linked {{ shortAddr(linked) }}. Its ARROW now counts in votes that open from here on, and you vote without the wallet.</p>
@@ -69,15 +86,8 @@ function close() {
 
       <template v-else-if="!elsewhere">
         <p class="sub">The wallet signs one message that names your Arrow account. That's the whole link: nothing goes on chain, nothing is spent, and you won't need the wallet to vote.</p>
-        <p v-if="found === null" class="muted" role="status">Looking for a wallet in this browser…</p>
-        <div v-else-if="found.length" class="wallets">
-          <button v-for="w in found" :key="w.id" class="wbtn" type="button" :disabled="!!busy" :data-wallet-option="w.name" @click="withWallet(w)">
-            <img v-if="w.icon" :src="w.icon" alt="" width="20" height="20" />
-            <span>{{ busy === w.id ? 'Waiting for the wallet…' : `Sign with ${w.name}` }}</span>
-          </button>
-        </div>
-        <p v-else class="muted" data-no-browser-wallet>No wallet in this browser.</p>
-        <button class="link" type="button" :disabled="!!busy" data-elsewhere @click="elsewhere = true">The wallet isn't in this browser</button>
+        <WalletChoices :found="found" :looked="looked" :busy="busy" verb="Sign with" @pick="withWallet" @walletconnect="withWalletConnect" @again="again" />
+        <button class="link" type="button" :disabled="!!busy" data-elsewhere @click="elsewhere = true">Sign elsewhere and paste the signature</button>
         <template v-if="!remote">
           <div class="or"><span>demo</span></div>
           <button class="ghostbtn" type="button" :disabled="!!busy" data-sample-wallet @click="withSample">{{ busy === 'sample' ? 'Signing…' : `Link a sample wallet (${arrowAmount(SAMPLE_ARROW)} made-up ARROW)` }}</button>
@@ -119,10 +129,7 @@ h2 { margin: 0; font-size: 16px; font-weight: 600; color: var(--fg); }
 .muted { margin: 6px 0; color: var(--fg-muted); font-size: var(--text-sm); }
 .late { color: var(--red-11); }
 .mono { font-family: var(--font-mono); }
-.wallets { display: grid; gap: 8px; }
-.wbtn { display: flex; align-items: center; justify-content: center; gap: 8px; height: 38px; border: 0; border-radius: 9px; background: var(--fg); color: var(--surface); font: inherit; font-size: var(--text-nav); font-weight: 500; cursor: pointer; }
-.wbtn img { border-radius: 4px; }
-.wbtn:disabled, .ghostbtn:disabled { opacity: 0.6; cursor: default; }
+.ghostbtn:disabled { opacity: 0.6; cursor: default; }
 .ghostbtn { width: 100%; height: 34px; border: 1px solid var(--slate-a5); border-radius: 9px; background: none; color: var(--fg-2); font: inherit; font-size: var(--text-sm); cursor: pointer; }
 .or { display: flex; align-items: center; gap: 10px; margin: 14px 0 10px; color: var(--fg-faint); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: var(--tracking-caps); }
 .or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--slate-a4); }
