@@ -58,7 +58,7 @@ const github = computed(() =>
       </template>
       <template v-if="freeze.active.value">
         <RouterLink class="stat freeze" :to="freeze.path" :data-level="freeze.level.value" :title="freeze.at.value ? `Design freeze for ${freeze.version}: ${freeze.when.value}` : `${freeze.version} design frozen`">
-          <i aria-hidden="true"></i>{{ freeze.frozen.value ? `${freeze.version} design frozen` : `${freeze.version} design freeze in ${freeze.label.value}` }}
+          <i aria-hidden="true"></i><span class="t">{{ freeze.frozen.value ? `${freeze.version} design frozen` : `${freeze.version} design freeze in ${freeze.label.value}` }}</span>
         </RouterLink>
         <span class="sep hide-md" aria-hidden="true"></span>
       </template>
@@ -96,7 +96,7 @@ const github = computed(() =>
           @click="theme = t.id"
         ><Icon :name="t.icon" :size="11" /></button>
       </div>
-      <div class="seg" role="radiogroup" aria-label="Show values in">
+      <div class="seg hide-sm" role="radiogroup" aria-label="Show values in">
         <button
           v-for="q in (['USDC', 'ETH'] as Quote[])"
           :key="q"
@@ -213,6 +213,13 @@ const github = computed(() =>
 @media (max-width: 1279px) { .hide-md { display: none; } }
 @media (max-width: 767px) {
   .hide-sm { display: none; }
+  /* On a phone the right side keeps its size and the left side gives way: the
+     build clock shortens with an ellipsis. Nothing is clipped, so menus that open
+     from the footer still show. The USDC/ETH switch hides with the price. */
+  .footer > .side:first-child { flex: 1 1 auto; }
+  .footer > .side:last-child { flex: none; }
+  .freeze { min-width: 0; }
+  .freeze .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .footer { padding-inline: var(--gutter); }
 }
 /* Design freeze countdown: calm grey, amber inside 14 days, red inside 48 hours. */

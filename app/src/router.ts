@@ -1,5 +1,5 @@
 import { createRouter, createWebHashHistory } from 'vue-router';
-import { currentProject, findProject, findTab, findItem, firstItem, homePath, projects } from './frame/nav';
+import { currentProject, findProject, findTab, findItem, firstItem, homePath, projects, rememberWorkspace } from './frame/nav';
 
 // Every workspace page lives at /:project/:tab/:item. The frame reads those
 // params to draw the bar, breadcrumb, tabs and sidebar; the page component
@@ -48,4 +48,10 @@ router.beforeEach((to) => {
   const first = firstItem(tab);
   if (!first) return true; // a one-page tab (Community's) has no items
   if (!findItem(tab, to.params.item)) return `/${project.id}/${tab.id}/${first.id}`;
+});
+
+// Pages outside the workspaces offer a way back to the last workspace page.
+router.afterEach((to) => {
+  const project = findProject(to.params.project);
+  if (project && findTab(to.params.tab, project.id)) rememberWorkspace(to.fullPath);
 });

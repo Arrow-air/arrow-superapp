@@ -103,7 +103,15 @@ let failed = 0; const check = (ok, w) => { console.log(`${ok ? 'ok  ' : 'FAIL'} 
   await p.getByRole('link', { name: 'Go to your dashboard' }).click();
   await p.waitForSelector('[data-wtb]');
   check((await p.locator('[data-wtb]').innerText()).includes('Packs for Quiver'), '/you shows the saved answer');
+  // The dashboard button: on Your Arrow it leads back to the workspace (Quiver on a
+  // first visit, since this one began at Join); from a workspace it opens Your Arrow.
+  const dashBtn = p.locator('[data-dashboard-button]');
+  check((await dashBtn.getAttribute('aria-label')) === 'Back to Quiver' && (await dashBtn.getAttribute('href')) === '#/quiver/overview/v1-1', 'on Your Arrow the dashboard button leads back to Quiver');
+  await p.locator('[data-back-to-workspace]').click();
+  await p.waitForURL(/#\/quiver\//, { timeout: 10000 });
   check((await p.getByRole('link', { name: 'Contributor Dashboard' }).getAttribute('href')) === '#/you', 'dashboard button → /you when signed in');
+  await p.getByRole('link', { name: 'Contributor Dashboard' }).click();
+  await p.waitForSelector('[data-wtb]');
   // Delete my profile (live): a confirm, then sa_delete_my_profile; the account stays signed in.
   await p.locator('[data-delete-profile]').click();
   await p.locator('[data-confirm-delete] [data-confirm]').click();
@@ -115,6 +123,9 @@ let failed = 0; const check = (ok, w) => { console.log(`${ok ? 'ok  ' : 'FAIL'} 
   await p2.goto(`${ORIGIN}/#/you`);
   await p2.waitForURL(/#\/join/, { timeout: 8000 });
   check(p2.url().includes('#/join'), 'signed out, /you goes to /join');
+  check((await p2.locator('[data-dashboard-button]').getAttribute('aria-label')) === 'Back to Quiver', 'signed out, on Join the dashboard button leads back');
+  await p2.goto(`${ORIGIN}/#/quiver/overview/v1-1`);
+  await p2.waitForTimeout(500);
   check((await p2.getByRole('link', { name: 'Contributor Dashboard' }).getAttribute('href')) === '#/join', 'dashboard button → /join when signed out');
   // Signed out, Community asks only for the public cards.
   const outFns = [];

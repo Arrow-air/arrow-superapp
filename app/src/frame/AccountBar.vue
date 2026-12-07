@@ -11,6 +11,7 @@ import { arrowAmount, myArrow } from '../modules/wallet/wallet';
 import Avatar from '../modules/threads/Avatar.vue';
 import { remote } from '../lib/backend';
 import { session, signOut } from '../lib/session';
+import { backTo } from './back';
 
 // Top right: the dashboard button on its own, then a toolbar (after coss ui
 // Toolbar) holding the balance with its quote select, and the contributor,
@@ -31,11 +32,14 @@ const walletOpen = ref(false);
 const route = useRoute();
 const dashboard = computed(() => (!remote || session.userId ? '/you' : '/join'));
 const onDashboard = computed(() => route.path === '/you' || route.path === '/join');
+// On the dashboard the same button leads back to the workspace page you came from.
+const dashTo = computed(() => (onDashboard.value ? backTo.value.path : dashboard.value));
+const dashLabel = computed(() => (onDashboard.value ? `Back to ${backTo.value.label}` : 'Contributor Dashboard'));
 </script>
 
 <template>
   <div class="account">
-    <RouterLink class="tbtn dash" :to="dashboard" :aria-current="onDashboard ? 'page' : undefined" aria-label="Contributor Dashboard">
+    <RouterLink class="tbtn dash" :to="dashTo" :aria-current="onDashboard ? 'page' : undefined" :aria-label="dashLabel" :title="dashLabel" data-dashboard-button>
       <Icon name="grid" :size="12" class="icon" />
       <span class="hide-md">Contributor Dashboard</span>
       <span class="show-md">Dashboard</span>
