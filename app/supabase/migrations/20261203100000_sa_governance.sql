@@ -224,6 +224,7 @@ create table if not exists public.sa_affiliations (
   org text not null check (length(org) between 1 and 40),
   added_by uuid references auth.users (id) on delete set null,
   added_at timestamptz not null default now(),
+  removed_at timestamptz,
   primary key (user_id, org)
 );
 do $$
@@ -312,7 +313,11 @@ grant execute on function public.sa_proposal_create(text, text, text, jsonb, tex
 create or replace function public.sa_proposal_pays(p public.sa_proposals, uid uuid) returns text language sql stable security definer set search_path = public, pg_temp as $$
   select case
     when uid = any(p.payees) then 'you'
-    else (select a.org from public.sa_affiliations a where a.user_id = uid and a.org = any(p.payee_orgs) limit 1)
+    -- Affiliated now, or removed only after the proposal was created: a member
+    -- can't dodge recusal by un-declaring a company the proposal already names.
+    else (select a.org from public.sa_affiliations a
+          where a.user_id = uid and a.org = any(p.payee_orgs)
+            and (a.removed_at is null or a.removed_at > p.created_at) limit 1)
   end
 $$;
 revoke execute on function public.sa_proposal_pays(public.sa_proposals, uuid) from public, anon, authenticated;
@@ -405,9 +410,13 @@ begin
   if who <> uid and public.sa_role() <> 'lead' then raise exception 'Only a lead can change someone else''s companies'; end if;
   if length(v_org) not between 1 and 40 then raise exception 'Name the company in a few words'; end if;
   if p_on then
-    insert into public.sa_affiliations (user_id, org, added_by) values (who, v_org, uid) on conflict do nothing;
+    insert into public.sa_affiliations (user_id, org, added_by) values (who, v_org, uid)
+      on conflict (user_id, org) do update set removed_at = null, added_by = excluded.added_by,
+        added_at = case when public.sa_affiliations.removed_at is not null then now() else public.sa_affiliations.added_at end;
   else
-    delete from public.sa_affiliations a where a.user_id = who and a.org = v_org;
+    -- Soft delete: keep the record so recusal on a proposal that already names
+    -- this company can't be dodged by un-declaring it.
+    update public.sa_affiliations set removed_at = now() where user_id = who and org = v_org and removed_at is null;
   end if;
 end $$;
 revoke execute on function public.sa_affiliation_set(text, boolean, uuid) from public, anon, authenticated;

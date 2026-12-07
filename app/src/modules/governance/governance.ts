@@ -129,7 +129,7 @@ export async function loadGovernance(force = false) {
       sb!.from('sa_proposals').select('*').order('created_at', { ascending: false }),
       sb!.from('sa_proposal_weights').select('*'),
       sb!.from('sa_proposal_votes').select('*'),
-      sb!.from('sa_affiliations').select('user_id,org'),
+      sb!.from('sa_affiliations').select('user_id,org').is('removed_at', null),
     ]);
     const err = p.error ?? w.error ?? b.error ?? a.error;
     if (err) {

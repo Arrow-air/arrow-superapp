@@ -172,6 +172,16 @@ async function scorer(address, block) {
   const { data: rpcRows } = await a.c.from('sa_chain_rpc').select('*');
   check(!!w1 && (w2 || true) && sql(`select max(l1) < 1e9 from public.sa_proposal_weights`) === 't' && !(rpcRows ?? []).length, 'nobody writes ballots or weights directly, and the RPC endpoints are private');
 
+  // Company recusal can't be dodged by un-declaring the company (b is a lead by now).
+  await c.c.rpc('sa_affiliation_set', { p_org: 'DodgeCo', p_on: true });
+  const dodge = (await b.c.rpc('sa_proposal_create', { p_title: 'Pay DodgeCo', p_body: '', p_kind: 'funding', p_payee_orgs: ['DodgeCo'], p_key: 'dodge' })).data;
+  open(dodge);
+  const recused0 = await c.c.rpc('sa_proposal_vote', { p_id: dodge, p_choice: 1 });
+  check(!!recused0.error && recused0.error.hint === 'recused', 'a member affiliated with the paid company is recused');
+  await c.c.rpc('sa_affiliation_set', { p_org: 'DodgeCo', p_on: false });
+  const dodged = await c.c.rpc('sa_proposal_vote', { p_id: dodge, p_choice: 1 });
+  check(!!dodged.error && dodged.error.hint === 'recused', 'un-declaring the company after the proposal exists does not dodge recusal');
+
   // Clean up.
   sql(`delete from public.sa_proposals; update public.sa_counters set value = 0 where name = 'proposal'; delete from public.sa_wallet_links where address in ('${VESTED}','${BIG}','${SMALL}','${LATE}')`);
   for (const u of [a.id, b.id, c.id, d.id]) await admin.auth.admin.deleteUser(u);
