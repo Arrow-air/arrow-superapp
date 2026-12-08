@@ -7,7 +7,7 @@
 // replies under it), a lead removing someone else's, saying why; a link to one
 // comment; HTML and javascript: links in a comment show as text and run
 // nothing; Download the discussion; a draft that survives a reload; a new
-// proposal written in Markdown with Preview, and its long body folded on the
+// proposal written in Markdown with Preview, and its long body shown in full on the
 // page; Reset demo; and a phone. Shots to /tmp/discussion-shots.
 // node e2e/discussion.cjs
 const { chromium } = require('playwright-core');
@@ -189,7 +189,7 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
     check((await p.locator('form.compose [data-md-input]').inputValue()) === 'Half a thought' && (await p.locator('[data-comment-id="pc-s1"] [data-comment-gone]').count()) === 1, 'after a reload: the draft is still in the box, and the discussion as it was');
     await p.locator('form.compose [data-md-input]').fill('');
 
-    // A new proposal in Markdown, with Preview; its long body opens folded.
+    // A new proposal in Markdown, with Preview; its long body shows in full (Thomas, Dec 7: no fold).
     await p.goto(`${BASE}/you`);
     await p.goto(`${BASE}/dao/proposals/P-1`);
     await p.locator('[data-your-vote]').getByRole('button', { name: 'Link a wallet' }).click();
@@ -207,10 +207,12 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
     await p.locator('[data-publish]').click();
     await p.waitForURL(/\/dao\/proposals\/P-\d+$/, { timeout: 10000 });
     await p.locator('[data-proposal-page]').waitFor();
-    const fold = p.locator('[data-md-more]');
-    check((await fold.innerText()) === 'Read the whole proposal' && (await p.locator('[data-proposal-body]').evaluate((el) => el.classList.contains('folded'))), 'a long proposal opens folded, with Read the whole proposal');
-    await fold.click();
-    check((await fold.innerText()) === 'Show less' && (await p.locator('[data-proposal-body] h4', { hasText: 'Month 30' }).isVisible()), 'and unfolds');
+    const fullBody = p.locator('[data-proposal-body]');
+    check((await p.locator('[data-proposal-body] [data-md-more]').count()) === 0 && !(await fullBody.evaluate((el) => el.classList.contains('folded')))
+      && (await fullBody.evaluate((el) => { const md = el.querySelector('[data-md]'); return !md.style.maxHeight && md.scrollHeight <= md.clientHeight + 1; })), 'a long proposal shows in full: no fold, no Read the whole proposal');
+    const last = p.locator('[data-proposal-body] h4', { hasText: 'Month 30' });
+    await last.scrollIntoViewIfNeeded();
+    check(await last.isVisible(), 'down to its last heading');
     check((await p.locator('[data-discussion] [data-no-comments]').count()) === 1, 'a new proposal: No comments yet');
     await p.screenshot({ path: `${SHOTS}/new-proposal-1440.png`, fullPage: true });
 

@@ -11,7 +11,7 @@ import {
 } from '../../modules/governance/governance';
 import '../../modules/registry/registry.css';
 
-// One proposal: what it asks (written in Markdown; a long one opens folded),
+// One proposal: what it asks (written in Markdown, always in full),
 // the count so far against the quorum, your vote, the discussion under it,
 // every ballot with its weight, and how it was counted (the two blocks and
 // every wallet's ARROW at them), so anyone can check it. The count and the
@@ -102,7 +102,7 @@ const fmt = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 
         Public record: <a :href="recordUrl(p.id)" target="_blank" rel="noopener">{{ ARCHIVE.label }}</a>
         <span class="rnote">Archived within about 15 minutes of closing, never rewritten. Anyone can check it.<template v-if="p.sample"> Samples aren't archived.</template></span>
       </p>
-      <Markdown v-if="p.body" class="body" :text="p.body" :shift="1" :collapse="560" more="Read the whole proposal" data-proposal-body />
+      <Markdown v-if="p.body" class="body" :text="p.body" :shift="1" data-proposal-body />
       <p v-if="p.discussion" class="meta">{{ /^https?:/.test(p.discussion) ? 'Forum thread' : 'Workspace thread' }}: <a v-if="/^https?:/.test(p.discussion)" :href="p.discussion" target="_blank" rel="noopener">{{ p.discussion }}</a><RouterLink v-else :to="{ query: { thread: p.discussion } }">{{ p.discussion }}</RouterLink></p>
       <p v-if="p.payees.length || p.payeeOrgs.length" class="pays" data-pays>
         Pays {{ [...p.payees.map(nameOf), ...p.payeeOrgs].join(', ') }}. Anyone it pays, or whose company it pays, sits out.
