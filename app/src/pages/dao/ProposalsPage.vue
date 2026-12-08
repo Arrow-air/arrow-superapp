@@ -3,13 +3,15 @@ import { computed, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { remote } from '../../lib/backend';
 import { ARCHIVE, KINDS, RULES, arrow, capWords, gov, loadGovernance, outcomeLabel, phaseOf, tally, until, type Proposal } from '../../modules/governance/governance';
+import { countOn, loadDiscussion } from '../../modules/governance/discussion';
 import '../../modules/registry/registry.css';
 
 // Arrow's proposals: voting now, opening soon, closed. The rules sit at the
 // top: Snapshot's, plus the one-account cap (Dec 6 2026), and where closed
 // votes are copied (Arrow-air/dao-votes, Dec 7 2026).
 const route = useRoute();
-onMounted(() => { document.title = 'Proposals · Arrow DAO'; void loadGovernance(); });
+onMounted(() => { document.title = 'Proposals · Arrow DAO'; void loadGovernance(); void loadDiscussion(); });
+const talkLine = (p: Proposal) => { const n = countOn(p); return n ? ` · ${n} ${n === 1 ? 'comment' : 'comments'}` : ''; };
 const view = computed(() => String(route.query.view ?? 'all'));
 const groups = computed(() => {
   const by = (ph: string) => gov.proposals.filter((p) => phaseOf(p) === ph || (ph === 'closed' && phaseOf(p) === 'withdrawn'));
@@ -61,7 +63,7 @@ const bars = (p: Proposal) => { const t = tally(p); return t.scores.map((s, i) =
               <span class="pid mono">{{ p.id }}</span>
               <span class="pmain">
                 <span class="ptitle">{{ p.title }}</span>
-                <span class="pline">{{ line(p) }}</span>
+                <span class="pline">{{ line(p) }}<span data-comment-count>{{ talkLine(p) }}</span></span>
                 <span v-if="bars(p).length" class="pbars" aria-hidden="true">
                   <span v-for="b in bars(p)" :key="b.label" class="pbar" :style="{ width: `${Math.max(2, b.share * 100)}%` }" :title="`${b.label} ${Math.round(b.share * 100)}%`"></span>
                 </span>

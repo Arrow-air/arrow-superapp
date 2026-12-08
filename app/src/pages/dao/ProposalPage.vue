@@ -4,12 +4,15 @@ import { useRoute } from 'vue-router';
 import { remote } from '../../lib/backend';
 import { session } from '../../lib/session';
 import { wallets } from '../../modules/wallet/wallet';
+import Markdown from '../../lib/Markdown.vue';
+import ProposalDiscussion from '../../modules/governance/ProposalDiscussion.vue';
 import {
   ARCHIVE, KINDS, arrow, ballotsOf, canWithdraw, capWords, demoShift, gov, isBasic, loadGovernance, me, nameOf, outcomeLabel, paysWhom, phaseOf, recordUrl, tally, until, vote, weightOf, weightRows, when, withdraw,
 } from '../../modules/governance/governance';
 import '../../modules/registry/registry.css';
 
-// One proposal: what it asks, the count so far against the quorum, your vote,
+// One proposal: what it asks (written in Markdown; a long one opens folded),
+// the count so far against the quorum, your vote, the discussion under it,
 // every ballot with its weight, and how it was counted (the two blocks and
 // every wallet's ARROW at them), so anyone can check it. The count and the
 // quorum are capped weights: an account over a third of the count shows its
@@ -99,8 +102,8 @@ const fmt = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 
         Public record: <a :href="recordUrl(p.id)" target="_blank" rel="noopener">{{ ARCHIVE.label }}</a>
         <span class="rnote">Archived within about 15 minutes of closing, never rewritten. Anyone can check it.<template v-if="p.sample"> Samples aren't archived.</template></span>
       </p>
-      <p v-if="p.body" class="body">{{ p.body }}</p>
-      <p v-if="p.discussion" class="meta">Discussion: <a v-if="/^https?:/.test(p.discussion)" :href="p.discussion" target="_blank" rel="noopener">{{ p.discussion }}</a><RouterLink v-else :to="{ query: { thread: p.discussion } }">{{ p.discussion }}</RouterLink></p>
+      <Markdown v-if="p.body" class="body" :text="p.body" :shift="1" :collapse="560" more="Read the whole proposal" data-proposal-body />
+      <p v-if="p.discussion" class="meta">{{ /^https?:/.test(p.discussion) ? 'Forum thread' : 'Workspace thread' }}: <a v-if="/^https?:/.test(p.discussion)" :href="p.discussion" target="_blank" rel="noopener">{{ p.discussion }}</a><RouterLink v-else :to="{ query: { thread: p.discussion } }">{{ p.discussion }}</RouterLink></p>
       <p v-if="p.payees.length || p.payeeOrgs.length" class="pays" data-pays>
         Pays {{ [...p.payees.map(nameOf), ...p.payeeOrgs].join(', ') }}. Anyone it pays, or whose company it pays, sits out.
       </p>
@@ -164,6 +167,8 @@ const fmt = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 
         </section>
       </div>
 
+      <ProposalDiscussion :p="p" />
+
       <section class="view-section" aria-labelledby="b-h">
         <h2 id="b-h">Ballots <span class="n">{{ ballots.length }}</span></h2>
         <table v-if="ballots.length" class="vt" data-ballots>
@@ -226,7 +231,7 @@ const fmt = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 
 .record { margin: 8px 0 0; color: var(--fg-2); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .record a { color: var(--indigo-11); }
 .rnote { display: block; color: var(--fg-muted); }
-.body { margin: 14px 0 0; max-width: 760px; color: var(--fg-2); font-size: var(--text-nav); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.body { margin: 14px 0 0; max-width: 760px; }
 .pays { margin: 10px 0 0; padding: 8px 12px; border-radius: 8px; background: var(--amber-a2, var(--slate-a2)); color: var(--fg-2); font-size: var(--text-sm); }
 .grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 20px; }
 @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }

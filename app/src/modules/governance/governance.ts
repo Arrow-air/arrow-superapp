@@ -193,7 +193,8 @@ export async function loadGovernance(force = false) {
 
 // Demo state ---------------------------------------------------------------------------------
 // v2: proposals carry their cap (Dec 6 2026); a v1 demo would count without it.
-const DEMO_KEY = 'arrow-demo.governance.v2';
+// v3: the sample proposals are written in Markdown (Dec 7 2026).
+const DEMO_KEY = 'arrow-demo.governance.v3';
 interface DemoState { proposals: Proposal[]; weights: Weight[]; ballots: Ballot[]; affiliations: Affiliation[]; next: number }
 function seed(): DemoState {
   const day = 24 * 3600_000;
@@ -207,8 +208,8 @@ function seed(): DemoState {
   });
   // Diego's 1.15M is over a third of what's counted on P-1 and P-2, so it counts as a third there.
   const proposals = [
-    mk('P-1', 'Sample: ratify moving Arrow\'s votes to app.arrowair.com', 'A sample proposal for the demo. Snapshot stopped taking the space\'s proposals, so the DAO votes here, by the same rules: 15,000 ARROW to propose, a day\'s delay, 7 days to vote, a 2M quorum, the same voting power. One rule is new: no account counts for more than a third of the ARROW counted.', 'governance', BASIC, t - 3 * day, { authorId: 'maya' }),
-    mk('P-2', 'Sample: fund the BMS board bounty, 5,000 USDC', 'A sample funding proposal. It pays Rafael\'s shop, so anyone in that shop sits out.', 'funding', BASIC, t - 12 * day, { authorId: 'diego', payeeOrgs: ['Costa Fabrication'] }),
+    mk('P-1', 'Sample: ratify moving Arrow\'s votes to app.arrowair.com', SAMPLE_P1, 'governance', BASIC, t - 3 * day, { authorId: 'maya' }),
+    mk('P-2', 'Sample: fund the BMS board bounty, 5,000 USDC', 'A sample funding proposal. It pays **Costa Fabrication** (Rafael\'s shop), so anyone in that shop sits out.\n\n- Deliverable: the BMS board, assembled and tested\n- Paid on acceptance: 5,000 USDC', 'funding', BASIC, t - 12 * day, { authorId: 'diego', payeeOrgs: ['Costa Fabrication'] }),
     mk('P-3', 'Sample: busbar metal for the 14S9P', 'A sample engineering choice between two options a lead has cleared.', 'engineering', ['Copper', 'H62 brass'], t - 0.2 * day, { authorId: 'omar' }),
   ];
   const weights: Weight[] = [];
@@ -220,6 +221,26 @@ function seed(): DemoState {
   ];
   return { proposals, weights, ballots, affiliations: [{ userId: 'jake', org: 'Costa Fabrication' }], next: 4 };
 }
+// The first sample shows what a proposal written in Markdown looks like.
+const SAMPLE_P1 = `A sample proposal for the demo. Snapshot stopped taking the space's proposals, so the DAO votes here, by the same rules.
+
+## What changes
+
+- **Where:** app.arrowair.com instead of Snapshot.
+- **The rules:** as before. 15,000 ARROW to propose, a day's delay, 7 days to vote, a 2M quorum, the same voting power.
+- **One new rule:** no account counts for more than a third of the ARROW counted.
+
+## Why
+
+Snapshot's sequencer refuses the space: two of its three strategies are on Optimism, which isn't on its free list. See the [token-voting notes](https://github.com/Arrow-air/arrow-superapp/blob/main/ideas/token-weighted-governance.md).
+
+| | Snapshot | The app |
+|---|---|---|
+| To propose | 15,000 ARROW | 15,000 ARROW |
+| Quorum | 2M | 2M, capped |
+| Record | IPFS | [Arrow-air/dao-votes](https://github.com/Arrow-air/dao-votes) |
+
+> Every closed vote is copied to a public record within about 15 minutes.`;
 let demo: DemoState;
 function loadDemo() {
   try { demo = JSON.parse(localStorage.getItem(DEMO_KEY) ?? 'null') ?? seed(); } catch { demo = seed(); }
@@ -253,10 +274,15 @@ function syncDemoVisitor() {
 watch(() => myLinks.value.map((l) => { const pw = powerFor(l); return `${l.address}:${pw && pw !== 'loading' && 'total' in pw ? pw.total : 0}`; }).join('|'), () => {
   if (!remote && demo) { syncDemoVisitor(); saveDemo(); }
 });
+/** What else the demo keeps for the DAO (the discussion) and puts back on Reset demo. */
+export const demoResets: (() => void)[] = [];
 export function resetDemoGovernance() {
   demo = seed();
   syncDemoVisitor();
   saveDemo();
+  // The discussion's sample comments come back too, even before its page has loaded (discussion.ts).
+  try { localStorage.removeItem('arrow-demo.governance-discussion.v1'); } catch { /* storage unavailable */ }
+  for (const r of demoResets) r();
 }
 /** Demo only: skip the day before voting opens, or end the vote now, to see what happens. */
 export function demoShift(p: Proposal, what: 'open' | 'close') {

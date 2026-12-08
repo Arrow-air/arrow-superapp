@@ -9,6 +9,7 @@ import type { Thread } from './data';
 import { state, type Release, type Work } from './store';
 import { loadWalletLinks } from '../wallet/wallet';
 import { gov, loadGovernance } from '../governance/governance';
+import { loadDiscussion, talk } from '../governance/discussion';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
@@ -76,6 +77,8 @@ export function load(): Promise<void> {
       void loadWalletLinks();
       // Proposals, once someone has opened them: other people's votes show up as they come in.
       if (gov.phase === 'ready') void loadGovernance(true);
+      // And their discussion, once a proposal page has loaded it.
+      if (talk.phase === 'ready') void loadDiscussion(true);
     } catch (e) {
       session.notice = `Couldn't load the workspace: ${(e as Error).message}`;
     } finally {
