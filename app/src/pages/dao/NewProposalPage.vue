@@ -5,11 +5,13 @@ import { remote } from '../../lib/backend';
 import { requireSignIn, session } from '../../lib/session';
 import { SAMPLE_PEOPLE } from '../../data/registry-sample';
 import { wallets } from '../../modules/wallet/wallet';
+import MarkdownEditor from '../../lib/MarkdownEditor.vue';
 import { BASIC, KINDS, RULES, arrow, capWords, loadGovernance, myArrowNow, myCompanies, propose, setCompany, type Kind } from '../../modules/governance/governance';
 import '../../modules/registry/registry.css';
 
-// A new proposal: what it asks, what kind it is, its choices, and whom it
-// pays (they sit out its vote). Voting opens a day after it's published.
+// A new proposal: what it asks (in Markdown, with a preview of the page),
+// what kind it is, its choices, and whom it pays (they sit out its vote).
+// Voting opens a day after it's published.
 const router = useRouter();
 onMounted(() => { document.title = 'New proposal · Arrow DAO'; void loadGovernance(); });
 const title = ref('');
@@ -67,7 +69,10 @@ async function addCompany() { companyError.value = ''; try { await setCompany(co
         <legend>Kind</legend>
         <label v-for="(k, id) in KINDS" :key="id" class="opt" :class="{ on: kind === id }"><input v-model="kind" type="radio" :value="id" /> <b>{{ k.label }}</b> <span class="muted">{{ k.hint }}</span></label>
       </fieldset>
-      <label class="f"><span>The proposal</span><textarea v-model="body" rows="9" placeholder="What changes, why, what it costs, and what happens if it passes"></textarea></label>
+      <div class="f">
+        <span id="np-body">The proposal <span class="muted">(Markdown: headings, lists, links, tables; Preview shows the page)</span></span>
+        <MarkdownEditor v-model="body" label="The proposal" :rows="12" :shift="1" placeholder="What changes, why, what it costs, and what happens if it passes" aria-describedby="np-body" />
+      </div>
       <fieldset class="f">
         <legend>Choices</legend>
         <label class="inline"><input v-model="named" type="checkbox" /> Named choices instead of For, Against, Abstain</label>
