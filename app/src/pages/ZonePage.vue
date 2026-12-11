@@ -65,7 +65,7 @@ async function create(d: { type: Thread['type']; title: string; body: string; ke
 
     <section class="disc">
       <div class="disc-head">
-        <h2 class="sec-h">Discussion <span v-if="open.length" class="count">{{ open.length }} open</span></h2>
+        <h2 class="sec-title">Discussion <span v-if="open.length" class="count">{{ open.length }} open</span></h2>
         <button v-if="!composing" class="new-btn" type="button" @click="composing = true">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg> New thread
         </button>
@@ -109,9 +109,9 @@ async function create(d: { type: Thread['type']; title: string; body: string; ke
 
 <style scoped>
 .zp { max-width: 880px; padding: 24px 28px 64px; }
-.zp-title { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; color: var(--fg); }
-.zp-sum { margin: 8px 0 0; max-width: 720px; color: var(--fg-2); font-size: var(--text-nav); line-height: 1.6; }
-.gate-wrap { margin-top: 18px; }
+.zp-title { margin: 0; font-size: var(--page-title); font-weight: 600; letter-spacing: -0.01em; color: var(--fg); }
+.zp-sum { margin: 6px 0 0; max-width: 720px; color: var(--fg-muted); font-size: var(--text-nav); line-height: 1.55; }
+.gate-wrap { margin-top: 32px; }
 .zp-status { display: inline-flex; align-items: center; gap: 7px; margin: 10px 0 0; padding: 3px 10px 3px 8px; border-radius: 999px; background: var(--slate-a3); color: var(--fg-2); font-size: var(--text-sm); }
 .zp-status .pip { width: 7px; height: 7px; border-radius: 50%; background: var(--slate-9); }
 .zp-status[data-tone='done'] .pip { background: var(--jade-9); }
@@ -123,10 +123,10 @@ async function create(d: { type: Thread['type']; title: string; body: string; ke
 .facts dd { color: var(--fg-2); }
 .fsrc { margin-left: 4px; color: var(--indigo-11); font-size: var(--text-sm); text-decoration: none; white-space: nowrap; }
 .fsrc:hover { text-decoration: underline; }
-.disc { margin-top: 28px; }
-.disc-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.disc { margin-top: 40px; }
+.disc-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.disc-head .sec-title { margin: 0; }
 .sec-h { margin: 0; font-size: var(--text-sm); font-weight: 500; color: var(--fg-faint); }
-.count { margin-left: 6px; color: var(--fg-muted); }
 .list { border: 1px solid var(--slate-a4); border-radius: 12px; overflow: hidden; background: var(--slate-a1, transparent); }
 .empty { margin: 0; padding: 18px 16px; color: var(--fg-muted); font-size: var(--text-nav); }
 .link { padding: 0; border: 0; background: none; color: var(--indigo-11); font: inherit; cursor: pointer; }

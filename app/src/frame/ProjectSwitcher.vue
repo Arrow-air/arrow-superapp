@@ -2,14 +2,19 @@
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import Menu from './Menu.vue';
-import { defaultVersion, findTab, findItem, homePath, projects, statusLabel, statusNote, type VersionStatus } from './nav';
+import { defaultVersion, projects, statusLabel, statusNote, type VersionStatus } from './nav';
+import { projectPath } from './switchProject';
 import { useWorkspace } from './useWorkspace';
 import { useFreeze } from './freeze';
 const freeze = useFreeze();
 
-// Which project (an aircraft, a battery pack), and which version of it. Lives
-// in the workspace header because the tabs and sidebar below it belong to the
-// chosen project.
+// Which project (an aircraft, a battery pack), and which version of it. On
+// desktop the app tabs pick the project and this shows the version at the start
+// of the tabs bar; on phones its project half is the app dropdown.
+// show: just the project half (the phone's app dropdown) or just the version
+// half (the start of the tabs bar); both when omitted. named: the version
+// button says the app too ("Quiver Dev Kit"), so you know exactly where you are.
+defineProps<{ show?: 'project' | 'version'; named?: boolean }>();
 const router = useRouter();
 const { project, tab, item } = useWorkspace();
 
@@ -20,21 +25,17 @@ const version = computed(() =>
 );
 const dot = (s: VersionStatus) => `var(--status-${s})`;
 
-// Stay on the same page when the other project has it (Decisions, All
-// threads); otherwise open the project where it starts.
+// Stay on the same page when the other project has it (switchProject.ts).
 function switchProject(id: string) {
   versionId.value = undefined;
-  const p = projects.find((x) => x.id === id);
-  if (!p) return;
-  const sameTab = findTab(tab.value?.id, p.id);
-  const sameItem = sameTab && findItem(sameTab, item.value?.id);
-  router.push(sameTab && sameItem && tab.value?.view ? `/${p.id}/${sameTab.id}/${sameItem.id}` : homePath(p));
+  const to = projectPath(id, tab.value, item.value);
+  if (to) router.push(to);
 }
 </script>
 
 <template>
   <div class="toolbar" role="toolbar" aria-label="Project">
-    <Menu :items="projects.map((p) => ({ id: p.id, label: p.label, note: p.kind }))" :current="project?.id" @select="switchProject">
+    <Menu v-if="show !== 'version'" :items="projects.map((p) => ({ id: p.id, label: p.label, note: p.kind }))" :current="project?.id" @select="switchProject">
       <template #trigger="{ open, toggle }">
         <button class="tbtn with-thumb" type="button" aria-haspopup="menu" :aria-expanded="open" aria-label="Project" @click="toggle">
           <span class="thumb" aria-hidden="true">
@@ -49,10 +50,10 @@ function switchProject(id: string) {
       </template>
     </Menu>
 
-    <template v-if="project && version">
-      <span class="tsep" aria-hidden="true"></span>
+    <template v-if="project && version && show !== 'project'">
+      <span v-if="!show" class="tsep" aria-hidden="true"></span>
       <Menu
-        :items="project.versions.map((v) => ({ id: v.id, label: statusLabel[v.status], note: v.status === 'upcoming' && freeze.active.value ? (freeze.frozen.value ? 'Design frozen' : `Design freeze in ${freeze.label.value}`) : statusNote[v.status], hint: v.code, dot: dot(v.status) }))"
+        :items="project.versions.map((v) => ({ id: v.id, label: v.code, tag: statusLabel[v.status], note: v.status === 'upcoming' && freeze.active.value ? (freeze.frozen.value ? 'Design frozen' : `Design freeze in ${freeze.label.value}`) : statusNote[v.status], dot: dot(v.status) }))"
         :current="version.id"
         @select="versionId = $event"
       >
@@ -64,10 +65,12 @@ function switchProject(id: string) {
             :aria-expanded="open"
             :aria-label="`Version ${version.code}, ${statusLabel[version.status]}`"
             :title="statusNote[version.status]"
+            :data-status="version.status"
             @click="toggle"
           >
             <span class="status-dot" :data-status="version.status" aria-hidden="true"></span>
             <span class="version-label">{{ statusLabel[version.status] }} version</span>
+            <span v-if="named" class="pname">{{ project.label.replace('Arrow ', '') }}</span>
             <span class="code">{{ version.code }}</span>
             <svg class="chev-v" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 15 5 5 5-5M7 9l5-5 5 5" /></svg>
           </button>

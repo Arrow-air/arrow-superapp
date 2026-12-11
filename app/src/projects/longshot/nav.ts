@@ -7,6 +7,7 @@ import { item, type Project, type Tab } from '../../frame/navkit';
 export const longshotTabs: Tab[] = [
   {
     id: 'overview',
+    icon: 'grid',
     label: 'Overview',
     groups: [
       {
@@ -29,6 +30,7 @@ export const longshotTabs: Tab[] = [
   },
   {
     id: 'pack',
+    icon: 'battery',
     label: 'Pack',
     groups: [
       {
@@ -51,6 +53,7 @@ export const longshotTabs: Tab[] = [
   },
   {
     id: 'electronics',
+    icon: 'chip',
     label: 'Electronics',
     groups: [
       {
@@ -73,6 +76,7 @@ export const longshotTabs: Tab[] = [
   },
   {
     id: 'aircraft',
+    icon: 'airframe',
     label: 'Aircraft',
     groups: [
       {
@@ -88,6 +92,7 @@ export const longshotTabs: Tab[] = [
   },
   {
     id: 'build',
+    icon: 'wrench',
     label: 'Build',
     groups: [
       {
@@ -106,6 +111,7 @@ export const longshotTabs: Tab[] = [
   },
   {
     id: 'discussion',
+    icon: 'comment',
     label: 'Discussion',
     view: true,
     groups: [
@@ -131,12 +137,14 @@ export const longshotTabs: Tab[] = [
   },
   {
     id: 'decisions',
+    icon: 'check-circle',
     label: 'Decisions',
     view: true,
     groups: [{ id: 'register', label: 'Register', items: [item('register', 'Decision register', 'check-circle', 'decisions')] }],
   },
   {
     id: 'work',
+    icon: 'target',
     label: 'Work',
     view: true,
     groups: [
@@ -150,10 +158,17 @@ export const longshot: Project = {
   id: 'longshot',
   label: 'Longshot',
   kind: 'Battery pack',
+  icon: 'car-battery',
+  accent: 'amber',
   versions: [
     { id: 'pt2', code: 'PT2', status: 'upcoming' },
     { id: 'pt1', code: 'PT1', status: 'current' },
   ],
   tabs: longshotTabs,
+  links: [
+    { label: 'Manufacturing guide', icon: 'book', to: '/longshot/build/guide' },
+    { label: 'Source on GitHub', icon: 'github', href: 'https://github.com/Arrow-air/project-longshot' },
+    { label: 'Report a problem', icon: 'alert', href: 'https://github.com/Arrow-air/arrow-superapp/issues/new' },
+  ],
   home: 'overview/summary',
 };

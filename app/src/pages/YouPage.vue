@@ -23,13 +23,20 @@ import { longshotGuide } from '../projects/longshot/guide';
 import { zonePath } from '../frame/nav';
 import '../modules/registry/registry.css';
 
+// Embedded under the app launcher on the home page (#/): signed out it asks
+// them to join there instead of leaving for /join, and the page keeps its title.
+const props = defineProps<{ embedded?: boolean }>();
 const router = useRouter();
 const me = ref<Person | null>(null);
-const phase = ref<'loading' | 'ready' | 'error'>('loading');
+const phase = ref<'loading' | 'ready' | 'error' | 'signed-out'>('loading');
 const loadError = ref('');
 
 async function load() {
-  if (remote && !session.userId) { void router.replace('/join'); return; }
+  if (remote && !session.userId) {
+    if (props.embedded) phase.value = 'signed-out';
+    else void router.replace('/join');
+    return;
+  }
   phase.value = 'loading';
   try {
     me.value = await myProfile();
@@ -41,13 +48,13 @@ async function load() {
   void loadAnswers(longshotGuide.project, longshotGuide.id);
 }
 onMounted(() => {
-  document.title = 'Your Arrow · Arrow';
+  if (!props.embedded) document.title = 'Your Arrow · Arrow';
   if (remote && !session.ready) {
     const stop = watch(() => session.ready, (r) => { if (r) { stop(); void load(); } });
   } else void load();
 });
 // Signing out here goes back to the join page; signing in as someone else reloads.
-watch(() => session.userId, (id, was) => { if (!remote || !session.ready || id === was) return; if (!id) void router.replace('/join'); else void load(); });
+watch(() => session.userId, (id, was) => { if (!remote || !session.ready || id === was) return; if (!id) { if (props.embedded) phase.value = 'signed-out'; else void router.replace('/join'); } else void load(); });
 
 const pr = computed(() => me.value?.profile ?? null);
 const finished = computed(() => !!pr.value?.finished_at);
@@ -144,8 +151,13 @@ const card = computed<Card | null>(() => {
 </script>
 
 <template>
-  <div class="rg youp">
+  <div class="rg youp" :class="{ embedded }">
     <p v-if="phase === 'loading'" class="state" role="status">Loading Your Arrow…</p>
+    <div v-else-if="phase === 'signed-out'" class="start" data-home-join>
+      <h2 class="title">Join Arrow</h2>
+      <p class="lede">Tell us what you'd like to build and we'll match you with work across the apps above. It takes a minute or two.</p>
+      <RouterLink class="btn primary lg" to="/join">Get started</RouterLink>
+    </div>
     <div v-else-if="phase === 'error'" class="state">
       <p class="err">Couldn't load your profile: {{ loadError }}</p>
       <button class="btn" type="button" @click="load">Try again</button>
@@ -274,6 +286,7 @@ const card = computed<Card | null>(() => {
 
 <style scoped>
 .youp { padding: 22px 24px 40px; }
+.youp.embedded { padding: 0; }
 .del { max-width: 1180px; margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--border-soft); }
 .del .confirm { max-width: 560px; padding: 12px 14px; border: 1px solid var(--red-a6); border-radius: 10px; background: var(--red-a2); }
 .del .confirm p { margin: 0 0 8px; color: var(--fg-2); line-height: 1.5; }
@@ -291,10 +304,12 @@ const card = computed<Card | null>(() => {
 .title { margin: 0; color: var(--fg); font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
 .lede { margin: 6px 0 0; color: var(--fg-muted); font-size: var(--text-nav); line-height: 1.55; }
 .wtb { color: var(--fg); }
-.sec { margin-top: 22px; }
+.sec { margin-top: 40px; }
 .side .sec:first-of-type { margin-top: 18px; }
-.sec h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0 0 8px; color: var(--fg); font-size: var(--text-nav); font-weight: 600; }
-.sec h2 .n { color: var(--fg-faint); font: 400 11px var(--font-mono); }
+/* Same as .sec-title in views.css. */
+.sec h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; color: var(--fg); font-size: var(--text-lg); font-weight: 600; }
+.sec h2::after { content: ''; flex: 1; min-width: 24px; height: 1px; background: var(--slate-a4); }
+.sec h2 .n { color: var(--fg-muted); font: 400 var(--text-base) var(--font-sans); }
 .small { font-size: var(--text-sm); }
 .muted { color: var(--fg-muted); }
 .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }

@@ -38,7 +38,7 @@ const folded = computed(() => tall.value && !open.value);
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
 .md p { margin: 0 0 0.8em; }
-.md h2, .md h3, .md h4, .md h5, .md h6 { margin: 1.4em 0 0.5em; color: var(--fg); font-weight: 600; line-height: 1.35; }
+.md h2, .md h3, .md h4, .md h5, .md h6 { margin: 1.6em 0 0.4em; color: var(--fg); font-weight: 600; line-height: 1.35; letter-spacing: 0.1px; }
 .md h2 { font-size: 1.3em; }
 .md h3 { font-size: 1.15em; }
 .md h4 { font-size: 1.02em; }

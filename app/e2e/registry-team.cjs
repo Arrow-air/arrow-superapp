@@ -71,7 +71,7 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
   // Signed out --------------------------------------------------------------------------------
   const p = await open();
   await people(p);
-  check(await p.locator('.sketch.people').count() === 1 && (await p.locator('.toolbar .name').first().innerText()) === 'Community', 'the project switcher says Community, with its own thumbnail');
+  check(await p.locator('[data-app-menu][data-app="community"]').count() === 1, 'the app menu names Community as the app you\'re in');
   await as(p, 'out');
   await people(p);
   check((await p.locator('.demo .trigger').innerText()).includes('signed out'), 'the demo menu has Signed out');
@@ -265,9 +265,12 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
   await as(q, 'lead');
   await people(q);
   await person(q, 'rosa');
-  check(await q.locator('[data-match]').count() === 1, 'lead: the card shows on Rosa\'s page too');
+  // Rosa opens in the pane beside the list, which shows the card too; count it in the pane.
+  check(await q.locator('[data-person-pane] [data-match]').count() === 1, 'lead: the card shows on Rosa\'s page too');
   await shoot(q, '1440-lead-person-rosa');
   await people(q);
+  // The pane slides out like every other; wait for it, so only the list's card is left.
+  await q.waitForSelector('[data-person-pane]', { state: 'detached' });
   await q.locator('[data-link]').click();
   await q.waitForTimeout(500);
   check((await q.locator('[data-linkmsg]').innerText()).includes('Linked'), 'lead: Link them');

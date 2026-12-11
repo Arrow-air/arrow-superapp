@@ -51,7 +51,7 @@ async function addCompany() { companyError.value = ''; try { await setCompany(co
 </script>
 
 <template>
-  <div class="view newp rg" data-new-proposal-page>
+  <div class="view read newp rg" data-new-proposal-page>
     <RouterLink class="back" to="/dao/proposals">All proposals</RouterLink>
     <h1 class="view-title">New proposal</h1>
     <p class="view-lede" data-new-rules>
@@ -111,20 +111,36 @@ async function addCompany() { companyError.value = ''; try { await setCompany(co
 </template>
 
 <style scoped>
+/* A form people write in (Gavin, Dec 11): reading-size text in the fields,
+   labels you can see, more room, and white for what's chosen and the main
+   button instead of the app's purple. */
 .newp { max-width: 760px; }
 .back { display: inline-block; margin-bottom: 12px; color: var(--fg-muted); font-size: var(--text-sm); text-decoration: none; }
-.have { margin: 6px 0 16px; color: var(--fg-2); font-size: var(--text-sm); }
+.have { margin: 10px 0 28px; color: var(--fg-2); font-size: var(--text-base); }
 .have.short { color: var(--amber-11, var(--fg-2)); }
-.link { padding: 0; border: 0; background: none; color: var(--indigo-11); font: inherit; cursor: pointer; }
-.form { display: grid; gap: 14px; }
-.f { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; font-size: var(--text-sm); color: var(--fg-2); }
-.f legend { margin-bottom: 6px; padding: 0; color: var(--fg-2); }
-input[type='text'], textarea, select { box-sizing: border-box; width: 100%; padding: 8px 10px; border: 1px solid var(--slate-a5); border-radius: 8px; background: var(--slate-a2); color: var(--fg); font: inherit; font-size: var(--text-base); }
-textarea { resize: vertical; line-height: 1.5; }
-.kinds { gap: 6px; }
-.opt { display: flex; align-items: baseline; gap: 8px; padding: 8px 10px; border: 1px solid var(--slate-a4); border-radius: 8px; cursor: pointer; }
-.opt.on { border-color: var(--indigo-9); }
-.inline { display: flex; align-items: center; gap: 8px; }
+.link { padding: 0; border: 0; background: none; color: var(--fg); font: inherit; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.form { display: grid; gap: 24px; }
+.f { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; font-size: var(--text-nav); color: var(--fg); font-weight: 500; }
+.f .muted { font-weight: var(--weight-text); }
+.f legend { margin-bottom: 8px; padding: 0; color: var(--fg); }
+input[type='text'], textarea, select { box-sizing: border-box; width: 100%; height: 42px; padding: 0 14px; border: 1px solid var(--slate-a5); border-radius: 10px; background: var(--slate-a2); color: var(--fg); font: inherit; font-weight: var(--weight-text); font-size: var(--text-read); letter-spacing: var(--tracking-read); transition: border-color 120ms; }
+input[type='text']::placeholder { color: var(--fg-faint); }
+input[type='text']:hover, select:hover { border-color: var(--slate-a7); }
+input[type='text']:focus, select:focus { outline: none; border-color: var(--fg-2); }
+textarea { height: auto; padding: 10px 14px; resize: vertical; line-height: var(--leading-read); }
+.f :deep(textarea), .f :deep(.mde-preview) { font-size: var(--text-read); line-height: var(--leading-read); letter-spacing: var(--tracking-read); padding: 14px 16px; }
+.kinds { gap: 8px; }
+.opt { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 14px; border: 1px solid var(--slate-a4); border-radius: 10px; font-size: var(--text-md); font-weight: var(--weight-text); cursor: pointer; transition: border-color 120ms, background 120ms; }
+.opt:hover { border-color: var(--slate-a7); }
+.opt b { font-weight: 600; }
+.opt input { width: 16px; height: 16px; margin: 0; accent-color: var(--fg); }
+.opt.on { border-color: var(--fg-2); background: var(--slate-a3); }
+input[type='checkbox'] { width: 16px; height: 16px; margin: 0; accent-color: var(--fg); }
+/* The main button: white, like the Vote button. */
+.newp .btn.primary { height: 44px; background: var(--fg); color: var(--bg); font-size: var(--text-md); font-weight: 600; }
+.newp .btn.primary:hover:not(:disabled) { background: color-mix(in oklab, var(--fg) 85%, var(--bg)); }
+.newp .btn.primary:disabled { background: var(--slate-a4); color: var(--fg-muted); }
+.inline { display: flex; align-items: center; gap: 10px; font-size: var(--text-md); font-weight: var(--weight-text); }
 .choices { display: grid; gap: 6px; margin-top: 6px; }
 .row { display: flex; gap: 6px; align-items: center; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }

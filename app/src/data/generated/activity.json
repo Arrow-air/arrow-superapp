@@ -1,0 +1,725 @@
+{
+ "generatedAt": "2026-12-11T16:49:30.350Z",
+ "prs": [
+  {
+   "repo": "project-quiver",
+   "project": "quiver",
+   "number": 291,
+   "title": "Finishing T-03: Endurance Metrics Study",
+   "state": "open",
+   "author": "DowFisherKBM",
+   "url": "https://github.com/Arrow-air/project-quiver/pull/291",
+   "at": "2026-12-11T07:53:10Z"
+  },
+  {
+   "repo": "project-caribou",
+   "project": "caribou",
+   "number": 75,
+   "title": "refactor: organize repo by prototype iteration (PT1 / PT1.5 / PT2)",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-caribou/pull/75",
+   "at": "2026-12-08T16:00:52Z"
+  },
+  {
+   "repo": "project-longshot",
+   "project": "longshot",
+   "number": 33,
+   "title": "Add Longshot BMS bench test setup",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-longshot/pull/33",
+   "at": "2026-12-08T09:26:08Z"
+  },
+  {
+   "repo": "project-caribou",
+   "project": "caribou",
+   "number": 72,
+   "title": "fix(cbc): clean up ERC pin-type warnings (48 → 0)",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-caribou/pull/72",
+   "at": "2026-12-05T11:23:24Z"
+  },
+  {
+   "repo": "project-spearhead",
+   "project": "spearhead",
+   "number": 36,
+   "title": "Host the Flight Deck as a public web service",
+   "state": "open",
+   "author": "ZeynepB5793",
+   "url": "https://github.com/Arrow-air/project-spearhead/pull/36",
+   "at": "2026-12-03T20:53:25Z"
+  },
+  {
+   "repo": "project-quiver",
+   "project": "quiver",
+   "number": 289,
+   "title": "docs: update the SDK developer guide for Quiver Hub v0.0.2",
+   "state": "open",
+   "author": "alexdada555",
+   "url": "https://github.com/Arrow-air/project-quiver/pull/289",
+   "at": "2026-12-02T20:36:34Z"
+  },
+  {
+   "repo": "project-longshot",
+   "project": "longshot",
+   "number": 32,
+   "title": "fix(sl_pcb): bundle all 3D models in the project library",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-longshot/pull/32",
+   "at": "2026-12-02T15:45:46Z"
+  },
+  {
+   "repo": "project-caribou",
+   "project": "caribou",
+   "number": 73,
+   "title": "docs: add ground station and system unit page",
+   "state": "open",
+   "author": "alexdada555",
+   "url": "https://github.com/Arrow-air/project-caribou/pull/73",
+   "at": "2026-12-01T13:15:45Z"
+  },
+  {
+   "repo": "project-spearhead",
+   "project": "spearhead",
+   "number": 35,
+   "title": "Fdm/pt15 mad lift hobbywing pusher",
+   "state": "open",
+   "author": "ZeynepB5793",
+   "url": "https://github.com/Arrow-air/project-spearhead/pull/35",
+   "at": "2026-11-27T13:53:47Z"
+  },
+  {
+   "repo": "project-quiver",
+   "project": "quiver",
+   "number": 274,
+   "title": "docs: Pilot's Handbook first pass and First Flight Checklist",
+   "state": "merged",
+   "author": "errrks",
+   "url": "https://github.com/Arrow-air/project-quiver/pull/274",
+   "at": "2026-11-15T22:57:14Z"
+  },
+  {
+   "repo": "project-quiver",
+   "project": "quiver",
+   "number": 273,
+   "title": "params: 4.8 arming check name, MR82 proximity instance, metric parameter names, FC TCP server",
+   "state": "merged",
+   "author": "errrks",
+   "url": "https://github.com/Arrow-air/project-quiver/pull/273",
+   "at": "2026-11-15T22:55:31Z"
+  },
+  {
+   "repo": "project-spearhead",
+   "project": "spearhead",
+   "number": 34,
+   "title": "docs: add information note 0004 tail incidence and elevator trim study",
+   "state": "open",
+   "author": "alperenag",
+   "url": "https://github.com/Arrow-air/project-spearhead/pull/34",
+   "at": "2026-11-09T19:41:01Z"
+  },
+  {
+   "repo": "project-quiver",
+   "project": "quiver",
+   "number": 283,
+   "title": "docs(ops): flight test campaign payment mechanics V1 (T-17)",
+   "state": "merged",
+   "author": "errrks",
+   "url": "https://github.com/Arrow-air/project-quiver/pull/283",
+   "at": "2026-11-06T16:15:52Z"
+  },
+  {
+   "repo": "project-quiver",
+   "project": "quiver",
+   "number": 276,
+   "title": "docs: SDK guide network map and CubeNode addressing, Ethernet note banner",
+   "state": "merged",
+   "author": "errrks",
+   "url": "https://github.com/Arrow-air/project-quiver/pull/276",
+   "at": "2026-11-06T14:36:18Z"
+  },
+  {
+   "repo": "project-quiver",
+   "project": "quiver",
+   "number": 275,
+   "title": "docs: Dev-Kit Engineering Report corrections ER1 to ER10",
+   "state": "merged",
+   "author": "errrks",
+   "url": "https://github.com/Arrow-air/project-quiver/pull/275",
+   "at": "2026-11-06T14:30:14Z"
+  },
+  {
+   "repo": "project-quiver",
+   "project": "quiver",
+   "number": 282,
+   "title": "Update .cspell.project-words.txt for PR 275",
+   "state": "merged",
+   "author": "DowFisherKBM",
+   "url": "https://github.com/Arrow-air/project-quiver/pull/282",
+   "at": "2026-11-06T14:24:18Z"
+  },
+  {
+   "repo": "project-spearhead",
+   "project": "spearhead",
+   "number": 31,
+   "title": "PT1 / PT1.5 flight dynamics: FDM update, ArduPilot SITL and Flight Deck",
+   "state": "merged",
+   "author": "ZeynepB5793",
+   "url": "https://github.com/Arrow-air/project-spearhead/pull/31",
+   "at": "2026-11-06T10:55:46Z"
+  },
+  {
+   "repo": "project-spearhead",
+   "project": "spearhead",
+   "number": 33,
+   "title": "docs: add information note 0003 updated aerodynamic database",
+   "state": "merged",
+   "author": "alperenag",
+   "url": "https://github.com/Arrow-air/project-spearhead/pull/33",
+   "at": "2026-11-04T10:05:11Z"
+  },
+  {
+   "repo": "project-spearhead",
+   "project": "spearhead",
+   "number": 30,
+   "title": "docs: add CERN-OHL-S v2 license",
+   "state": "merged",
+   "author": "thomasgarrison",
+   "url": "https://github.com/Arrow-air/project-spearhead/pull/30",
+   "at": "2026-11-02T12:59:11Z"
+  },
+  {
+   "repo": "project-spearhead",
+   "project": "spearhead",
+   "number": 28,
+   "title": "ci: fix sanity checks — editorconfig and cspell excludes for vendored files",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-spearhead/pull/28",
+   "at": "2026-11-02T12:54:30Z"
+  },
+  {
+   "repo": "project-quiver",
+   "project": "quiver",
+   "number": 267,
+   "title": "CAD/BOM: Holybro NEO-F9P (default) and Here4 primary GPS options; retire Wren",
+   "state": "merged",
+   "author": "thomasgarrison",
+   "url": "https://github.com/Arrow-air/project-quiver/pull/267",
+   "at": "2026-10-31T03:07:38Z"
+  },
+  {
+   "repo": "project-quiver",
+   "project": "quiver",
+   "number": 266,
+   "title": "CAD: sync verified mechanical changes from Fusion v148",
+   "state": "merged",
+   "author": "thomasgarrison",
+   "url": "https://github.com/Arrow-air/project-quiver/pull/266",
+   "at": "2026-10-24T22:22:05Z"
+  },
+  {
+   "repo": "project-spearhead",
+   "project": "spearhead",
+   "number": 32,
+   "title": "docs: add PT1 electrical as-built note and wiring diagram, update SPH-E-001 to 003",
+   "state": "open",
+   "author": "errrks",
+   "url": "https://github.com/Arrow-air/project-spearhead/pull/32",
+   "at": "2026-10-22T16:29:07Z"
+  },
+  {
+   "repo": "project-caribou",
+   "project": "caribou",
+   "number": 71,
+   "title": "feat(cbc): integrate PT1.5 CBC PCB update for the US build",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-caribou/pull/71",
+   "at": "2026-10-22T06:51:26Z"
+  },
+  {
+   "repo": "project-longshot",
+   "project": "longshot",
+   "number": 31,
+   "title": "feat: update SL_PCB KiCad project",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-longshot/pull/31",
+   "at": "2026-10-19T08:14:12Z"
+  },
+  {
+   "repo": "project-caribou",
+   "project": "caribou",
+   "number": 67,
+   "title": "docs: add CERN-OHL-S v2 license file",
+   "state": "merged",
+   "author": "thomasgarrison",
+   "url": "https://github.com/Arrow-air/project-caribou/pull/67",
+   "at": "2026-10-15T13:49:09Z"
+  },
+  {
+   "repo": "project-longshot",
+   "project": "longshot",
+   "number": 30,
+   "title": "docs: add PT1 photo and build123d render to readme",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-longshot/pull/30",
+   "at": "2026-10-15T13:47:25Z"
+  },
+  {
+   "repo": "project-caribou",
+   "project": "caribou",
+   "number": 54,
+   "title": "CBC firmware v0.1.0 (ESP32-S3): switch control, dual CAN, battery telemetry",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-caribou/pull/54",
+   "at": "2026-10-15T10:44:44Z"
+  },
+  {
+   "repo": "project-caribou",
+   "project": "caribou",
+   "number": 55,
+   "title": "Caribou standard parameter file (forked from Quiver)",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-caribou/pull/55",
+   "at": "2026-10-15T10:43:51Z"
+  },
+  {
+   "repo": "project-caribou",
+   "project": "caribou",
+   "number": 69,
+   "title": "docs: replace README render with photo of PT1",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-caribou/pull/69",
+   "at": "2026-10-15T10:42:34Z"
+  },
+  {
+   "repo": "project-longshot",
+   "project": "longshot",
+   "number": 29,
+   "title": "docs: add PT1 build photos",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-longshot/pull/29",
+   "at": "2026-10-15T10:37:46Z"
+  },
+  {
+   "repo": "project-caribou",
+   "project": "caribou",
+   "number": 70,
+   "title": "ci: drop editorconfig-checker version pin",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-caribou/pull/70",
+   "at": "2026-10-15T10:34:24Z"
+  },
+  {
+   "repo": "project-longshot",
+   "project": "longshot",
+   "number": 28,
+   "title": "docs: add CERN-OHL-S v2 license",
+   "state": "merged",
+   "author": "thomasgarrison",
+   "url": "https://github.com/Arrow-air/project-longshot/pull/28",
+   "at": "2026-10-15T10:00:24Z"
+  },
+  {
+   "repo": "project-longshot",
+   "project": "longshot",
+   "number": 27,
+   "title": "Add build123d model and generated BOM for the Longshot main assembly",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-longshot/pull/27",
+   "at": "2026-10-10T21:29:26Z"
+  },
+  {
+   "repo": "project-quiver",
+   "project": "quiver",
+   "number": 272,
+   "title": "docs: point README links at the live Quiver docs",
+   "state": "merged",
+   "author": "sl33ty",
+   "url": "https://github.com/Arrow-air/project-quiver/pull/272",
+   "at": "2026-09-29T20:54:16Z"
+  },
+  {
+   "repo": "project-spearhead",
+   "project": "spearhead",
+   "number": 29,
+   "title": "Reconstruct Spearhead from Fusion with Build123D and interactive review viewer",
+   "state": "open",
+   "author": "thomasgarrison",
+   "url": "https://github.com/Arrow-air/project-spearhead/pull/29",
+   "at": "2026-09-27T22:26:26Z"
+  },
+  {
+   "repo": "project-quiver",
+   "project": "quiver",
+   "number": 271,
+   "title": "feat(pcb): Dev-Kit Main PCB V1.2 and battery PCB V1.3 sources",
+   "state": "merged",
+   "author": "errrks",
+   "url": "https://github.com/Arrow-air/project-quiver/pull/271",
+   "at": "2026-09-25T01:15:53Z"
+  },
+  {
+   "repo": "project-quiver",
+   "project": "quiver",
+   "number": 270,
+   "title": "T-05 m1 milestones",
+   "state": "open",
+   "author": "mahmudsudo",
+   "url": "https://github.com/Arrow-air/project-quiver/pull/270",
+   "at": "2026-09-23T13:21:44Z"
+  },
+  {
+   "repo": "project-quiver",
+   "project": "quiver",
+   "number": 246,
+   "title": "docs: fix stale SF45B-proxy guidance, use native sim:rplidars2",
+   "state": "open",
+   "author": "mahmudsudo",
+   "url": "https://github.com/Arrow-air/project-quiver/pull/246",
+   "at": "2026-08-30T16:22:25Z"
+  },
+  {
+   "repo": "payload-systems",
+   "project": "quiver",
+   "number": 4,
+   "title": "ram-ball-c: printed RAM Size-C ball adapter for the attachment interface",
+   "state": "merged",
+   "author": "thomasgarrison",
+   "url": "https://github.com/Arrow-air/payload-systems/pull/4",
+   "at": "2026-08-12T01:42:15Z"
+  },
+  {
+   "repo": "payload-systems",
+   "project": "quiver",
+   "number": 3,
+   "title": "Capsule dispenser rev-1: pocket-wheel metering payload, close-out r13",
+   "state": "open",
+   "author": "thomasgarrison",
+   "url": "https://github.com/Arrow-air/payload-systems/pull/3",
+   "at": "2026-08-10T23:27:00Z"
+  },
+  {
+   "repo": "payload-systems",
+   "project": "quiver",
+   "number": 2,
+   "title": "Interface ICD v1.0, mechanical mate files, and payload template",
+   "state": "merged",
+   "author": "thomasgarrison",
+   "url": "https://github.com/Arrow-air/payload-systems/pull/2",
+   "at": "2026-08-06T21:48:57Z"
+  },
+  {
+   "repo": "project-caribou",
+   "project": "caribou",
+   "number": 56,
+   "title": "Docs site: project intro, system architecture, and electronics pages",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-caribou/pull/56",
+   "at": "2026-07-22T08:15:26Z"
+  },
+  {
+   "repo": "project-spearhead",
+   "project": "spearhead",
+   "number": 27,
+   "title": "docs: project README, contributing guide, and Docusaurus-ready docs",
+   "state": "merged",
+   "author": "thomasgarrison",
+   "url": "https://github.com/Arrow-air/project-spearhead/pull/27",
+   "at": "2026-07-21T16:10:15Z"
+  },
+  {
+   "repo": "project-spearhead",
+   "project": "spearhead",
+   "number": 26,
+   "title": "Add realtime Flight Deck GUI",
+   "state": "merged",
+   "author": "ZeynepB5793",
+   "url": "https://github.com/Arrow-air/project-spearhead/pull/26",
+   "at": "2026-07-07T20:18:57Z"
+  },
+  {
+   "repo": "project-caribou",
+   "project": "caribou",
+   "number": 51,
+   "title": "Integrate ordered CBC PCB update",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-caribou/pull/51",
+   "at": "2026-07-01T12:03:53Z"
+  },
+  {
+   "repo": "project-spearhead",
+   "project": "spearhead",
+   "number": 6,
+   "title": "Add files for electrical planning and open questions",
+   "state": "merged",
+   "author": "errrks",
+   "url": "https://github.com/Arrow-air/project-spearhead/pull/6",
+   "at": "2026-06-29T14:15:48Z"
+  },
+  {
+   "repo": "project-caribou",
+   "project": "caribou",
+   "number": 49,
+   "title": "Clean up CMAIN part value fields",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-caribou/pull/49",
+   "at": "2026-06-29T10:13:39Z"
+  },
+  {
+   "repo": "project-spearhead",
+   "project": "spearhead",
+   "number": 24,
+   "title": "Add shared simulation and stability analysis platform",
+   "state": "merged",
+   "author": "ZeynepB5793",
+   "url": "https://github.com/Arrow-air/project-spearhead/pull/24",
+   "at": "2026-06-17T12:55:38Z"
+  },
+  {
+   "repo": "project-caribou",
+   "project": "caribou",
+   "number": 45,
+   "title": "Update CMAIN PCB routing from latest archive",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-caribou/pull/45",
+   "at": "2026-06-16T15:57:18Z"
+  },
+  {
+   "repo": "project-caribou",
+   "project": "caribou",
+   "number": 44,
+   "title": "Update CMAIN KiCad layout from June package",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-caribou/pull/44",
+   "at": "2026-06-15T10:26:45Z"
+  },
+  {
+   "repo": "project-spearhead",
+   "project": "spearhead",
+   "number": 19,
+   "title": "Add preliminary stability analysis information note",
+   "state": "merged",
+   "author": "ZeynepB5793",
+   "url": "https://github.com/Arrow-air/project-spearhead/pull/19",
+   "at": "2026-06-15T08:44:14Z"
+  },
+  {
+   "repo": "project-longshot",
+   "project": "longshot",
+   "number": 19,
+   "title": "docs: add Longshot PT1 copper order artifacts",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-longshot/pull/19",
+   "at": "2026-06-11T10:07:02Z"
+  },
+  {
+   "repo": "project-spearhead",
+   "project": "spearhead",
+   "number": 18,
+   "title": "Add flight dynamics model with ADB integration",
+   "state": "merged",
+   "author": "ZeynepB5793",
+   "url": "https://github.com/Arrow-air/project-spearhead/pull/18",
+   "at": "2026-06-11T08:46:40Z"
+  },
+  {
+   "repo": "project-spearhead",
+   "project": "spearhead",
+   "number": 17,
+   "title": "Update Nondimit packaging",
+   "state": "merged",
+   "author": "alperenag",
+   "url": "https://github.com/Arrow-air/project-spearhead/pull/17",
+   "at": "2026-06-08T14:03:42Z"
+  },
+  {
+   "repo": "project-spearhead",
+   "project": "spearhead",
+   "number": 16,
+   "title": "Update aerodynamic database reference data",
+   "state": "merged",
+   "author": "alperenag",
+   "url": "https://github.com/Arrow-air/project-spearhead/pull/16",
+   "at": "2026-06-05T19:24:30Z"
+  },
+  {
+   "repo": "project-caribou",
+   "project": "caribou",
+   "number": 42,
+   "title": "feat: integrate June PCB updates",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-caribou/pull/42",
+   "at": "2026-06-04T11:54:34Z"
+  },
+  {
+   "repo": "project-caribou",
+   "project": "caribou",
+   "number": 32,
+   "title": "Update Caribou PCB files and clean CMAIN libraries",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-caribou/pull/32",
+   "at": "2026-06-02T17:28:38Z"
+  },
+  {
+   "repo": "project-longshot",
+   "project": "longshot",
+   "number": 13,
+   "title": "Add Longshot battery work-package reference images",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-longshot/pull/13",
+   "at": "2026-05-27T15:45:51Z"
+  },
+  {
+   "repo": "project-longshot",
+   "project": "longshot",
+   "number": 15,
+   "title": "Clarify SL_PCB simple layout role",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-longshot/pull/15",
+   "at": "2026-05-27T15:37:00Z"
+  },
+  {
+   "repo": "project-caribou",
+   "project": "caribou",
+   "number": 30,
+   "title": "Add CBC PCB KiCad layout and library cleanup",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-caribou/pull/30",
+   "at": "2026-05-26T15:38:01Z"
+  },
+  {
+   "repo": "project-spearhead",
+   "project": "spearhead",
+   "number": 7,
+   "title": "Add preliminary design information note",
+   "state": "merged",
+   "author": "alperenag",
+   "url": "https://github.com/Arrow-air/project-spearhead/pull/7",
+   "at": "2026-05-25T10:17:45Z"
+  },
+  {
+   "repo": "project-caribou",
+   "project": "caribou",
+   "number": 28,
+   "title": "Fix CBC schematic library references",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-caribou/pull/28",
+   "at": "2026-05-19T09:41:04Z"
+  },
+  {
+   "repo": "project-longshot",
+   "project": "longshot",
+   "number": 10,
+   "title": "Replace BMSZ with SL_PCB basic layout",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-longshot/pull/10",
+   "at": "2026-05-06T11:28:52Z"
+  },
+  {
+   "repo": "project-longshot",
+   "project": "longshot",
+   "number": 9,
+   "title": "Only leave basic layout in KiCad file",
+   "state": "merged",
+   "author": "Julius-eng",
+   "url": "https://github.com/Arrow-air/project-longshot/pull/9",
+   "at": "2026-05-06T11:23:42Z"
+  },
+  {
+   "repo": "project-longshot",
+   "project": "longshot",
+   "number": 8,
+   "title": "Add SL_PCB layout copy",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-longshot/pull/8",
+   "at": "2026-05-06T11:08:12Z"
+  },
+  {
+   "repo": "project-longshot",
+   "project": "longshot",
+   "number": 7,
+   "title": "KiCad Update",
+   "state": "merged",
+   "author": "Julius-eng",
+   "url": "https://github.com/Arrow-air/project-longshot/pull/7",
+   "at": "2026-05-06T10:57:04Z"
+  },
+  {
+   "repo": "project-longshot",
+   "project": "longshot",
+   "number": 6,
+   "title": "Copy BMSJ PCB files to BMSZ",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-longshot/pull/6",
+   "at": "2026-05-05T08:27:25Z"
+  },
+  {
+   "repo": "project-longshot",
+   "project": "longshot",
+   "number": 5,
+   "title": "Kicad Update",
+   "state": "merged",
+   "author": "Julius-eng",
+   "url": "https://github.com/Arrow-air/project-longshot/pull/5",
+   "at": "2026-05-02T14:19:12Z"
+  },
+  {
+   "repo": "project-longshot",
+   "project": "longshot",
+   "number": 4,
+   "title": "Import Vector BMS as BMSJ",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-longshot/pull/4",
+   "at": "2026-05-01T07:50:25Z"
+  },
+  {
+   "repo": "project-longshot",
+   "project": "longshot",
+   "number": 2,
+   "title": "Add engineering directory layout",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-longshot/pull/2",
+   "at": "2026-04-30T14:13:58Z"
+  },
+  {
+   "repo": "project-longshot",
+   "project": "longshot",
+   "number": 1,
+   "title": "docs: add project README",
+   "state": "merged",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-longshot/pull/1",
+   "at": "2026-04-09T07:48:16Z"
+  }
+ ]
+}

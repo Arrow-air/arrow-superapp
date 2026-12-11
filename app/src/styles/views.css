@@ -1,13 +1,16 @@
 /* Shared look for the views that are not zones: the task board, BOM, people,
    call notes, suggestions and the decision register. Same tokens as the
    threads module: neutral rows, hairlines, quiet labels. */
-.view { padding: 22px 28px 48px; max-width: 1100px; }
+.view { padding: 22px var(--page-x) 48px; max-width: 1100px; }
+/* Widths: text you read stays at a comfortable line length; tables and
+   boards take what they're given. */
+.view.read { max-width: 960px; }
+.view.wide { max-width: none; }
 .view-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
-.view-title { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; color: var(--fg); }
+.view-title { margin: 0; font-size: var(--page-title); font-weight: var(--weight-title); letter-spacing: -0.015em; color: var(--fg); }
 .view-lede { margin: 6px 0 0; max-width: 720px; color: var(--fg-muted); font-size: var(--text-nav); line-height: 1.55; }
 .view-lede a { color: var(--indigo-11); }
-.view-section { margin-top: 26px; }
-.view-section > h2 { margin: 0 0 8px; font-size: var(--text-sm); font-weight: 500; color: var(--fg-faint); }
+.view-section { margin-top: 40px; }
 .view .mono { font-family: var(--font-mono); }
 .view .muted { color: var(--fg-muted); }
 .view .faint { color: var(--fg-faint); }
@@ -44,7 +47,14 @@ a.chip:hover { background: var(--slate-a5); color: var(--fg); }
 .vbtn:hover { color: var(--fg); border-color: var(--slate-a7); }
 .vempty { padding: 28px 0; color: var(--fg-muted); font-size: var(--text-nav); }
 
+/* Section heading: brighter and larger than anything in its section, with
+   a hairline running to the right edge (or to the section's action), so
+   sections don't run into each other (Gavin, Dec 11). */
+.sec-title, .view-section > h2 { display: flex; flex: 1; align-items: center; gap: 10px; margin: 0 0 12px; font-size: var(--text-lg); font-weight: 600; color: var(--fg); }
+.sec-title::after, .view-section > h2::after { content: ''; flex: 1; min-width: 24px; height: 1px; background: var(--slate-a4); }
+.sec-title .count, .view-section > h2 .n { font: 400 var(--text-base) var(--font-sans); color: var(--fg-muted); }
+
 @media (max-width: 767px) {
-  .view { padding: 16px; }
+  .view { padding: 16px var(--page-x); }
   .vt .hide-sm { display: none; }
 }

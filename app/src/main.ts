@@ -1,6 +1,9 @@
 import { createApp } from 'vue';
 import App from './App.vue';
 import { router } from './router';
+// Inter Variable with optical sizing, bundled so every machine gets the same
+// type, at in-between weights like 450 (Linear's type, Gavin, Dec 11).
+import '@fontsource-variable/inter/opsz.css';
 import './styles/tokens.css';
 import './styles/base.css';
 import './styles/views.css';

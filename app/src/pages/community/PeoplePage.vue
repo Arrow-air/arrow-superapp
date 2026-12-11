@@ -7,9 +7,11 @@
 // The view, the taxonomy group, the search and the chips live in the query,
 // so a saved view is a link; the sidebar's links carry only the view, so
 // picking one starts clean.
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import Icon from '../../frame/Icon.vue';
+import PeekSheet from '../../frame/PeekSheet.vue';
+import { personName } from '../../modules/registry/community';
 import DisciplineChip from '../../modules/registry/DisciplineChip.vue';
 import PersonAvatar from '../../modules/registry/PersonAvatar.vue';
 import ProfileCard from '../../modules/registry/ProfileCard.vue';
@@ -56,9 +58,22 @@ watch(q, (x) => {
 const toggle = (k: 'shop' | 'call') => router.replace({ query: { ...route.query, [k]: f.value[k] ? undefined : '1' } });
 const clear = () => { q.value = ''; void router.replace({ query: view.value.id === 'all' ? {} : { view: view.value.id } }); };
 
-// A row opens the person; the view comes along so the page can link back to it.
-const personTo = (id: string) => ({ path: `/community/people/${id}`, query: view.value.id !== 'all' ? { from: view.value.id } : {} });
+// A row opens the person in the pane beside the list (Gavin, Dec 8). The
+// list's query (view, search, chips) comes along so the list stays as it was,
+// and the view as ?from so the person's page can link back to it.
+const opened = computed(() => (typeof route.params.person === 'string' ? route.params.person : ''));
+const listQuery = computed(() => { const { from: _f, ...rest } = route.query; return rest; });
+const personTo = (id: string) => ({ path: `/community/people/${id}`, query: { ...listQuery.value, ...(view.value.id !== 'all' ? { from: view.value.id } : {}) } });
+const closeTo = computed(() => ({ path: '/community/people', query: listQuery.value }));
+// Esc closes the pane, unless a thread is open (its panel takes Esc) or you're typing.
+const onKey = (e: KeyboardEvent) => {
+  const el = e.target as HTMLElement | null;
+  if (e.key === 'Escape' && opened.value && !route.query.thread && !el?.closest?.('input, textarea, select, [role=dialog]')) void router.push(closeTo.value);
+};
+onMounted(() => window.addEventListener('keydown', onKey));
+onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
 const open = (id: string) => router.push(personTo(id));
+const sheetCrumbs = computed(() => [{ label: 'People', to: closeTo.value }, { label: personName(opened.value) || 'Person' }]);
 
 const SHORT: Record<Tool, string> = {
   fdm: 'FDM', resin: 'Resin', cnc: 'CNC', mill: 'Mill', lathe: 'Lathe', laser: 'Laser', solder: 'Solder', spot: 'Spot welder',
@@ -70,6 +85,7 @@ const clock = (tz: string | null) => [localTime(tz), fromYou(tz)].filter(Boolean
 </script>
 
 <template>
+  <div class="split" :class="{ opened: !!opened }">
   <div class="cm people">
     <nav class="crumb" aria-label="Breadcrumb"><span>Community</span><Icon name="chevron-right" :size="12" /><b data-viewname>{{ title }}</b></nav>
 
@@ -114,7 +130,7 @@ const clock = (tz: string | null) => [localTime(tz), fromYou(tz)].filter(Boolean
     <!-- Signed out: the public cards. -->
     <template v-else-if="v === 'public'">
       <div v-if="cards.length" class="cards">
-        <RouterLink v-for="c in cards" :key="c.id" class="cardlink" :to="`/community/people/${c.id}`" data-card><ProfileCard :card="c" /></RouterLink>
+        <RouterLink v-for="c in cards" :key="c.id" class="cardlink" :class="{ on: c.id === opened }" :to="personTo(c.id)" data-card><ProfileCard :card="c" /></RouterLink>
       </div>
       <p v-else class="state">{{ community.cards.length ? 'Nobody matches.' : 'Nobody is on the map yet.' }}</p>
     </template>
@@ -128,7 +144,7 @@ const clock = (tz: string | null) => [localTime(tz), fromYou(tz)].filter(Boolean
           </tr>
         </thead>
         <tbody>
-          <tr v-for="p in rows" :key="p.id" :data-person="p.id" @click="open(p.id)">
+          <tr v-for="p in rows" :key="p.id" :data-person="p.id" :class="{ on: p.id === opened }" :aria-current="p.id === opened ? 'true' : undefined" @click="open(p.id)">
             <td class="who">
               <div class="pcell">
                 <PersonAvatar :name="p.name" :size="28" />
@@ -183,9 +199,31 @@ const clock = (tz: string | null) => [localTime(tz), fromYou(tz)].filter(Boolean
       </div>
     </template>
   </div>
+  <!-- The person, in the same slide-out as every other app's (Gavin, Dec 11):
+       over the list, from the frame's column, so it sits where they do. -->
+  <Teleport to=".column">
+    <Transition name="panel">
+      <PeekSheet v-if="opened" :crumbs="sheetCrumbs" label="Person" :scroll-key="opened" class="personpeek" data-person-pane @close="router.push(closeTo)">
+        <RouterView v-slot="{ Component }"><component :is="Component" :key="opened" /></RouterView>
+      </PeekSheet>
+    </Transition>
+  </Teleport>
+  </div>
 </template>
 
 <style scoped>
+/* The list; the person opens in a PeekSheet over it (Gavin, Dec 11). */
+.split { height: 100%; min-height: 0; }
+.split > .cm { height: 100%; overflow-y: auto; }
+.personpeek :deep(.cm > .crumb) { display: none; }
+.list tr.on { background: var(--nav-on); }
+.list tr.on .nm { color: var(--fg); }
+.cardlink.on :deep(> *) { outline: 2px solid var(--app-9, var(--accent)); outline-offset: 2px; }
+@media (max-width: 767px) {
+  .split { height: auto; }
+  .split > .cm { height: auto; overflow: visible; }
+}
+
 .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .actions { display: flex; gap: 8px; flex: none; }
 .err { margin: 10px 0 0; color: var(--red-11); font-size: var(--text-base); }
