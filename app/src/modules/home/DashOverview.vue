@@ -153,7 +153,7 @@ const latestCall = computed(() => meetings.value[0]);
           <template #icon><span class="licon"><Icon :name="l.icon" :size="15" /></span></template>
           <template #aside><span class="lcount" :data-zero="!l.rows.length">{{ l.rows.length }}</span><Tag v-if="l.sample">Sample</Tag></template>
           <component :is="r.to ? 'RouterLink' : 'a'" v-for="r in l.rows.slice(0, l.id === 'comments' ? 4 : 3)" :key="r.id" class="srow" :to="r.to" :href="r.to ? undefined : r.url" :target="r.to ? undefined : '_blank'" rel="noopener">
-            <span class="sm"><b>{{ r.who }}</b><span>{{ r.source }} · {{ ago(r.at.slice(0, 10)) }}</span></span>
+            <span class="smeta"><b>{{ r.who }}</b><span>{{ r.source }} · {{ ago(r.at.slice(0, 10)) }}</span></span>
             <span class="st">{{ r.text }}</span>
           </component>
           <p v-if="!l.rows.length" class="sempty">Nothing waiting.</p>
@@ -248,9 +248,9 @@ const latestCall = computed(() => meetings.value[0]);
 .srow { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border-radius: 10px; color: inherit; text-decoration: none; }
 .srow + .srow { border-top: 1px solid var(--slate-a3); border-radius: 0 0 10px 10px; }
 .srow:hover { background: var(--slate-a2); }
-.sm { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.sm b { min-width: 0; overflow: hidden; color: var(--fg); font-size: var(--text-sm); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.sm span { flex: none; color: var(--fg-faint); font-size: var(--text-xs); }
+.smeta { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.smeta b { min-width: 0; overflow: hidden; color: var(--fg); font-size: var(--text-sm); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.smeta span { flex: none; color: var(--fg-faint); font-size: var(--text-xs); }
 .st { color: var(--fg-2); font-size: var(--text-base); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .sempty { margin: 0; padding: 10px; color: var(--fg-muted); font-size: var(--text-sm); }
 
