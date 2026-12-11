@@ -95,7 +95,7 @@ const errors = [];
     const menu = a.p.locator('.menu');
     await menu.waitFor();
     const menuText = flat(await menu.innerText());
-    check(menuText.includes('Market price $0.105 · DefiLlama · 3 min ago') && menuText.includes('ETH $1,500 · DefiLlama · 3 min ago') && menuText.includes('Ξ1.75'), 'the currency menu names each price with its source and age; ETH is at the live ETH price');
+    check(menuText.includes('$0.105 per Arrow') && menuText.includes('$1,500 per ETH') && (menuText.match(/DefiLlama · 3 min ago/g) ?? []).length === 2 && menuText.includes('Ξ1.75'), 'the currency menu names each price with its source and age; ETH is at the live ETH price');
     await a.p.screenshot({ path: `${SHOTS}/menu-1440.png` });
     await menu.getByRole('menuitemradio', { name: /^ETH/ }).click();
     check((await balance(a.p)).includes('≈ Ξ1.75'), 'in ETH, the top bar divides by the live ETH price (Ξ1.75)');

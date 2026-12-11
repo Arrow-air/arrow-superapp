@@ -88,16 +88,16 @@ function capChecks() {
     p.on('dialog', (d) => d.accept());
     const text = () => p.locator('body').innerText();
 
-    // The switcher, and the proposals by phase.
+    // The app tabs, and the proposals by phase.
     await p.goto(`${BASE}/quiver/overview/v1-1`);
-    await p.getByRole('button', { name: 'Project' }).click();
-    await p.getByRole('menuitemradio', { name: /Arrow DAO/ }).click();
+    await p.locator('[data-app-menu]').click();
+    await p.getByRole('menuitemradio', { name: /DAO Voting/ }).click();
     await p.waitForURL(/\/dao\/proposals/, { timeout: 10000 });
     await p.locator('[data-proposal]').first().waitFor({ timeout: 10000 });
     const list = await p.locator('[data-proposals]').innerText();
-    check(/Voting now\s*1/.test(list) && /Opening soon\s*1/.test(list) && /Closed\s*1/.test(list), 'the switcher opens Arrow DAO: one proposal voting, one opening, one closed');
+    check(/Voting now\s*1/.test(list) && /Opening soon\s*3/.test(list) && /Closed\s*5/.test(list), 'the switcher opens Arrow DAO: one proposal voting, three opening, five closed or withdrawn');
     check(list.includes('15,000 ARROW to propose') && list.includes('2M quorum') && (await p.locator('[data-sample-note]').count()) === 1, 'the rules are on the page, and the sample is labelled');
-    check(list.includes('no account counts for more than a third of the ARROW counted, so a vote needs at least three accounts'), 'and the cap: a third at most, so at least three accounts');
+    check(list.includes('No account over a third, so at least three accounts') && (await p.locator('[data-cap-chip]').getAttribute('title')) === 'No account counts for more than a third of the ARROW counted, so a vote needs at least three accounts.', 'and the cap: a third at most, so at least three accounts');
     check(list.includes('Every closed vote is copied to a public record.') && (await p.locator('[data-archive-link]').getAttribute('href')) === 'https://github.com/Arrow-air/dao-votes',
       'and that every closed vote is copied to a public record, linked');
     check(/Passed · For 2\.04M · 2\.04M counted/.test(await p.locator('[data-proposal="P-2"]').innerText()), 'closed P-2 passed on the capped count (2.04M counted)');
@@ -119,11 +119,14 @@ function capChecks() {
     // A proposal: the count and the quorum, and no vote without ARROW.
     await p.locator('[data-proposal="P-1"]').click();
     await p.locator('[data-proposal-page]').waitFor();
-    check((await p.locator('[data-quorum]').innerText()).includes('2.07M of 2M quorum: reached') && (await p.locator('[data-ballots] tbody tr').count()) === 5, 'P-1: 2.07M counted of a 2M quorum (2.53M before the cap), five ballots');
+    const q1 = await p.locator('[data-quorum]').innerText();
+    await p.getByRole('tab', { name: /^Votes/ }).click();
+    check(q1.includes('2.07M of 2M quorum: reached') && (await p.locator('[data-ballots] tbody tr').count()) === 5, 'P-1: 2.07M counted of a 2M quorum (2.53M before the cap), five ballots');
     const diego = p.locator('[data-ballots] tbody tr', { hasText: 'Diego' });
-    check((await diego.locator('td.num').innerText()).replace(/\s+/g, ' ') === '1.15M counts as 690K' && (await p.locator('[data-counts-as]').count()) === 1, "a capped ballot: Diego's 1.15M counts as 690K, a third; nobody else is capped");
+    check((await diego.locator('td.num').innerText()).replace(/\s+/g, ' ') === '1.15M counts as 690K' && (await p.locator('[data-vote-chart]').count()) === 1 && (await p.locator('[data-counts-as]').count()) === 1, "a capped ballot: Diego's 1.15M counts as 690K, a third; nobody else is capped");
     const rule = await p.locator('[data-count-rule]').innerText();
     check(rule.includes('No account counts for more than a third of the ARROW counted; one with more counts as exactly a third.') && rule.includes("fewer than three accounts can't pass a vote"), 'under the count: the cap, and that fewer than three accounts can\'t pass a vote');
+    await p.getByRole('tab', { name: /^Overview/ }).click();
     check((await p.locator('[data-cap-now]').innerText()) === 'One account over a third counts as 690K: 2.07M of the 2.53M ARROW voted counts.', 'and what it does here: one account over a third, 2.07M of 2.53M counts');
     check((await p.locator('[data-no-weight]').count()) === 1, 'no linked ARROW: no vote, and a way to link a wallet');
     check((await p.locator('[data-public-record]').count()) === 0, 'no public record while the vote is open');
@@ -139,8 +142,13 @@ function capChecks() {
     await p.getByPlaceholder('Why (optional, public)').fill('Testing the demo');
     await p.locator('[data-cast]').click();
     await p.locator('[data-voted]').waitFor();
-    check((await p.locator('[data-ballots]').innerText()).includes('You') && (await p.locator('[data-choice="For"]').innerText()).includes('1.78M'), 'the vote is in: You, and For grows by 37,500: your 25,000 and half of it again on the capped 1.15M');
-    check((await diego.locator('[data-counts-as]').innerText()) === 'counts as 703K' && (await p.locator('[data-quorum]').innerText()).includes('2.11M of 2M quorum') && (await p.locator('[data-my-cap]').count()) === 0, 'the cap rises with every vote: 1.15M now counts as 703K; yours counts in full');
+    const for1 = await p.locator('[data-choice="For"]').innerText();
+    const q2 = await p.locator('[data-quorum]').innerText();
+    const cap2 = await p.locator('[data-my-cap]').count();
+    await p.getByRole('tab', { name: /^Votes/ }).click();
+    check((await p.locator('[data-ballots]').innerText()).includes('You') && for1.includes('1.78M'), 'the vote is in: You, and For grows by 37,500: your 25,000 and half of it again on the capped 1.15M');
+    check((await diego.locator('[data-counts-as]').innerText()) === 'counts as 703K' && q2.includes('2.11M of 2M quorum') && cap2 === 0, 'the cap rises with every vote: 1.15M now counts as 703K; yours counts in full');
+    await p.getByRole('tab', { name: /^Overview/ }).click();
     await p.locator('label.opt', { hasText: 'Against' }).click();
     await p.locator('[data-cast]').click();
     await p.waitForTimeout(200);
@@ -149,6 +157,8 @@ function capChecks() {
 
     // A vote that hasn't opened.
     await p.goto(`${BASE}/dao/proposals/P-3`);
+    // P-1 was open in the side pane: let it finish sliding out.
+    await p.locator('[data-peek]').waitFor({ state: 'detached' });
     await p.locator('[data-proposal-page]').waitFor();
     check(await p.locator('[data-cast]').isDisabled() && (await p.locator('[data-your-vote]').innerText()).includes('Voting opens in'), 'P-3 opens tomorrow: no voting yet');
     await p.locator('[data-demo-open]').click();
@@ -181,12 +191,12 @@ function capChecks() {
     await p.locator('label.opt', { hasText: 'Funding' }).click();
     await p.getByLabel('Companies it pays').fill('Costa Fabrication');
     await p.locator('[data-publish]').click();
-    await p.waitForURL(/\/dao\/proposals\/P-4/, { timeout: 10000 });
+    await p.waitForURL(/\/dao\/proposals\/P-10/, { timeout: 10000 });
     await p.locator('[data-proposal-page]').waitFor();
-    check((await p.locator('[data-outcome-label]').innerText()) === 'Opening soon' && (await p.locator('[data-pays]').innerText()).includes('Costa Fabrication'), 'it becomes P-4, opening tomorrow, and says whom it pays');
+    check((await p.locator('[data-outcome-label]').innerText()) === 'Opening soon' && (await p.locator('[data-pays]').innerText()).includes('Costa Fabrication'), 'it becomes P-10, opening tomorrow, and says whom it pays');
     await p.locator('[data-demo-open]').click();
     await p.waitForTimeout(200);
-    check((await p.locator('[data-recused]').innerText()).includes('P-4 pays Costa Fabrication, so you sit out this one'), "you sit out: it pays your company");
+    check((await p.locator('[data-recused]').innerText()).includes('P-10 pays Costa Fabrication, so you sit out this one'), "you sit out: it pays your company");
 
     // Withdrawing your own before it opens; named choices; the ballots download.
     await p.goto(`${BASE}/dao/proposals/new`);
@@ -196,16 +206,17 @@ function capChecks() {
     await p.getByLabel('Choice 1').fill('BAK 65E');
     await p.getByLabel('Choice 2').fill('Molicel P45B');
     await p.locator('[data-publish]').click();
-    await p.waitForURL(/\/dao\/proposals\/P-5/, { timeout: 10000 });
+    await p.waitForURL(/\/dao\/proposals\/P-11/, { timeout: 10000 });
     await p.locator('[data-proposal-page]').waitFor();
     check((await p.locator('[data-choice="BAK 65E"]').count()) === 1 && (await p.locator('[data-choice="Molicel P45B"]').count()) === 1, 'named choices show as the choices');
     await p.locator('[data-withdraw]').click();
     await p.locator('[data-withdraw-confirm]').click();
     await p.waitForTimeout(200);
     check((await p.locator('[data-outcome-label]').innerText()) === 'Withdrawn', 'its author withdraws it before voting opens');
+    await p.getByRole('tab', { name: /^Votes/ }).click();
     const [dl] = await Promise.all([p.waitForEvent('download'), p.locator('[data-download]').click()]);
     const data = JSON.parse(fs.readFileSync(await dl.path(), 'utf8'));
-    check(dl.suggestedFilename() === 'P-5-ballots.json' && data.proposal.id === 'P-5' && Array.isArray(data.weights), 'Download the ballots gives the proposal, its weights and ballots as JSON');
+    check(dl.suggestedFilename() === 'P-11-ballots.json' && data.proposal.id === 'P-11' && Array.isArray(data.weights), 'Download the ballots gives the proposal, its weights and ballots as JSON');
 
     // Under 15,000: no proposing. Reset demo brings the sample back.
     await p.getByRole('button', { name: /^Demo/ }).click();
@@ -217,7 +228,7 @@ function capChecks() {
     check((await p.locator('[data-propose-weight]').innerText()).includes('short of 15,000') && await p.locator('[data-publish]').isDisabled(), 'with no wallet: short of 15,000, and Publish stays off');
     await p.goto(`${BASE}/dao/proposals`);
     await p.locator('[data-proposal]').first().waitFor();
-    check((await p.locator('[data-proposal]').count()) === 3, 'Reset demo puts the three sample proposals back');
+    check((await p.locator('[data-proposal]').count()) === 9, 'Reset demo puts the nine sample proposals back');
     await ctx.close();
 
     // A phone.

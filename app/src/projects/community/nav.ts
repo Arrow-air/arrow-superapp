@@ -8,11 +8,17 @@ export const community: Project = {
   id: 'community',
   label: 'Community',
   kind: 'People',
+  icon: 'people',
+  accent: 'jade',
   versions: [],
   tabs: [
     { id: 'people', label: 'People', groups: [] },
     // Intro calls (the queue, drafts a person sends, the after-call note). Say hi joins it with the Discord bot.
     { id: 'reach-out', label: 'Reach out', groups: [], team: true },
+  ],
+  links: [
+    { label: 'Discord', icon: 'discord', href: 'https://discord.com/invite/arrow' },
+    { label: 'Report a problem', icon: 'alert', href: 'https://github.com/Arrow-air/arrow-superapp/issues/new' },
   ],
   home: 'people',
 };

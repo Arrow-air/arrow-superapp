@@ -60,7 +60,8 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
       && (await body.innerText()).includes('token-voting notes (github.com)'), 'a link opens apart and names the site it goes to');
     check((await p.locator('[data-md-more]').count()) === 0, 'a short proposal isn\'t folded');
 
-    // The discussion.
+    // The discussion, on its tab.
+    await p.getByRole('tab', { name: /^Discussion/ }).click();
     const d = p.locator('[data-discussion]');
     check((await d.locator('[data-comment-count]').innerText()) === '4' && (await d.locator('[data-comment-id]').count()) === 4, 'Discussion 4: the sample comments');
     const omar = d.locator('[data-comment-id="pc-s1"]');
@@ -213,13 +214,14 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
     const last = p.locator('[data-proposal-body] h4', { hasText: 'Month 30' });
     await last.scrollIntoViewIfNeeded();
     check(await last.isVisible(), 'down to its last heading');
+    await p.getByRole('tab', { name: /^Discussion/ }).click();
     check((await p.locator('[data-discussion] [data-no-comments]').count()) === 1, 'a new proposal: No comments yet');
     await p.screenshot({ path: `${SHOTS}/new-proposal-1440.png`, fullPage: true });
 
     // A phone.
     const ph = await ctx.newPage();
     await ph.setViewportSize({ width: 390, height: 844 });
-    await ph.goto(`${BASE}/dao/proposals/P-1`);
+    await ph.goto(`${BASE}/dao/proposals/P-1?tab=discussion`);
     await ph.locator('[data-discussion]').waitFor();
     await ph.waitForTimeout(400);
     const over = await ph.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -235,7 +237,7 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
     await p.locator('button.trigger', { hasText: 'Demo' }).click();
     await p.getByRole('button', { name: 'Reset demo' }).click();
     await p.waitForTimeout(500);
-    await p.goto(`${BASE}/dao/proposals/P-1`);
+    await p.goto(`${BASE}/dao/proposals/P-1?tab=discussion`);
     await p.locator('[data-discussion]').waitFor();
     await p.waitForTimeout(300);
     check((await p.locator('[data-discussion] [data-comment-count]').innerText()) === '4' && (await p.locator('[data-comment-id="pc-s1"] [data-comment-gone]').count()) === 0, 'Reset demo: the four sample comments again');

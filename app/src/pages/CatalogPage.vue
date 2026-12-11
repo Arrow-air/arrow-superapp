@@ -1,22 +1,28 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import Avatar from '../modules/threads/Avatar.vue';
+import StepViewer from '../lib/StepViewer.vue';
+import { ActionList, KitCard, KitSection, Tag } from '../frame/kit';
 import { attachments, statusLabel, type AttachmentStatus } from '../data/attachments';
+import { stageTone } from '../data/attachmentStage';
 import { personById } from '../data/people';
 import { isOpen, state } from '../modules/threads/store';
 import { zonePath } from '../frame/nav';
 
-// Every attachment Quiver has, by how far along it is: flown, prototyped,
-// designed as a reference, or specified and waiting for someone to build it.
-const order: AttachmentStatus[] = ['flown', 'prototype', 'reference', 'defined'];
-const heading: Record<AttachmentStatus, string> = {
-  flown: 'Built and flown',
-  prototype: 'Prototyped',
-  reference: 'Reference designs',
-  defined: 'Ready for contributors: requirements written',
-};
-const groups = computed(() => order.map((s) => ({ s, items: attachments.filter((a) => a.status === s) })).filter((g) => g.items.length));
+// Every attachment Quiver has, in two tiers (Gavin, Dec 10): what's been built
+// (flown, prototyped, or designed as a reference), as cards with a picture and
+// proof; then what's specified and waiting for someone to build it, as a list
+// with a way to take it on. Each opens in the peek panel (?attachment=).
+const route = useRoute();
+const router = useRouter();
+const built: AttachmentStatus[] = ['flown', 'prototype', 'designed', 'reference'];
+const proven = computed(() => built.flatMap((s) => attachments.filter((a) => a.status === s)));
+const open = computed(() => attachments.filter((a) => a.status === 'defined'));
 const openThreads = (zone?: string) => (zone ? state.threads.filter((t) => t.zone === zone && isOpen(t)).length : 0);
+const peek = (id: string) => router.replace({ query: { ...route.query, attachment: id } });
+const grabs = computed(() => open.value.map((a) => ({ id: a.id, title: a.name, desc: a.what, icon: a.icon, link: a.links[0] ? { label: 'Requirements', url: a.links[0].url } : undefined })));
+const takeOn = (id: string) => router.push(zonePath(open.value.find((a) => a.id === id)?.zone ?? 'concepts'));
 </script>
 
 <template>
@@ -31,45 +37,40 @@ const openThreads = (zone?: string) => (zone ? state.threads.filter((t) => t.zon
         </p>
       </div>
     </div>
-    <section v-for="g in groups" :key="g.s" class="view-section">
-      <h2>{{ heading[g.s] }}</h2>
+
+    <KitSection title="Built for Quiver" :count="proven.length">
       <div class="grid">
-        <RouterLink v-for="a in g.items" :key="a.id" :to="zonePath(a.zone ?? 'concepts')" class="card">
-          <span class="top">
-            <span class="name">{{ a.name }}</span>
-            <span class="status" :data-status="a.status">{{ statusLabel[a.status] }}</span>
-          </span>
-          <span class="what">{{ a.what }}</span>
-          <span v-if="a.port || a.data" class="spec">
-            <template v-if="a.port">Port: {{ a.port }}</template>
-            <template v-if="a.port && a.data"> · </template>
-            <template v-if="a.data">{{ a.data }}</template>
-          </span>
-          <span class="foot">
-            <span v-if="a.champion" class="champ"><Avatar v-for="c in a.champion" :key="c" :id="c" :size="14" /> {{ a.champion.map((c) => personById(c)?.name).join(', ') }}</span>
-            <span v-if="a.status !== 'defined' && openThreads(a.zone)" class="threads">{{ openThreads(a.zone) }} open {{ openThreads(a.zone) === 1 ? 'thread' : 'threads' }}</span>
-          </span>
-        </RouterLink>
+        <KitCard
+          v-for="a in proven"
+          :key="a.id"
+          :data-attachment="a.id"
+          :title="a.name"
+          :icon="a.icon"
+          :stage="{ tone: stageTone[a.status], label: statusLabel[a.status] }"
+          :current="route.query.attachment === a.id"
+          @open="peek(a.id)"
+        >
+          <template v-if="a.step" #pic><StepViewer :src="a.step" :label="a.name" still /></template>
+          {{ a.what }}
+          <template v-if="a.tags?.length" #tags><Tag v-for="t in a.tags" :key="t">{{ t }}</Tag></template>
+          <template v-if="a.champion || openThreads(a.zone)" #foot>
+            <span v-if="a.champion" class="champ"><Avatar v-for="c in a.champion" :key="c" :id="c" :size="16" /> {{ a.champion.map((c) => personById(c)?.name).join(', ') }}</span>
+            <span v-if="openThreads(a.zone)" class="threads">{{ openThreads(a.zone) }} open {{ openThreads(a.zone) === 1 ? 'thread' : 'threads' }}</span>
+          </template>
+        </KitCard>
       </div>
-    </section>
+    </KitSection>
+
+    <KitSection title="Up for grabs" hint="requirements written, waiting for a builder" :count="open.length">
+      <ActionList :items="grabs" action="Take this on" @open="peek" @act="takeOn" />
+    </KitSection>
   </div>
 </template>
 
 <style scoped>
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
-.card { display: flex; flex-direction: column; gap: 6px; padding: 14px; border: 1px solid var(--slate-a4); border-radius: 12px; background: var(--slate-a2); text-decoration: none; transition: border-color 120ms; }
-.card:hover { border-color: var(--slate-a7); }
-.top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
-.name { color: var(--fg); font-weight: 600; font-size: var(--text-nav); }
-.status { flex: none; height: 18px; padding: 0 6px; border-radius: 5px; background: var(--slate-a3); color: var(--fg-muted); font-size: 11px; line-height: 18px; font-weight: 500; }
-.status[data-status='flown'] { background: var(--jade-a3); color: var(--jade-11); }
-.status[data-status='prototype'] { background: var(--indigo-a3); color: var(--indigo-11); }
-.status[data-status='reference'] { background: var(--amber-a3); color: var(--amber-11); }
-.what { color: var(--fg-2); font-size: var(--text-base); line-height: 1.5; }
-.spec { color: var(--fg-muted); font-size: var(--text-sm); }
-.foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; font-size: var(--text-sm); color: var(--fg-muted); }
-.foot:empty { display: none; }
-.champ { display: inline-flex; align-items: center; gap: 3px; }
-.champ .av + .av { margin-left: -4px; }
-.threads { color: var(--indigo-11); }
+/* Two across, so the four built today sit as an even 2 × 2 (STYLE.md). */
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.champ { display: inline-flex; align-items: center; gap: 4px; }
+.threads { color: var(--accent-text); }
+@media (max-width: 767px) { .grid { grid-template-columns: minmax(0, 1fr); } }
 </style>

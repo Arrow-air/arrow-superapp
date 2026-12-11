@@ -2,12 +2,13 @@
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import ThreadRows from '../modules/threads/ThreadRows.vue';
+import { EmptyLine, KitSection, NeedsLane } from '../frame/kit';
 import StatusIcon from '../modules/threads/StatusIcon.vue';
 import NewThread from '../modules/threads/NewThread.vue';
 import type { Thread } from '../modules/threads/data';
 import { session } from '../lib/session';
 import {
-  letterOf, byActivity, day, deferOpen, freezeRelease, isOpen, person, projectThreads, releaseOf, retroPreview, setReleasePlan, startThread, state, statusOf, workFor, openVersion,
+  letterOf, byActivity, day, ago, liveComments, deferOpen, freezeRelease, isOpen, person, projectThreads, releaseOf, retroPreview, setReleasePlan, startThread, state, statusOf, workFor, openVersion,
 } from '../modules/threads/store';
 import { callItemsOf } from '../data/calls';
 import { remote } from '../lib/backend';
@@ -39,7 +40,17 @@ const converging = computed(() => open.value.filter((t) => statusOf(t) === 'conv
 // The next version's zones always show, even empty; any other zone with a
 // thread on it (Quiver's attachment interface, say) follows.
 const zones = computed(() => [...plan.value.nextZones, ...new Set(open.value.map((t) => t.zone).filter((z) => !plan.value.nextZones.includes(z)))]);
-const openIn = (zone: string) => open.value.filter((t) => t.zone === zone).sort(byActivity);
+// Needs input (Gavin, Dec 10): the threads people are talking in, most active
+// first, at the top so the eye has somewhere to land. They leave their section
+// below, so nothing shows twice; sections with nothing left fold into one line.
+const active = computed(() => open.value.filter((t) => liveComments(t).length > 0).sort(byActivity).slice(0, 4));
+const activeIds = computed(() => new Set(active.value.map((t) => t.id)));
+const openIn = (zone: string) => open.value.filter((t) => t.zone === zone && !activeIds.value.has(t.id)).sort(byActivity);
+const filled = computed(() => zones.value.filter((z) => openIn(z).length));
+const emptyZones = computed(() => zones.value.filter((z) => !openIn(z).length && !open.value.some((t) => t.zone === z)));
+const comments = (t: Thread) => liveComments(t).length;
+const laneItems = computed(() => active.value.map((t) => ({ id: t.id, title: t.title, where: zoneLabel(t.zone), count: `${comments(t)} ${comments(t) === 1 ? 'comment' : 'comments'}`, time: ago(t.activeAt), current: route.query.thread === t.id })));
+const openThread = (id: string) => router.replace({ query: { ...route.query, thread: id } });
 
 // Call questions in these zones that no thread has picked up yet.
 const raised = computed(() =>
@@ -99,9 +110,11 @@ function deferRest() {
         <span><b>{{ converging }}</b> converging</span>
         <span><b>{{ decided.length }}</b> decided</span>
         <RouterLink :to="`/${project}/overview/model`" class="model-link">Pick a part in the 3D model</RouterLink>
-        <button v-if="!composing" class="new-btn" type="button" @click="proposeIn(plan.nextZones[0])">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg> Propose an improvement
-        </button>
+        <Teleport defer to="#page-action">
+          <button v-if="!composing" class="new-btn" type="button" @click="proposeIn(plan.nextZones[0])">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg> Propose an improvement
+          </button>
+        </Teleport>
       </div>
     </header>
 
@@ -121,18 +134,26 @@ function deferRest() {
       @cancel="composing = false"
     />
 
-    <section v-for="z in zones" :key="z" class="grp">
-      <div class="grp-head">
-        <RouterLink :to="zonePath(z)" class="grp-name">{{ zoneLabel(z) }}</RouterLink>
-        <span class="grp-count">{{ openIn(z).length ? `${openIn(z).length} open` : '' }}</span>
-        <button class="add" type="button" :title="`Propose an improvement to ${zoneLabel(z)}`" @click="proposeIn(z)">+ Propose</button>
-      </div>
-      <div v-if="openIn(z).length" class="list"><ThreadRows :threads="openIn(z)" /></div>
-      <p v-else class="none">Nothing proposed yet.</p>
-    </section>
+    <NeedsLane :items="laneItems" hint="most active first" @open="openThread" />
+
+    <KitSection
+      v-for="z in filled"
+      :key="z"
+      class="grp"
+      :title="zoneLabel(z)"
+      :to="zonePath(z)"
+      :count="`${open.filter((t) => t.zone === z).length} open`"
+      add-label="Propose"
+      :add-title="`Propose an improvement to ${zoneLabel(z)}`"
+      @add="proposeIn(z)"
+    >
+      <div class="list"><ThreadRows :threads="openIn(z)" quiet /></div>
+    </KitSection>
+
+    <EmptyLine :items="emptyZones.map((z) => ({ id: z, label: zoneLabel(z) }))" lead="Nothing proposed yet in" tail="Pick one to propose the first." @pick="proposeIn" />
 
     <section v-if="raised.length" class="grp">
-      <h2 class="sec-h">Raised on calls, no thread yet</h2>
+      <h2 class="sec-title">Raised on calls, no thread yet</h2>
       <ul class="raised">
         <li v-for="c in raised" :key="c.id">
           <span class="muted">{{ zoneLabel(c.zone) }}</span> {{ c.text }}
@@ -142,7 +163,7 @@ function deferRest() {
     </section>
 
     <section class="grp">
-      <h2 class="sec-h">The {{ plan.next }} spec: decided</h2>
+      <h2 class="sec-title">The {{ plan.next }} spec: decided</h2>
       <ol v-if="decided.length" class="changes">
         <li v-for="t in decided" :key="t.id">
           <button type="button" class="change" @click="router.replace({ query: { ...route.query, thread: t.id } })">
@@ -169,7 +190,7 @@ function deferRest() {
     </section>
 
     <section class="grp retro">
-      <h2 class="sec-h">Retro pool and freeze</h2>
+      <h2 class="sec-title">Retro pool and freeze</h2>
       <p class="expl">
         A pool of ARROW set aside for this version's discussion. At the freeze it is split across every position on a {{ plan.next }} thread by weighted net support, adopted or not, so good ideas that lost still earn. Nothing is paid from the app.
       </p>
@@ -208,9 +229,9 @@ function deferRest() {
 
 <style scoped>
 .zp { max-width: 880px; padding: 24px 28px 64px; }
-.zp-title { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; color: var(--fg); }
+.zp-title { display: flex; align-items: center; gap: 10px; margin: 0; font-size: var(--page-title); font-weight: 600; letter-spacing: -0.01em; color: var(--fg); }
 .chip { height: 20px; padding: 0 7px; border-radius: 6px; background: var(--slate-a3); color: var(--fg-muted); font-size: var(--text-sm); font-weight: 500; line-height: 20px; letter-spacing: 0; }
-.zp-sum { margin: 8px 0 0; max-width: 720px; color: var(--fg-2); font-size: var(--text-nav); line-height: 1.6; }
+.zp-sum { margin: 6px 0 0; max-width: 720px; color: var(--fg-muted); font-size: var(--text-nav); line-height: 1.55; }
 .stats { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-top: 14px; font-size: var(--text-base); color: var(--fg-muted); }
 .stats b { color: var(--fg); font-weight: 600; }
 .new-btn {
@@ -226,16 +247,11 @@ function deferRest() {
 .ghost:hover { color: var(--fg); }
 .primary { height: 30px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--indigo-9); color: #fff; font: inherit; font-size: var(--text-base); font-weight: 500; cursor: pointer; }
 .primary:disabled { opacity: 0.4; cursor: default; }
-.grp { margin-top: 26px; }
-.grp-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
-.grp-name { color: var(--fg); font-size: var(--text-nav); font-weight: 600; text-decoration: none; }
-.grp-name:hover { text-decoration: underline; }
-.grp-count { font-size: var(--text-sm); color: var(--fg-muted); }
+.grp { margin-top: 40px; }
 .add { margin-left: auto; padding: 0; border: 0; background: none; color: var(--indigo-11); font: inherit; font-size: var(--text-sm); cursor: pointer; }
 .add:hover { text-decoration: underline; }
 .list { border: 1px solid var(--slate-a4); border-radius: 12px; overflow: hidden; }
 .none { margin: 0; padding: 12px 14px; border: 1px dashed var(--slate-a4); border-radius: 12px; color: var(--fg-faint); font-size: var(--text-base); }
-.sec-h { margin: 0 0 8px; font-size: var(--text-sm); font-weight: 500; color: var(--fg-faint); }
 .muted { color: var(--fg-muted); }
 .mono { font-family: var(--font-mono); font-size: var(--text-sm); color: var(--fg-muted); }
 .raised { margin: 0; padding: 0; list-style: none; }

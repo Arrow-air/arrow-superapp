@@ -1,73 +1,73 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import Breadcrumb, { type Crumb } from './Breadcrumb.vue';
 import Icon from './Icon.vue';
+import WorkspaceHeader from './WorkspaceHeader.vue';
 import { useWorkspace } from './useWorkspace';
-import { sidebarCollapsed, toggleSidebar } from './layout';
-import { MOD, useShortcut } from './shortcuts';
+import { toggleSidebar } from './layout';
+import { useShortcut } from './shortcuts';
 
-// The strip above the content slot: where you are inside the section, and
-// the page's own actions. Modules can add deeper crumbs later.
-const { tab, item, base } = useWorkspace();
+// The bar atop the page, beside the sidebar (Gavin, Dec 9): the app's tabs
+// (Overview, Attachments, ...) and the page's own actions, on a neutral bar,
+// the tab names in the app's accent (Quiver blue, DAO Voting purple) so you
+// can tell which app you're in at a glance. The tabs start where the page's content starts, so
+// they line up with the page heading. The app and its version are in the top
+// bar (App.vue); ⌘B still toggles the sidebar.
+const { project, tab, item } = useWorkspace();
+// Every app shows its tab bar, even with one tab (DAO Voting's Proposals):
+// it names where you are and holds the page's actions (Gavin, Dec 10).
 useShortcut('b', toggleSidebar);
-
-const crumbs = computed<Crumb[]>(() => {
-  const group = tab.value?.groups.find((g) => g.items.some((i) => i.id === item.value?.id));
-  if (!tab.value || !group || !item.value) return [];
-  const to = (id: string) => `${base.value}/${tab.value!.id}/${id}`;
-  return [
-    {
-      // Groups and pages can share an id (Quiver's v1-1), so the group's crumb gets its own key.
-      id: `group:${group.id}`,
-      label: group.label,
-      current: item.value.id,
-      menu: group.items.map((i) => ({ id: i.id, label: i.label, to: to(i.id) })),
-    },
-    { id: item.value.id, label: item.value.label },
-  ];
-});
 </script>
 
 <template>
-  <div class="page-header">
-    <div class="lead">
-      <button
-        class="tbtn icon-only trigger"
-        type="button"
-        :aria-label="sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'"
-        :aria-pressed="sidebarCollapsed"
-        :title="`Toggle sidebar (${MOD}B)`"
-        @click="toggleSidebar"
-      >
-        <Icon name="panel-left" :size="14" />
-      </button>
-      <span class="lead-sep" aria-hidden="true"></span>
-      <Breadcrumb :crumbs="crumbs" />
-    </div>
+  <div class="page-header" data-header-main>
+    <WorkspaceHeader v-if="project && tab" class="lead" />
+    <span v-else class="lead"></span>
     <div class="actions">
+      <!-- The page's main action, always here: pages teleport it in
+           (<Teleport defer to="#page-action">). -->
+      <span id="page-action" class="page-action"></span>
+      <template v-if="item">
       <button class="tbtn" type="button"><Icon name="comment" :size="12" /> <span class="hide-sm">Comment</span></button>
       <button class="tbtn" type="button"><Icon name="share" :size="12" /> <span class="hide-sm">Share</span></button>
+      </template>
     </div>
   </div>
 </template>
 
 <style scoped>
 .page-header {
+  position: relative;
+  flex: none;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-3);
-  min-height: 44px;
-  padding: var(--space-2) var(--space-4) 0 var(--space-3);
+  min-height: 52px;
+  padding: 0 var(--space-4) 0 var(--page-x);
+  /* A step lighter than the page, neutral dark grey. */
+  background: color-mix(in oklab, var(--surface) 50%, var(--surface-header));
+  /* The active tab carries the app's colour (Quiver blue, DAO Voting
+     purple) on its underline; the rest stay neutral grey until hovered. */
+  --tabs-fg: var(--fg-muted);
+  --tabs-fg-hover: var(--app-11);
+  --tabs-fg-active: var(--app-11);
+  --tabs-underline: var(--app-9);
 }
-.lead { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.icon-only { width: 28px; padding: 0; justify-content: center; }
-.trigger[aria-pressed='true'] { color: var(--fg); }
-.lead-sep { width: 1px; height: 14px; background: var(--border); }
-.actions { display: flex; gap: 2px; }
+.page-header::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--groove-x); }
+/* The tabs fill the bar's height, so their underline rides its bottom edge. */
+.lead { position: relative; z-index: 1; flex: 1 1 0; align-self: stretch; min-width: 0; margin-right: auto; }
+.actions { flex: none; display: flex; align-items: center; gap: 6px; }
+.page-action { display: contents; }
+.actions :deep(:is(.new-btn, .btn)) { height: 26px; margin: 0 4px 0 0; }
+.actions .tbtn {
+  height: 26px;
+  padding-inline: 10px;
+  border: 0;
+  background: var(--raise-bg);
+  box-shadow: var(--raise);
+  color: var(--fg);
+}
+.actions .tbtn:hover { background: var(--raise-bg); color: var(--fg); filter: brightness(1.08); }
 @media (max-width: 767px) {
-  .page-header { padding-inline: var(--space-3); }
-  .trigger, .lead-sep { display: none; }
+  .page-header { min-height: 44px; padding-right: var(--page-x); }
   .hide-sm { display: none; }
 }
 </style>

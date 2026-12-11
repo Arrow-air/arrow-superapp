@@ -246,7 +246,7 @@ const threadLink = (id: string) => ({ query: { ...route.query, thread: id } });
         <button v-if="!wide" type="button" class="vnav close" aria-label="Hide 3D" @click="show3d = false">×</button>
       </div>
       <div class="v-stage">
-        <CadModel :look="m.look" :lit="lit" :hidden="[]" :selected="null" :discussed="[]" :explode="0" :labels="m.labels" :accent="adds" accent-label="This step" />
+        <CadModel :look="m.look" :lit="lit" :hidden="[]" :selected="null" :discussed="[]" :explode="0" :labels="m.labels" :accent="adds" accent-label="This step" :hold-camera="route.query.camera === 'fixed'" />
       </div>
     </aside>
 

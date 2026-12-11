@@ -1,0 +1,19 @@
+/* The home dashboard's panes and headings, shared by the Overview and each
+   project's dashboard (Gavin, Dec 11). */
+/* Panes: a band per group, left-aligned to the old 1240px column. */
+.pane { display: flex; flex-direction: column; gap: 20px; padding: 34px max(32px, calc(100% - 1208px)) 36px 32px; }
+.pane + .pane { border-top: 1px solid var(--groove-lo); box-shadow: inset 0 1px 0 var(--groove-hi); }
+.pane:nth-child(even) { background: var(--pane-bg); --pane: var(--pane-bg); }
+.sh { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; }
+.pane > section[aria-labelledby] { display: flex; flex-direction: column; gap: 18px; }
+/* A pane's heading: big, with a line saying what the pane is for. */
+.ph { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
+.ph h2 { margin: 0; color: var(--fg); font-size: 26px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.15; }
+.ph p { margin: 6px 0 0; color: var(--fg-muted); font-size: var(--text-md); }
+.pl { display: inline-flex; align-items: center; gap: 3px; flex: none; color: var(--fg-muted); font-size: var(--text-base); text-decoration: none; }
+.pl:hover { color: var(--fg); }
+.sh h2 { margin: 0; color: var(--fg); font-size: var(--text-lg); font-weight: 600; }
+.sh a { color: var(--fg-muted); font-size: var(--text-sm); text-decoration: none; }
+.sh a:hover { color: var(--fg); }
+@media (max-width: 767px) { .pane { padding: 20px var(--gutter) 22px; } }
+@media (max-width: 640px) { .ph h2 { font-size: 22px; } .ph { flex-wrap: wrap; } }

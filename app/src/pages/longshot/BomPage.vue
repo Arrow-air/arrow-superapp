@@ -33,7 +33,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="view">
+  <div class="view wide">
     <div class="view-head">
       <div>
         <h1 class="view-title">Bill of materials</h1>

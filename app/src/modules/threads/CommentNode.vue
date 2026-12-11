@@ -75,15 +75,15 @@ const isLead = computed(() => state.role === 'lead');
 </script>
 
 <template>
-  <div v-if="visible" class="cm" :class="{ top, decided, gone: c.deleted }" :data-comment="c.id">
+  <div v-if="visible" class="cm" :class="{ top, decided, gone: c.deleted, 'trend-up': score > 0, 'trend-down': score < 0 }" :data-comment="c.id">
     <div v-if="c.deleted" class="cm-vote" aria-hidden="true"></div>
     <div v-else class="cm-vote" role="group" :aria-label="`Vote on ${top ? 'option ' + letterOf(t, c.id) : 'this reply'}`">
       <button class="v up" type="button" :aria-pressed="myVote(t, c.id) === 1" :disabled="!open" aria-label="Vote up" :title="formula" @click="vote(t, c.id, 1)">
-        <svg viewBox="0 0 16 16"><path d="m4 10 4-4 4 4" /></svg>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M15.79 11.84a.71.71 0 0 1-.66.44H.87a.71.71 0 0 1-.5-1.22l7.13-7.13a.71.71 0 0 1 1 0l7.13 7.13a.71.71 0 0 1 .16.78Z" /></svg>
       </button>
       <span class="n mono" :title="`Weighted. Raw ${fmt(tally?.rawScore ?? 0)} from ${tally?.voters ?? 0} ${tally?.voters === 1 ? 'vote' : 'votes'}`">{{ score }}</span>
       <button class="v down" type="button" :aria-pressed="myVote(t, c.id) === -1" :disabled="!open" aria-label="Vote down" :title="formula" @click="vote(t, c.id, -1)">
-        <svg viewBox="0 0 16 16"><path d="m4 6 4 4 4-4" /></svg>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M15.63 4.94 8.5 12.07a.71.71 0 0 1-1 0L.37 4.94A.71.71 0 0 1 .87 3.72h14.26a.71.71 0 0 1 .5 1.22Z" /></svg>
       </button>
     </div>
     <div class="cm-main">
@@ -149,13 +149,23 @@ const isLead = computed(() => state.role === 'lead');
 .cm.top + .cm.top { margin-top: 8px; }
 .cm.top.decided { border-color: var(--jade-a5); }
 .cm-vote { display: flex; flex-direction: column; align-items: center; flex: none; width: 28px; padding-top: 1px; }
-.v { display: grid; place-items: center; width: 26px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--fg-faint); cursor: pointer; transition: background-color 120ms, color 120ms; }
-.v svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* An option card holds its vote in a gutter, as the thread rows do: a faint
+   full-height column with a hairline edge, washed indigo or red by which
+   way its score goes; your own vote colours the caret and number (Gavin, Dec 11). */
+.cm.top .cm-vote { align-self: stretch; width: 40px; margin: -12px 0 -12px -14px; padding-top: 13px; background: var(--slate-a2); border-right: 1px solid var(--slate-a3); border-radius: var(--radius-lg) 0 0 var(--radius-lg); }
+.cm.top.trend-up .cm-vote { background-image: linear-gradient(color-mix(in srgb, var(--indigo-9) 6%, transparent), color-mix(in srgb, var(--indigo-9) 6%, transparent)); }
+.cm.top.trend-down .cm-vote { background-image: linear-gradient(color-mix(in srgb, var(--red-9) 6%, transparent), color-mix(in srgb, var(--red-9) 6%, transparent)); }
+.cm.top > .cm-main { padding-left: 4px; }
+.v { display: grid; place-items: center; width: 24px; height: 18px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--fg-faint); cursor: pointer; transition: background-color 120ms, color 120ms; }
+.v svg { width: 12px; height: 12px; fill: currentColor; }
 .v:hover:not(:disabled) { background: var(--slate-a3); color: var(--fg); }
-.v.up[aria-pressed='true'] { color: var(--indigo-11); background: var(--indigo-a3); }
-.v.down[aria-pressed='true'] { color: var(--red-11); background: var(--red-a3, var(--slate-a3)); }
+.v.up[aria-pressed='true'] { color: var(--indigo-11); }
+.v.down[aria-pressed='true'] { color: var(--red-11); }
+.cm-vote:has(.up[aria-pressed='true']) .n { color: var(--indigo-11); }
+.cm-vote:has(.down[aria-pressed='true']) .n { color: var(--red-11); }
 .v:disabled { cursor: default; opacity: 0.45; }
-.n { padding: 1px 0; font-size: var(--text-sm); font-weight: 600; color: var(--fg-2); }
+.v:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }
+.n { padding: 0; font-size: var(--text-sm); font-weight: 500; line-height: 1.2; color: var(--fg-2); }
 .mono { font-family: var(--font-mono); }
 .cm-main { flex: 1; min-width: 0; }
 .cm-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--text-sm); color: var(--fg-muted); }

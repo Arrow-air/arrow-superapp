@@ -7,8 +7,19 @@ import type { Project } from '../../frame/navkit';
 export const dao: Project = {
   id: 'dao',
   label: 'Arrow DAO',
+  short: 'DAO Voting',
   kind: 'Governance',
+  icon: 'ballot',  // the hand over the ballot box (Gavin, Dec 11)
+  // Arrow's main brand colour: the DAO is Arrow itself (Gavin, Dec 11).
+  accent: 'indigo',
+  quietNav: true,
   versions: [],
-  tabs: [{ id: 'proposals', label: 'Proposals', groups: [] }],
+  // Leaderboard: who votes, ranked by turnout, its own tab (Gavin, Dec 11).
+  tabs: [{ id: 'proposals', icon: 'vote', label: 'Proposals', groups: [] }, { id: 'leaderboard', icon: 'people', label: 'Leaderboard', groups: [] }],
+  links: [
+    { label: 'Proposals on GitHub', icon: 'github', href: 'https://github.com/Arrow-air/dao-aips' },
+    { label: 'Vote records', icon: 'log', href: 'https://github.com/Arrow-air/dao-votes' },
+    { label: 'Report a problem', icon: 'alert', href: 'https://github.com/Arrow-air/arrow-superapp/issues/new' },
+  ],
   home: 'proposals',
 };

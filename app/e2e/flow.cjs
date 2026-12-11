@@ -95,7 +95,7 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
   await p.getByLabel('Title').fill('Add a battery strap retention check');
   await p.getByRole('button', { name: 'Propose', exact: true }).click();
   await p.waitForTimeout(300);
-  check((await panel.innerText()).includes('Dev Kit v1.1') && (await panel.locator('a.home, .home').first().innerText()) === 'Power & battery', 'proposal opens as a v1.1 thread in its zone');
+  check((await panel.locator('a.home, .home').first().innerText()) === 'Power & battery', 'proposal opens as a thread in its zone');
   check((await p.locator('.grp', { hasText: 'Power & battery' }).innerText()).includes('Add a battery strap retention check'), 'proposal shows under its zone on the v1.1 page');
 
   await p.goto(`${BASE}/quiver/decisions/register`);
@@ -217,7 +217,7 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
   await p.waitForTimeout(300);
   const pt = await panel.innerText();
   if (process.env.DEBUG) console.log('PANEL:', pt.slice(0, 300), '| HOME:', await panel.locator('.home').first().innerText());
-  check(/About\s+3410/.test(pt) && pt.includes('Dev Kit v1.1') && (await panel.locator('.home').first().innerText()) === 'Power & battery', 'proposal is anchored to the part, in its zone, for v1.1');
+  check(((await panel.locator('a.about').getAttribute('title')) ?? '').startsWith('3410 ') && (await panel.locator('.home').first().innerText()) === 'Power & battery', 'proposal is anchored to the part (its chip), in its zone');
   await p.keyboard.press('Escape');
   await p.waitForTimeout(200);
   check((await p.locator('aside.side').innerText()).includes('Add a second retention strap'), 'part card lists the new thread');
@@ -236,7 +236,7 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
   await p.getByRole('button', { name: 'Post thread' }).click();
   await p.waitForTimeout(300);
   const pp = await panel.innerText();
-  check(/About\s+U3\s+on the Battery PCB/.test(pp) && (await panel.locator('.home').first().innerText()) === 'Power & battery', 'PCB proposal is anchored to the component, in the board\'s zone');
+  check(/^U3 on the Battery/.test((await panel.locator('a.about').getAttribute('title')) ?? '') && (await panel.locator('.home').first().innerText()) === 'Power & battery', 'PCB proposal is anchored to the component (its chip), in the board\'s zone');
 
   // Harness & wiring is a v1.1 area of its own: a page, threads for v1.1, and the busbars on the model.
   await p.goto(`${BASE}/quiver/overview/harness`);
@@ -247,7 +247,7 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
   await p.getByLabel('Title').fill('Label every harness end with its HAR number');
   await p.getByRole('button', { name: 'Post thread' }).click();
   await p.waitForTimeout(300);
-  check((await panel.innerText()).includes('Dev Kit v1.1'), 'a harness thread opens for v1.1');
+  check((await panel.locator('.home').first().innerText()) === 'Harness & wiring', 'a harness thread opens in its zone');
   await p.keyboard.press('Escape');
   await p.goto(`${BASE}/quiver/overview/v1-1`);
   await p.waitForTimeout(300);
@@ -408,13 +408,13 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
   // Longshot: its own workspace beside Quiver, with its own numbering, register and freeze.
   await p.goto(`${BASE}/quiver/overview/v1-1`);
   await p.waitForTimeout(300);
-  await p.getByRole('button', { name: 'Project' }).click();
+  await p.locator('[data-app-menu]').click();
   await p.getByRole('menuitemradio', { name: /Longshot/ }).click();
   await p.waitForTimeout(500);
-  check(p.url().includes('/longshot/overview/summary') && (await text()).includes('Arrow\'s own battery pack'), 'the project switcher opens Longshot at a glance');
+  check(p.url().includes('/longshot/overview/summary') && (await text()).includes('Arrow\'s own battery pack'), 'the Longshot app tab opens Longshot at a glance');
   const lsTabs = await p.locator('.header').innerText();
   check(['Pack', 'Electronics', 'Aircraft', 'Build', 'Discussion', 'Decisions', 'Work'].every((t) => lsTabs.includes(t)) && !lsTabs.includes('Attachments'), 'Longshot has its own tabs, and none of Quiver\'s places');
-  check(/15 open threads/.test(await p.locator('footer.footer').innerText()), 'the footer counts Longshot\'s threads, not Quiver\'s');
+  check(/15 open threads/.test(await p.locator('[data-app-stats]').innerText()), 'the sidebar foot counts Longshot\'s threads, not Quiver\'s');
   await p.goto(`${BASE}/longshot/discussion/all`);
   await p.waitForTimeout(400);
   const lsAll = await p.locator('.view').innerText();
@@ -426,7 +426,7 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
   await p.locator('.row[data-thread="L-1"]').click();
   await p.waitForTimeout(300);
   const l1 = await panel.innerText();
-  check(l1.includes('BMS path') && l1.includes('Julius') && l1.includes('Sep 29 call') && l1.includes('Longshot PT2'), 'L-1 opens with its options, who the notes name, sources and version');
+  check(l1.includes('BMS path') && l1.includes('Julius') && l1.includes('Sep 29 call'), 'L-1 opens with its options, who the notes name, and its source');
   await p.keyboard.press('Escape');
   await p.goto(`${BASE}/longshot/pack/cells`);
   await p.waitForTimeout(400);
@@ -434,7 +434,7 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
   await p.getByLabel('Title').fill('Weigh a 9-cell group before and after welding');
   await p.getByRole('button', { name: 'Post thread' }).click();
   await p.waitForTimeout(300);
-  check((await panel.locator('.bar .mono').innerText()).trim() === 'L-16' && (await panel.innerText()).includes('Longshot PT2'), 'a new Longshot thread is L-16, about Longshot PT2');
+  check((await panel.locator('.bar .mono').innerText()).trim() === 'L-16', 'a new Longshot thread is L-16');
   await p.getByRole('button', { name: /^Demo/ }).click();
   await p.getByRole('radio', { name: 'Lead' }).click();
   await p.getByRole('button', { name: /^Demo/ }).click();

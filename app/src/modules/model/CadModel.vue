@@ -51,6 +51,8 @@ const props = defineProps<{
   accent?: string[];
   /** The accent's legend entry; when set it replaces the open-thread one. */
   accentLabel?: string;
+  /** Frame the whole assembly at every step instead of following the lit parts. */
+  holdCamera?: boolean;
 }>();
 const emit = defineEmits<{ select: [id: string | null]; ready: [ids: string[], layers: Layer[]] }>();
 
@@ -227,9 +229,10 @@ function fit(next: View = view.value, instant = false) {
   view.value = next;
   const sel = props.selected;
   let b = sel ? box((p) => p.id === sel) : new THREE.Box3();
-  if (b.isEmpty() && props.lit?.length) b = box((p) => isLit(p.id));
+  // A held camera frames the whole assembly at every step, so stills line up.
+  if (b.isEmpty() && props.lit?.length && !props.holdCamera) b = box((p) => isLit(p.id));
   if (b.isEmpty()) b = box(() => true);
-  const s = shot(b, dirs[next], sel ? 1.6 : props.lit ? 1.3 : 1.0);
+  const s = shot(b, dirs[next], sel ? 1.6 : props.holdCamera ? 1.15 : props.lit ? 1.3 : 1.0);
   if (instant) put(s); else glideTo(s);
 }
 
@@ -467,12 +470,12 @@ watch(() => props.explode, () => { place(); if (!glide) fit(view.value, true); }
 .grid.on { opacity: 1; }
 .view-tools { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; }
 .view-tools > * { pointer-events: auto; }
-.seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--chip-bg); backdrop-filter: blur(8px); }
+.seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--chip-bg); }
 .seg button { height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: none; color: var(--fg-muted); font: inherit; font-size: var(--text-sm); font-weight: 500; cursor: pointer; }
 .seg button:hover { color: var(--fg-2); }
 .seg button[aria-checked='true'] { background: var(--chip-active); color: var(--fg); }
 .chipbtn {
-  height: 28px; min-width: 52px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--chip-bg); backdrop-filter: blur(8px);
+  height: 28px; min-width: 52px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--chip-bg);
   color: var(--fg-2); font: inherit; font-size: var(--text-sm); font-weight: 500; cursor: pointer; transition: color 120ms, background-color 120ms;
 }
 .chipbtn:hover { color: var(--fg); background: var(--chip-hover); }
@@ -483,9 +486,9 @@ watch(() => props.explode, () => { place(); if (!glide) fit(view.value, true); }
 
 .note { position: absolute; margin: 0; font-size: var(--text-sm); color: var(--fg-muted); pointer-events: none; }
 .center { inset: 0; display: grid; place-items: center; }
-.hovering { left: 50%; bottom: 52px; transform: translateX(-50%); padding: 5px 10px; border-radius: 8px; background: var(--chip-bg); backdrop-filter: blur(8px); color: var(--fg-2); white-space: nowrap; }
+.hovering { left: 50%; bottom: 52px; transform: translateX(-50%); padding: 5px 10px; border-radius: 8px; background: var(--chip-bg); color: var(--fg-2); white-space: nowrap; }
 .mono { font-family: var(--font-mono); color: var(--fg-muted); }
-.legend { left: 12px; bottom: 12px; display: flex; gap: 12px; padding: 5px 10px; border-radius: 8px; background: var(--chip-bg); backdrop-filter: blur(8px); }
+.legend { left: 12px; bottom: 12px; display: flex; gap: 12px; padding: 5px 10px; border-radius: 8px; background: var(--chip-bg); }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }
 .legend i { width: 7px; height: 7px; border-radius: 50%; }
 @media (max-width: 599px) { .hide-sm { display: none !important; } }

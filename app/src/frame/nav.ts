@@ -14,6 +14,7 @@ import { isZone, item, type Project, type Tab, type Version } from './navkit';
 import { longshot } from '../projects/longshot/nav';
 import { community } from '../projects/community/nav';
 import { dao } from '../projects/dao/nav';
+import { spearhead, caribou, growth } from '../projects/later/nav';
 
 export * from './navkit';
 
@@ -22,6 +23,7 @@ export * from './navkit';
 const quiverTabs: Tab[] = [
   {
     id: 'overview',
+    icon: 'grid',
     label: 'Overview',
     groups: [
       {
@@ -60,6 +62,7 @@ const quiverTabs: Tab[] = [
   },
   {
     id: 'attachments',
+    icon: 'layers',
     label: 'Attachments',
     groups: [
       {
@@ -93,6 +96,7 @@ const quiverTabs: Tab[] = [
   },
   {
     id: 'software',
+    icon: 'monitor',
     label: 'Software',
     groups: [
       {
@@ -117,6 +121,7 @@ const quiverTabs: Tab[] = [
   },
   {
     id: 'build',
+    icon: 'wrench',
     label: 'Build',
     groups: [
       {
@@ -141,6 +146,7 @@ const quiverTabs: Tab[] = [
   },
   {
     id: 'selling',
+    icon: 'store',
     label: 'Selling',
     groups: [
       {
@@ -163,6 +169,7 @@ const quiverTabs: Tab[] = [
   },
   {
     id: 'discussion',
+    icon: 'comment',
     label: 'Discussion',
     view: true,
     groups: [
@@ -189,6 +196,7 @@ const quiverTabs: Tab[] = [
   },
   {
     id: 'decisions',
+    icon: 'check-circle',
     label: 'Decisions',
     view: true,
     groups: [
@@ -197,6 +205,7 @@ const quiverTabs: Tab[] = [
   },
   {
     id: 'work',
+    icon: 'target',
     label: 'Work',
     view: true,
     groups: [
@@ -222,6 +231,9 @@ const quiver: Project = {
   id: 'quiver',
   label: 'Quiver',
   kind: 'Aircraft',
+  icon: 'plane',
+  // Light blue (Gavin, Dec 11): Arrow's own indigo is the DAO's.
+  accent: 'blue',
   versions: [
     { id: 'v1-1', code: 'Dev Kit v1.1', status: 'upcoming' },
     { id: 'dev-kit', code: 'Dev Kit', status: 'current' },
@@ -230,10 +242,15 @@ const quiver: Project = {
     { id: 'pt1', code: 'PT1', status: 'unmaintained' },
   ],
   tabs: quiverTabs,
+  links: [
+    { label: 'Quiver docs', icon: 'book', href: 'https://arrowair.com/docs/' },
+    { label: 'Source on GitHub', icon: 'github', href: 'https://github.com/Arrow-air/project-quiver' },
+    { label: 'Report a problem', icon: 'alert', href: 'https://github.com/Arrow-air/arrow-superapp/issues/new' },
+  ],
   home: 'overview/v1-1',
 };
 
-export const projects: Project[] = [quiver, longshot, community, dao];
+export const projects: Project[] = [quiver, spearhead, caribou, longshot, community, dao, growth];
 /** Quiver's tabs, for the pages that are only Quiver's. */
 export const tabs = quiverTabs;
 
