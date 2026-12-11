@@ -8,7 +8,7 @@ import { computed } from 'vue';
 import Icon from '../../frame/Icon.vue';
 import AppIcon from '../../frame/AppIcon.vue';
 import { Tag } from '../../frame/kit';
-import { findProject, homePath, projects } from '../../frame/nav';
+import { findProject } from '../../frame/nav';
 import { greeting, firstName } from '../registry/you';
 import { shortDate } from '../../data/quiver';
 import { tally, until } from '../governance/governance';
@@ -28,7 +28,6 @@ usePrices();
 const hello = computed(() => `${greeting()}${firstName(profile.value?.name ?? '') ? `, ${firstName(profile.value!.name)}` : ''}`);
 const ink = (accent: string) => (accent === 'amber' ? 'rgba(48, 30, 0, 0.88)' : 'rgba(255, 255, 255, 0.96)');
 const glass = (accent: string) => ({ '--a9': `var(--${accent}-9)`, '--ink': ink(accent) });
-const apps = projects.map((p) => ({ id: p.id, name: p.short ?? p.label.replace('Arrow ', ''), icon: p.icon, to: homePath(p), style: glass(p.accent) }));
 
 // What's waiting on you, in a sentence.
 const summary = computed(() => {
@@ -86,12 +85,6 @@ const latestCall = computed(() => meetings.value[0]);
           <h1 class="title" data-home-hello>{{ hello }}</h1>
           <p class="sum">{{ summary }}</p>
         </div>
-        <nav class="apps" aria-label="Apps">
-          <RouterLink v-for="a in apps" :key="a.id" class="app" :to="a.to" :style="a.style" :title="a.name" :data-home-app="a.id">
-            <span class="glass"><AppIcon :app="a.id" :icon="a.icon" :size="20" /></span>
-            <span class="an">{{ a.name }}</span>
-          </RouterLink>
-        </nav>
       </header>
 
       <header class="ph"><div><h2>Waiting on you</h2><p>Your tasks, votes and questions, and the money on offer right now.</p></div></header>
@@ -216,22 +209,15 @@ const latestCall = computed(() => meetings.value[0]);
   </div>
 </template>
 
+<style scoped src="./panes.css"></style>
 <style scoped>
 .ov { display: flex; flex-direction: column; }
 
-/* Panes: a band per group, left-aligned to the old 1240px column. */
-.pane { display: flex; flex-direction: column; gap: 20px; padding: 34px max(32px, calc(100% - 1208px)) 36px 32px; }
-.pane + .pane { border-top: 1px solid var(--groove-lo); box-shadow: inset 0 1px 0 var(--groove-hi); }
-.pane:nth-child(even) { background: var(--pane-bg); --pane: var(--pane-bg); }
 
-/* The greeting, and the apps as a row of small glass icons. */
+/* The greeting. The apps are in the sidebar's Projects group (Gavin, Dec 11). */
 .hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
 .title { margin: 0; color: var(--fg); font-size: 30px; font-weight: var(--weight-title); letter-spacing: -0.02em; }
 .sum { margin: 6px 0 0; max-width: 620px; color: var(--fg-2); font-size: var(--text-read); line-height: 1.5; }
-.apps { display: flex; gap: 6px; flex-wrap: wrap; }
-.app { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 64px; padding: 6px 0; border-radius: 10px; color: var(--fg-2); text-decoration: none; }
-.app:hover { background: var(--slate-a2); color: var(--fg); }
-.app .an { max-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); }
 
 /* The launcher's glass: the app's colour, lit from above, with a darker rim. */
 .glass {
@@ -251,18 +237,7 @@ const latestCall = computed(() => meetings.value[0]);
 
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 24px; align-items: start; }
 .left, .right { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.sh { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; }
-.pane > section[aria-labelledby] { display: flex; flex-direction: column; gap: 18px; }
-/* A pane's heading: big, with a line saying what the pane is for. */
 .hero + .ph { margin-top: 18px; }
-.ph { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
-.ph h2 { margin: 0; color: var(--fg); font-size: 26px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.15; }
-.ph p { margin: 6px 0 0; color: var(--fg-muted); font-size: var(--text-md); }
-.pl { display: inline-flex; align-items: center; gap: 3px; flex: none; color: var(--fg-muted); font-size: var(--text-base); text-decoration: none; }
-.pl:hover { color: var(--fg); }
-.sh h2 { margin: 0; color: var(--fg); font-size: var(--text-lg); font-weight: 600; }
-.sh a { color: var(--fg-muted); font-size: var(--text-sm); text-decoration: none; }
-.sh a:hover { color: var(--fg); }
 
 /* Support: a card per lane, the latest few messages in each. */
 .lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
@@ -290,6 +265,9 @@ const latestCall = computed(() => meetings.value[0]);
 .lt2 span { color: var(--fg-muted); font-size: var(--text-sm); }
 .lrow:hover b { text-decoration: underline; }
 
+.btn.primary { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 32px; padding: 0 14px; border-radius: 8px; background: var(--indigo-9); color: #fff; font-size: var(--text-base); font-weight: 500; text-decoration: none; white-space: nowrap; }
+.btn.primary:hover { background: var(--indigo-10); }
+.btn.primary.sm { height: 28px; padding: 0 11px; font-size: var(--text-sm); }
 /* The live vote. */
 .vk { display: inline-flex; align-items: center; gap: 7px; color: var(--jade-11); font-weight: 500; }
 .pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--jade-9); box-shadow: 0 0 0 3px color-mix(in oklab, var(--jade-9) 25%, transparent); }
@@ -359,8 +337,6 @@ const latestCall = computed(() => meetings.value[0]);
 
 @media (max-width: 1199px) { .focus { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cols { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 1100px) { .lanes { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lanes .wide { grid-column: auto; } .logs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 767px) { .pane { padding: 20px var(--gutter) 22px; } }
-@media (max-width: 640px) { .ph h2 { font-size: 22px; } .ph { flex-wrap: wrap; } }
 @media (max-width: 760px) { .duo { grid-template-columns: minmax(0, 1fr); } .arow { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
 @media (max-width: 640px) { .picks, .logs, .lanes { grid-template-columns: minmax(0, 1fr); } .title { font-size: 26px; } .fn { font-size: 28px; } }
 </style>

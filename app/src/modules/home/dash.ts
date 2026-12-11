@@ -15,7 +15,7 @@ import { zones } from '../../data/zones';
 import { calls } from '../../data/calls';
 import { people } from '../../data/people';
 import { attachments } from '../../data/attachments';
-import { findProject, projectOfZone, zoneLabel, zonePath } from '../../frame/nav';
+import { findProject, projectOfZone, projects, zoneLabel, zonePath } from '../../frame/nav';
 import type { SideGroup } from '../registry/community';
 import { state as threadState, isOpen, liveComments, byActivity, person } from '../threads/store';
 import { gov, loadGovernance, phaseOf, ballotsOf, me as govMe, arrow } from '../governance/governance';
@@ -146,8 +146,10 @@ export const holdingUsd = (h: { asset: string; amount: string; usd: number }) =>
 export const toReview = computed(() => growthWork.items.filter((w) => w.review === 'waiting').length);
 
 // The sidebar -----------------------------------------------------------------------
-export type DashView = 'overview' | 'tasks' | 'votes' | 'inbox' | 'bounties' | 'changelog' | 'changes' | 'meetings' | 'media' | 'treasury' | 'you';
-export const viewOf = (route: RouteLocationNormalizedLoaded): DashView => (typeof route.query.s === 'string' ? route.query.s as DashView : 'overview');
+export type DashView = 'project' | 'overview' | 'tasks' | 'votes' | 'inbox' | 'bounties' | 'changelog' | 'changes' | 'meetings' | 'media' | 'treasury' | 'you';
+export const viewOf = (route: RouteLocationNormalizedLoaded): DashView => (typeof route.query.project === 'string' ? 'project' : typeof route.query.s === 'string' ? route.query.s as DashView : 'overview');
+/** The project whose dashboard is open (#/?project=quiver), if any. */
+export const dashProjectOf = (route: RouteLocationNormalizedLoaded) => (typeof route.query.project === 'string' ? findProject(route.query.project) : undefined);
 export function homeSidebar(route: RouteLocationNormalizedLoaded): SideGroup[] {
   loadDash();
   const on = viewOf(route);
@@ -168,6 +170,12 @@ export function homeSidebar(route: RouteLocationNormalizedLoaded): SideGroup[] {
       item('meetings', 'Meetings', 'note'),
       item('media', 'Posts and videos', 'video'),
     ] },
+    // Each project's own dashboard, in its colour (Gavin, Dec 11): the apps
+    // moved here from the Overview's top right.
+    { id: 'projects', label: 'Projects', items: projects.map((p) => ({
+      id: `project:${p.id}`, label: p.short ?? p.label.replace('Arrow ', ''), dot: `var(--${p.accent}-9)`,
+      to: { path: '/', query: { project: p.id } }, active: route.query.project === p.id,
+    })) },
   ];
   if (inSenate.value) groups.push({ id: 'senate', label: 'Senate', items: [
     item('treasury', 'Treasury', 'chart'),
@@ -175,4 +183,30 @@ export function homeSidebar(route: RouteLocationNormalizedLoaded): SideGroup[] {
   ] });
   groups.push({ id: 'you', label: 'You', items: [item('you', 'Profile and record', 'spark')] });
   return groups;
+}
+
+// One project's dashboard ----------------------------------------------------------
+/** Everything the dashboard knows about one project, for its own view. */
+export function projectDash(id: string) {
+  const inProject = (zone: string) => projectOfZone(zone) === id;
+  const threads = threadState.threads.filter((t) => inProject(t.zone));
+  const log = changelog.filter((e) => e.project === id).sort((a, b) => b.date.localeCompare(a.date));
+  const prsOpen = activity.prs.filter((p) => p.project === id && p.state === 'open');
+  const name = findProject(id)?.short ?? findProject(id)?.label.replace('Arrow ', '') ?? id;
+  const mentions = (text: string) => new RegExp(`\\b${name}\\b`, 'i').test(text);
+  return {
+    name,
+    tasks: forMe.value.filter((x) => inProject(x.zone)),
+    bounties: id === 'quiver' ? bounties.value : [],
+    open: threads.filter(isOpen),
+    unanswered: unanswered.value.filter((t) => inProject(t.zone)),
+    decided: threads.filter((t) => t.settled).sort((a, b) => b.activeAt.localeCompare(a.activeAt)),
+    log,
+    stale: log[0] ? daysSince(log[0].date) > STALE_DAYS : false,
+    activity: changes.value.filter((c) => c.project === id),
+    prsOpen,
+    meetings: meetings.value.filter((c) => c.project === id),
+    votes: id === 'dao' ? votes.value : [],
+    support: SUPPORT.filter((m) => mentions(m.text)),
+  };
 }

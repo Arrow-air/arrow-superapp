@@ -11,13 +11,15 @@ import Icon from '../frame/Icon.vue';
 import YouPage from './YouPage.vue';
 import DashOverview from '../modules/home/DashOverview.vue';
 import DashSection from '../modules/home/DashSection.vue';
-import { loadDash, viewOf } from '../modules/home/dash';
+import DashProject from '../modules/home/DashProject.vue';
+import { dashProjectOf, loadDash, viewOf } from '../modules/home/dash';
 import { findProject, lastWorkspace } from '../frame/nav';
 import { remote } from '../lib/backend';
 import { session } from '../lib/session';
 
 const route = useRoute();
 const view = computed(() => viewOf(route));
+const dashProject = computed(() => dashProjectOf(route));
 onMounted(() => { document.title = 'Arrow'; loadDash(); });
 watch(view, () => document.querySelector('.slot')?.scrollTo(0, 0));
 
@@ -31,7 +33,7 @@ const signedOut = computed(() => remote && !session.userId);
 </script>
 
 <template>
-  <div class="view home" :class="{ flush: view === 'overview' }" :data-home-view="view">
+  <div class="view home" :class="{ flush: view === 'overview' || view === 'project' }" :data-home-view="view">
     <RouterLink v-if="resume && view === 'overview'" class="resume" :to="resume.path" data-home-resume>
       Continue in {{ resume.name }} <Icon name="chevron-right" :size="12" />
     </RouterLink>
@@ -39,6 +41,7 @@ const signedOut = computed(() => remote && !session.userId);
       <DashOverview />
       <section v-if="signedOut" class="dash join" aria-label="Join Arrow"><YouPage embedded /></section>
     </template>
+    <DashProject v-else-if="view === 'project' && dashProject" :key="dashProject.id" :project="dashProject" />
     <YouPage v-else-if="view === 'you'" embedded />
     <DashSection v-else :view="view" />
   </div>

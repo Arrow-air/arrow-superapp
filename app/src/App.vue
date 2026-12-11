@@ -14,14 +14,18 @@ import SignInDialog from './frame/SignInDialog.vue';
 import LinkWallet from './modules/wallet/LinkWallet.vue';
 import { session } from './lib/session';
 import { useWorkspace } from './frame/useWorkspace';
+import { findProject } from './frame/nav';
 
 const { route, project, tab, item } = useWorkspace();
 const inWorkspace = computed(() => !!project.value && !!tab.value);
+// A project's dashboard on Arrow's home (#/?project=quiver) wears that
+// project's colour too (Gavin, Dec 11).
+const inked = computed(() => project.value ?? (route.path === '/' && typeof route.query.project === 'string' ? findProject(route.query.project) : undefined));
 // The app you're in (Quiver, Longshot, Community, Arrow DAO) tints the frame:
 // its app tab, the active tab, the selected item.
 const accent = computed(() => {
-  const a = project.value?.accent ?? 'indigo';
-  const mark = project.value?.quietNav ? { '--nav-mark': 'var(--fg)', '--nav-mark-icon': 'var(--fg)' } : {};
+  const a = inked.value?.accent ?? 'indigo';
+  const mark = inked.value?.quietNav ? { '--nav-mark': 'var(--fg)', '--nav-mark-icon': 'var(--fg)' } : {};
   return { '--app-9': `var(--${a}-9)`, '--app-11': `var(--${a}-11)`, ...mark };
 });
 // Inside an app, Arrow's indigo becomes the app's colour across the sidebar
@@ -29,7 +33,7 @@ const accent = computed(() => {
 // stays Arrow indigo (lockup, wallet, sign in). The tokens built on indigo are
 // declared again here so they pick up the swapped scale.
 const appInk = computed(() => {
-  const a = project.value?.accent;
+  const a = inked.value?.accent;
   if (!a || a === 'indigo') return {};
   const v: Record<string, string> = {};
   for (let n = 1; n <= 12; n++) {
@@ -86,7 +90,7 @@ watch(
           <AccountBar />
         </div>
       </div>
-      <div class="body" :style="appInk" :data-app-ink="project?.accent">
+      <div class="body" :style="appInk" :data-app-ink="inked?.accent">
         <SectionSidebar />
         <div class="column">
           <PageHeader v-if="inWorkspace" />
