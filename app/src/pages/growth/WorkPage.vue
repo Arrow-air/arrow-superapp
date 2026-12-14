@@ -246,16 +246,20 @@ const flipPublic = () => setPublic(!work.public);
 
 /* The ledger (Gavin, Dec 14). */
 .ledger { margin: 14px 0 0; border: 1px solid var(--slate-a4); border-radius: 12px; background: var(--slate-a2); overflow: hidden; }
-.lrow { display: grid; grid-template-columns: minmax(0, 1fr) 120px 72px 190px; align-items: center; gap: 16px; padding: 12px 16px; }
+.lrow { display: grid; grid-template-columns: minmax(0, 1fr) 120px 84px 200px; align-items: stretch; }
+/* Each cell its own padding, with a line between columns (Gavin, Dec 14). */
+.lrow > * { display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 12px 16px; }
+.lrow > * + * { border-left: 1px solid var(--slate-a4); }
 .lrow + .lrow { border-top: 1px solid var(--slate-a2); }
 /* Every other row a shade lighter (Gavin, Dec 14). */
-.lhead { padding-block: 8px; color: var(--fg-muted); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.lhead > * { padding-block: 8px; }
+.lhead { color: var(--fg-muted); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
 .head { color: inherit; text-decoration: none; cursor: pointer; }
 .lrow.head:nth-child(odd) { background: color-mix(in oklab, var(--slate-a2) 50%, transparent); }
 .head:hover { background: var(--slate-a3); }
 .head.on { background: var(--slate-a4); box-shadow: inset 2px 0 0 var(--fg-2); }
 .head:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--focus-ring); }
-.c-work { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.lrow > .c-work { flex-direction: row; align-items: center; justify-content: flex-start; gap: 12px; }
 .lav { flex: none; }
 .ltext { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .ttl { overflow: hidden; color: var(--fg); font-size: var(--text-md); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
@@ -263,6 +267,7 @@ const flipPublic = () => setPublic(!work.public);
 .proj i { width: 7px; height: 7px; border-radius: 50%; }
 .c-stage { display: flex; flex-direction: column; gap: 2px; color: var(--fg-2); font-size: var(--text-sm); }
 .c-stage .backed { color: var(--jade-11); font-size: var(--text-xs); }
+.lrow > .num { align-items: flex-end; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .c-hrs { display: flex; flex-direction: column; color: var(--fg-2); font-size: var(--text-sm); }
 .c-worth { display: flex; flex-direction: column; gap: 1px; }
