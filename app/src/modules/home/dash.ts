@@ -10,7 +10,7 @@ import type { RouteLocationNormalizedLoaded } from 'vue-router';
 import { myProfile, type Person } from '../../lib/registry';
 import { remote } from '../../lib/backend';
 import { claimOf, loadClaims } from './claims';
-import { DEMO_PROJECTS } from '../../frame/account';
+import { DEMO_PROJECTS, DEMO_SKILLS } from '../../frame/account';
 import { session } from '../../lib/session';
 import { tasks } from '../../data/quiver';
 import activity from '../../data/generated/activity.json';
@@ -63,7 +63,8 @@ export const projectName = (zone: string) => { const p = projectOf(zone); return
 export const accentOf = (projectId: string | undefined) => `var(--${findProject(projectId ?? '')?.accent ?? 'slate'}-9)`;
 
 // You -------------------------------------------------------------------------------
-export const can = computed(() => profile.value?.profile?.can ?? []);
+// In the demo, Sleety's sample skills stand in until they pick their own.
+export const can = computed(() => profile.value?.profile?.can ?? (remote ? [] : DEMO_SKILLS));
 export const myZones = computed(() => new Set(Object.entries(ZONE_TAGS).filter(([, t]) => t.d.some((d) => can.value.includes(d))).map(([z]) => z)));
 export const whyOf = (zone: string) => (ZONE_TAGS[zone]?.d ?? []).filter((d) => can.value.includes(d)).slice(0, 3);
 

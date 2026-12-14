@@ -7,6 +7,10 @@ import { arrowRate, ethRate } from '../lib/prices';
 export const DEMO_NAME = 'Sleety';
 /** The projects they follow until they pick their own: a pane each on the Overview. */
 export const DEMO_PROJECTS = ['quiver'];
+// What the demo visitor can do until they say in the join wizard (Gavin, Dec 14:
+// "some dummy onboarding content just so I can get better test data"): a
+// mechanical designer with a printer, so the dashboard has matches to show.
+export const DEMO_SKILLS = ['Mechanical', 'CAD', '3D Printing', 'Documentation'];
 /** Their picture: a stand-in drawing (public/demo/sleety.svg). */
 export const DEMO_AVATAR = `${import.meta.env.BASE_URL}demo/sleety.svg`;
 export const contributor = {
