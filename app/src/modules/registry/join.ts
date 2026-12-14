@@ -6,6 +6,8 @@ import {
   BLURB_MAX, DISCIPLINES, blurbHasLink,
   type BuildOption, type Card, type Lane, type Link, type MapPrecision, type Person, type ProfileFields, type Tool, type Want,
 } from '../../lib/registry';
+import { remote } from '../../lib/backend';
+import { DEMO_PROJECTS } from '../../frame/account';
 
 export type StepId = 'signin' | 'build' | 'skills' | 'story' | 'place' | 'time' | 'links' | 'visibility' | 'done';
 export const STEPS: StepId[] = ['signin', 'build', 'skills', 'story', 'place', 'time', 'links', 'visibility', 'done'];
@@ -33,6 +35,8 @@ export interface JoinDraft {
   updatedAt: string;
   wants_to_build: string;
   lanes: Lane[];
+  /** The projects they follow: a pane each on their dashboard. */
+  projects: string[];
   can: string[];
   learn: string[];
   experience: string;
@@ -71,7 +75,7 @@ export const browserTz = () => { try { return Intl.DateTimeFormat().resolvedOpti
 export function blankDraft(): JoinDraft {
   return {
     v: 1, userId: null, step: 'signin', edit: false, updatedAt: new Date().toISOString(),
-    wants_to_build: '', lanes: [], can: [], learn: [], experience: '', story: '',
+    wants_to_build: '', lanes: [], projects: remote ? [] : [...DEMO_PROJECTS], can: [], learn: [], experience: '', story: '',
     city: '', country: '', mapAt: 'city', mapOn: false, tools: [], build: [], buildNotNow: false, travel: '',
     hours: '', when: [], tz: browserTz(), wants: [], never: '',
     discord: '', x: '', linkedin: '', github: '', work: [''], heard_from: '',
@@ -165,7 +169,7 @@ export function linksOf(d: JoinDraft): Link[] {
 /** What each step saves. */
 export function fieldsOf(step: StepId, d: JoinDraft): ProfileFields {
   switch (step) {
-    case 'build': return { wants_to_build: d.wants_to_build.trim(), lanes: d.lanes };
+    case 'build': return { wants_to_build: d.wants_to_build.trim(), lanes: d.lanes, projects: d.projects };
     case 'skills': return { can: d.can, learn: d.learn, experience: d.experience };
     case 'story': return { story: d.story };
     case 'place': return { city: d.city.trim() || null, country: d.country.trim() || null, map: mapOf(d), tools: d.tools, build: d.buildNotNow ? [] : d.build, travel: d.travel };
@@ -276,7 +280,7 @@ export function draftFrom(me: Person, base = blankDraft()): JoinDraft {
   return {
     ...base,
     edit: !!pr?.finished_at,
-    wants_to_build: pr?.wants_to_build ?? '', lanes: pr?.lanes ?? [], can: pr?.can ?? [], learn: pr?.learn ?? [],
+    wants_to_build: pr?.wants_to_build ?? '', lanes: pr?.lanes ?? [], projects: pr?.projects ?? base.projects, can: pr?.can ?? [], learn: pr?.learn ?? [],
     experience: pr?.experience ?? '', story: pr?.story ?? '',
     city: me.city ?? '', country: me.country ?? '',
     mapAt: me.map === 'country' ? 'country' : 'city', mapOn: me.map ? me.map !== 'off' : base.mapOn,

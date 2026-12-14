@@ -21,6 +21,8 @@ import { matchesFor, type MatchItem } from '../modules/registry/matching';
 import { DISCORD_INVITE, WELCOME_CALL, firstName } from '../modules/registry/you';
 import { BLURB_MAX, BUILD_OPTIONS, DEMO_ME, LANES, TOOLS, WANTS, myProfile, rememberJoinRef, saveProfile, type BuildOption, type Lane, type Person, type Tool, type Want } from '../lib/registry';
 import { remote } from '../lib/backend';
+import AppIcon from '../frame/AppIcon.vue';
+import { projects } from '../frame/nav';
 import { say, session, signInWithGitHub } from '../lib/session';
 import { state as threadState } from '../modules/threads/store';
 import { answers, loadAnswers } from '../modules/guide/store';
@@ -222,6 +224,9 @@ function toggleLane(l: Lane) {
   // Just following is on its own: it skips the work questions.
   else d.lanes = l === 'follow' ? ['follow'] : [...d.lanes.filter((x) => x !== 'follow'), l];
 }
+// The projects they follow (Gavin, Dec 14): one pane each on their dashboard.
+const projectOpts = projects.map((p) => ({ id: p.id, name: p.short ?? p.label.replace('Arrow ', ''), kind: p.kind, icon: p.icon, accent: p.accent }));
+const toggleProject = (id: string) => { d.projects = d.projects.includes(id) ? d.projects.filter((x) => x !== id) : [...d.projects, id]; };
 const toggleIn = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 const tools = Object.entries(TOOLS) as [Tool, string][];
 const buildOptions = Object.entries(BUILD_OPTIONS) as [BuildOption, string][];
@@ -319,6 +324,14 @@ const doneName = computed(() => firstName(me.value?.name ?? d.name));
               <span class="ic"><Icon :name="LANE_ICON[l]" :size="16" /></span>
               <span class="otext"><b>{{ LANES[l] }}</b><span>{{ LANE_HINT[l] }}</span></span>
               <span class="box"><svg v-if="d.lanes.includes(l)" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg></span>
+            </button>
+          </div>
+          <h2 class="wizq2">Which projects are you into?</h2>
+          <p class="wizsub">Each one gets its own pane on your dashboard. Change them any time.</p>
+          <div class="popts" role="group" aria-label="Projects you follow">
+            <button v-for="o in projectOpts" :key="o.id" type="button" class="popt" role="checkbox" :aria-checked="d.projects.includes(o.id)" :data-follow="o.id" :style="{ '--pc': `var(--${o.accent}-9)` }" @click="toggleProject(o.id)">
+              <span class="pic"><AppIcon :app="o.id" :icon="o.icon" active :size="14" /></span>
+              <span class="ptext"><b>{{ o.name }}</b><span>{{ o.kind }}</span></span>
             </button>
           </div>
           <p v-if="following(d)" class="why center">Just following along: we'll skip the work questions. You can add them any time from your dashboard.</p>
@@ -595,6 +608,17 @@ const doneName = computed(() => firstName(me.value?.name ?? d.name));
 
 .wtb { max-width: 620px; margin: 0 auto 18px; }
 .input.big { font-size: 15px; }
+.wizq2 { margin: 28px 0 4px; color: var(--fg); font-size: 18px; font-weight: 600; text-align: center; }
+.popts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.popt { display: inline-flex; align-items: center; gap: 9px; height: 44px; padding: 0 14px 0 7px; border: 1px solid var(--border); border-radius: 12px; background: var(--slate-a2); color: inherit; font: inherit; cursor: pointer; }
+.popt:hover { border-color: var(--slate-a7); }
+.popt .pic { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 8px; background: var(--slate-a3); color: var(--fg-2); }
+.popt .ptext { display: flex; flex-direction: column; text-align: left; line-height: 1.2; }
+.popt b { color: var(--fg); font-size: 13.5px; font-weight: 500; }
+.popt .ptext span { color: var(--fg-muted); font-size: var(--text-xs); }
+/* Picked: the project's own colour. */
+.popt[aria-checked='true'] { border-color: var(--pc); background: color-mix(in oklab, var(--pc) 14%, transparent); }
+.popt[aria-checked='true'] .pic { background: var(--pc); color: #fff; }
 .opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .opt { display: flex; align-items: flex-start; gap: 12px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--slate-a2); color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .opt:hover { border-color: var(--slate-a7); }

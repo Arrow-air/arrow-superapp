@@ -9,6 +9,7 @@ import { computed, ref } from 'vue';
 import type { RouteLocationNormalizedLoaded } from 'vue-router';
 import { myProfile, type Person } from '../../lib/registry';
 import { remote } from '../../lib/backend';
+import { DEMO_PROJECTS } from '../../frame/account';
 import { session } from '../../lib/session';
 import { tasks } from '../../data/quiver';
 import activity from '../../data/generated/activity.json';
@@ -191,6 +192,15 @@ export function homeSidebar(route: RouteLocationNormalizedLoaded): SideGroup[] {
 
 // One project's dashboard ----------------------------------------------------------
 /** Everything the dashboard knows about one project, for its own view. */
+// The projects you follow (Gavin, Dec 14), a pane each on the Overview, as
+// picked when joining or editing your profile. In the demo, Sleety follows
+// Quiver until they pick for themselves.
+export const myProjects = computed(() => {
+  const picked = profile.value?.profile?.projects;
+  const ids = picked ?? (remote ? [] : DEMO_PROJECTS);
+  return projects.filter((p) => ids.includes(p.id));
+});
+
 export function projectDash(id: string) {
   const inProject = (zone: string) => projectOfZone(zone) === id;
   const threads = threadState.threads.filter((t) => inProject(t.zone));

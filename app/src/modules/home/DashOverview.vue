@@ -11,19 +11,22 @@ import AppIcon from '../../frame/AppIcon.vue';
 import { Tag } from '../../frame/kit';
 import { findProject } from '../../frame/nav';
 import { greeting, firstName } from '../registry/you';
-import { DEMO_NAME } from '../../frame/account';
+import { DEMO_AVATAR, DEMO_NAME } from '../../frame/account';
+import { session } from '../../lib/session';
+import { usePictureColor } from '../../lib/avatarColor';
 import { remote } from '../../lib/backend';
 import { shortDate } from '../../data/quiver';
 import { tally, until } from '../governance/governance';
 import { inSenate } from '../senate';
 import {
-  accentOf, rowSource, bounties, bountyTotal, can, changes, forMe, inboxCount, meetings, profile, projectOf, toReview, toVote,
+  accentOf, rowSource, myProjects, bounties, bountyTotal, can, changes, forMe, inboxCount, meetings, profile, projectOf, toReview, toVote,
   treasuryHeld, unanswered, usd, votes, whyOf, supportLanes, toArrow, arrowShort, rateNote, treasuryArrow, treasuryArrowUsd, holdingUsd, usdShort,
 } from './dash';
 import { usePrices } from '../../lib/prices';
 import { POSTS, TREASURY, VIDEOS } from './samples';
 import ChangeThumb from './ChangeThumb.vue';
 import FrameCard from '../../frame/FrameCard.vue';
+import DashProjectPane from './DashProjectPane.vue';
 import { projectLogs } from './dash';
 import { ago, longDate } from '../../data/changelog';
 
@@ -31,6 +34,10 @@ usePrices();
 // Signed in, their own first name; in the demo, the demo user's (Sleety).
 const helloName = computed(() => firstName(profile.value?.name ?? '') || (remote ? '' : DEMO_NAME));
 const hello = computed(() => `${greeting()}${helloName.value ? `, ${helloName.value}` : ''}`);
+// Your picture, and its colour on the first pane (Gavin, Dec 14): GitHub's
+// picture when signed in, Sleety's stand-in in the demo.
+const picture = computed(() => (remote ? session.member?.avatar_url ?? null : DEMO_AVATAR));
+const me = usePictureColor(picture);
 const ink = (accent: string) => (accent === 'amber' ? 'rgba(48, 30, 0, 0.88)' : 'rgba(255, 255, 255, 0.96)');
 const glass = (accent: string) => ({ '--a9': `var(--${accent}-9)`, '--ink': ink(accent) });
 
@@ -84,8 +91,9 @@ const latestCall = computed(() => meetings.value[0]);
        (Gavin, Dec 11): what's waiting on you; your work and the vote; what
        each project shipped; and what's going on around Arrow. -->
   <div class="ov" data-home-overview>
-    <div class="pane">
+    <div class="pane mine" :class="{ tinted: !!me }" :style="me ? { '--me': me } : undefined" :data-me-color="me ?? undefined">
       <header class="hero">
+        <img v-if="picture" class="me-pic" :src="picture" alt="" />
         <div class="hi">
           <h1 class="title" data-home-hello>{{ hello }}</h1>
           <p class="sum">{{ summary }}</p>
@@ -102,6 +110,7 @@ const latestCall = computed(() => meetings.value[0]);
       </section>
     </div>
 
+    <DashProjectPane v-for="mp in myProjects" :key="mp.id" :project="mp" />
     <div class="pane" aria-labelledby="work-h">
       <header class="ph"><div><h2 id="work-h">Your work and votes</h2><p>Work you can pick up, and the decision in front of the DAO.</p></div></header>
       <div class="cols">
@@ -220,7 +229,14 @@ const latestCall = computed(() => meetings.value[0]);
 
 
 /* The greeting. The apps are in the sidebar's Projects group (Gavin, Dec 11). */
-.hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+.hero { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.hi { flex: 1; min-width: 0; }
+.me-pic { width: 56px; height: 56px; flex: none; border-radius: 16px; object-fit: cover; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.25), 0 1px 2px rgb(0 0 0 / 0.2); }
+/* The first pane in the colour of your picture: a wash, strongest at the top. */
+.pane.mine.tinted {
+  --pane: color-mix(in oklab, var(--slot-bg) 90%, var(--me));
+  background: linear-gradient(180deg, color-mix(in oklab, var(--slot-bg) 76%, var(--me)), color-mix(in oklab, var(--slot-bg) 90%, var(--me)) 70%);
+}
 .title { margin: 0; color: var(--fg); font-size: 30px; font-weight: var(--weight-title); letter-spacing: -0.02em; }
 .sum { margin: 6px 0 0; max-width: 620px; color: var(--fg-2); font-size: var(--text-read); line-height: 1.5; }
 

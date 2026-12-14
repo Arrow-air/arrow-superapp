@@ -6,7 +6,7 @@ import Menu from './Menu.vue';
 import WalletDrawer from './WalletDrawer.vue';
 import NotificationsBell from './NotificationsBell.vue';
 import logomark from '../assets/arrow-logomark-white.svg';
-import { balanceShow, contributor, formatMoney, quote, quoteValue, type BalanceShow, type Quote } from './account';
+import { DEMO_AVATAR, balanceShow, contributor, formatMoney, quote, quoteValue, type BalanceShow, type Quote } from './account';
 import { arrowLine, arrowRate, ethLine, ethRate, since, usd, usePrices, type Rate } from '../lib/prices';
 import { arrowAmount, myArrow, myLinks } from '../modules/wallet/wallet';
 import Avatar from '../modules/threads/Avatar.vue';
@@ -149,7 +149,7 @@ const dashLabel = computed(() => (onDashboard.value ? `Back to ${backTo.value.la
         </template>
         <template v-else>
           <span class="avatar" aria-hidden="true">
-            {{ contributor.name.slice(0, 1) }}
+            <img :src="DEMO_AVATAR" alt="" />
             <span class="status" title="Wallet connected"></span>
           </span>
           <span class="hide-sm">{{ contributor.name }}</span>
@@ -257,6 +257,7 @@ const dashLabel = computed(() => (onDashboard.value ? `Back to ${backTo.value.la
   font-weight: 700;
   text-shadow: 0 1px 0 rgb(255 255 255 / 0.2);
 }
+.avatar img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 .status {
   position: absolute;
   right: -2px;

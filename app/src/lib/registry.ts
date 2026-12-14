@@ -98,6 +98,8 @@ export interface Profile {
   links: Link[];
   blurb: string | null;
   map_disciplines: string[];
+  /** The projects they follow (project ids from frame/nav), one dashboard pane each. */
+  projects?: string[];
   agent_drafted: boolean;
   updated_at: string;
   finished_at: string | null;
@@ -200,6 +202,7 @@ export type ProfileFields = Partial<{
   tz: string | null; map: MapPrecision; wants_to_build: string; lanes: Lane[]; can: string[]; learn: string[]; experience: string;
   story: string; tools: Tool[]; build: BuildOption[]; travel: string; hours: string; availability: string; wants: Want[]; never: string;
   links: Link[]; heard_from: string; blurb: string; map_disciplines: string[]; call_ok: boolean; call_windows: string; agent_drafted: boolean;
+  projects: string[];
 }>;
 
 export interface NewPerson {
@@ -298,8 +301,11 @@ export async function myProfile(): Promise<Person | null> {
 export async function saveProfile(fields: ProfileFields, finish = false): Promise<Person> {
   if (!remote) return demoSave(fields, finish);
   const ref = joinRef();
-  const r = await rpc<Person>('sa_save_profile', { p_profile: ref && !fields.ref ? { ...fields, ref } : fields, p_finish: finish });
+  // Projects have their own function (20261214100000), after the profile exists.
+  const { projects, ...rest } = fields;
+  const r = await rpc<Person>('sa_save_profile', { p_profile: ref && !rest.ref ? { ...rest, ref } : rest, p_finish: finish });
   forgetJoinRef();
+  if (projects !== undefined && r.profile) r.profile.projects = await rpc<string[]>('sa_set_projects', { p_projects: projects });
   return r;
 }
 

@@ -12,7 +12,7 @@ import YouPage from './YouPage.vue';
 import DashOverview from '../modules/home/DashOverview.vue';
 import DashSection from '../modules/home/DashSection.vue';
 import DashProject from '../modules/home/DashProject.vue';
-import { dashProjectOf, loadDash, viewOf } from '../modules/home/dash';
+import { dashProjectOf, loadDash, reloadProfile, viewOf } from '../modules/home/dash';
 import { findProject, lastWorkspace } from '../frame/nav';
 import { remote } from '../lib/backend';
 import { session } from '../lib/session';
@@ -20,7 +20,9 @@ import { session } from '../lib/session';
 const route = useRoute();
 const view = computed(() => viewOf(route));
 const dashProject = computed(() => dashProjectOf(route));
-onMounted(() => { document.title = 'Arrow'; loadDash(); });
+// Back from editing your profile, the dashboard follows what you changed
+// (the projects you follow, your skills).
+onMounted(() => { document.title = 'Arrow'; loadDash(); if (!remote || session.userId) void reloadProfile(); });
 watch(view, () => document.querySelector('.slot')?.scrollTo(0, 0));
 
 // Where they were last, to pick up from.

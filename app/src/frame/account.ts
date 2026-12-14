@@ -5,6 +5,10 @@ import { arrowRate, ethRate } from '../lib/prices';
 // wallets plug in later; until then nothing here should look like a balance.
 // The demo's signed-in user, so it reads as someone's own (Gavin, Dec 14).
 export const DEMO_NAME = 'Sleety';
+/** The projects they follow until they pick their own: a pane each on the Overview. */
+export const DEMO_PROJECTS = ['quiver'];
+/** Their picture: a stand-in drawing (public/demo/sleety.svg). */
+export const DEMO_AVATAR = `${import.meta.env.BASE_URL}demo/sleety.svg`;
 export const contributor = {
   name: DEMO_NAME,
   handle: 'Demo visitor · no wallet linked',
