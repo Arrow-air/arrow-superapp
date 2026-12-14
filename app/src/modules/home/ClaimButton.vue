@@ -10,16 +10,21 @@ import { claim, claimOf, mine, release, timeLeft, type ClaimKind } from './claim
 // Free: a quiet button. Yours: your picture, the time left, and Let go.
 // Someone else's: their picture and name, so nobody doubles up.
 // `compact` shows only who's on it, for the Overview's cards.
-const props = defineProps<{ kind: ClaimKind; refId: string; compact?: boolean }>();
+const props = defineProps<{ kind: ClaimKind; refId: string; compact?: boolean; title?: string; project?: string }>();
+// Done it? Log it on the Work board (Gavin, Dec 14), as upkeep, already titled.
+const VERB: Record<ClaimKind, string> = { thread: 'Answered', support: 'Answered', review: 'Reviewed' };
+const logTo = computed(() => ({ path: '/', query: { s: 'work', log: props.kind, title: `${VERB[props.kind]} ${props.title ?? props.refId}`, ...(props.project ? { in: props.project } : {}) } }));
 const c = computed(() => claimOf(props.kind, props.refId));
 const isMine = computed(() => mine(c.value));
 const who = computed(() => (c.value ? person(c.value.by)?.name ?? 'Someone' : ''));
+import { trusted } from '../growth/work';
 </script>
 
 <template>
   <span v-if="isMine" class="clm on mine" :data-claim="`${kind}:${refId}`" data-claim-state="mine">
     <img v-if="!remote" class="pic" :src="DEMO_AVATAR" alt="" /><Avatar v-else id="me" :size="16" />
     <span>You're on it<template v-if="!compact"> · {{ timeLeft(c!) }}</template></span>
+    <RouterLink v-if="!compact && trusted" class="let" :to="logTo" data-claim-log>Log it</RouterLink>
     <button v-if="!compact" type="button" class="let" @click="release(kind, refId)">Let go</button>
   </span>
   <span v-else-if="c" class="clm on" :data-claim="`${kind}:${refId}`" data-claim-state="taken" :title="`${who} claimed this; ${timeLeft(c)}`">
@@ -42,4 +47,5 @@ const who = computed(() => (c.value ? person(c.value.by)?.name ?? 'Someone' : ''
 .pic { width: 16px; height: 16px; border-radius: 50%; object-fit: cover; }
 .let { margin-left: 2px; padding: 0 0 0 8px; border: 0; border-left: 1px solid color-mix(in oklab, var(--jade-9) 35%, transparent); background: none; color: inherit; font: inherit; cursor: pointer; opacity: 0.85; }
 .let:hover { opacity: 1; text-decoration: underline; }
+a.let { text-decoration: none; }
 </style>

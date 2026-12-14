@@ -59,8 +59,9 @@ const focus = computed(() => [
     sub: toVote.value[0] ? `Next closes ${until(toVote.value[0].p.endsAt)}` : votes.value.length ? `${votes.value.length} opening soon` : 'Nothing open', cta: 'Vote', to: { path: '/', query: { s: 'votes' } } },
   { id: 'inbox', accent: 'jade', icon: 'help' as const, n: String(inboxCount.value), label: 'Support',
     sub: `DMs, Discord and social questions, and ${unanswered.value.length} unanswered threads`, cta: 'Answer', to: { path: '/', query: { s: 'inbox' } } },
-  { id: 'bounties', accent: 'amber', icon: 'coin' as const, n: arrowShort(toArrow(bountyTotal.value)), unit: 'ARROW', label: 'In open bounties',
-    sub: `≈ ${usd(bountyTotal.value)} · ${bounties.value.length} claimable`, cta: 'Claim one', to: { path: '/', query: { s: 'bounties' } } },
+  // The Work board in place of bounties (Gavin, Dec 14): log what you did, paid after the weekly review.
+  { id: 'work', accent: 'amber', icon: 'check-square' as const, n: String(toReview.value), label: 'On the Work board',
+    sub: toReview.value === 1 ? '1 entry for this week\'s review' : `${toReview.value} entries for this week's review`, cta: 'Log your work', unit: undefined as string | undefined, to: { path: '/', query: { s: 'work' } } },
 ]);
 
 // The live vote, with its count so far.
@@ -208,7 +209,7 @@ const latestCall = computed(() => meetings.value[0]);
             </span>
             <a class="atext" :href="r.url" target="_blank" rel="noopener">{{ r.title }}</a>
             <span class="awhen">waiting {{ waitedFor(r.waited) }} · {{ r.size }}</span>
-            <ClaimButton kind="review" :ref-id="r.key" />
+            <ClaimButton kind="review" :ref-id="r.key" :title="`${r.repo} #${r.number}`" :project="r.project" />
           </div>
           <p v-if="!reviewsWaiting.length" class="sempty">Every open pull request has a reviewer.</p>
         </FrameCard>

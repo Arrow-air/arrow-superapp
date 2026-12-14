@@ -153,7 +153,7 @@ export const holdingUsd = (h: { asset: string; amount: string; usd: number }) =>
 export const toReview = computed(() => growthWork.items.filter((w) => w.review === 'waiting').length);
 
 // The sidebar -----------------------------------------------------------------------
-export type DashView = 'project' | 'overview' | 'tasks' | 'votes' | 'inbox' | 'reviews' | 'bounties' | 'changelog' | 'changes' | 'meetings' | 'media' | 'treasury' | 'you';
+export type DashView = 'project' | 'overview' | 'tasks' | 'votes' | 'inbox' | 'reviews' | 'work' | 'bounties' | 'changelog' | 'changes' | 'meetings' | 'media' | 'treasury' | 'you';
 export const viewOf = (route: RouteLocationNormalizedLoaded): DashView => (typeof route.query.project === 'string' ? 'project' : typeof route.query.s === 'string' ? route.query.s as DashView : 'overview');
 /** The project whose dashboard is open (#/?project=quiver), if any. */
 export const dashProjectOf = (route: RouteLocationNormalizedLoaded) => (typeof route.query.project === 'string' ? findProject(route.query.project) : undefined);
@@ -169,8 +169,10 @@ export function homeSidebar(route: RouteLocationNormalizedLoaded): SideGroup[] {
       item('tasks', 'For you', 'wrench', forMe.value.length),
       item('votes', 'Votes', 'ballot', toVote.value.length),
       item('inbox', 'Support', 'help', inboxCount.value),
-      item('bounties', 'Bounties', 'coin', bounties.value.length),
+      // The Work board (Gavin, Dec 14): retroactive pay, ahead of bounties.
+      item('work', 'Work board', 'check-square', toReview.value),
       item('reviews', 'Reviews', 'branch', reviewsWaiting.value.length),
+      item('bounties', 'Bounties', 'coin', bounties.value.length),
     ] },
     { id: 'arrow', label: 'Across Arrow', items: [
       item('changelog', 'Changelog', 'log', recentChanges),
@@ -187,7 +189,6 @@ export function homeSidebar(route: RouteLocationNormalizedLoaded): SideGroup[] {
   ];
   if (inSenate.value) groups.push({ id: 'senate', label: 'Senate', items: [
     item('treasury', 'Treasury', 'chart'),
-    { id: 'dash:review', label: 'Work to review', icon: 'check-square', to: '/growth/work', active: false, count: toReview.value || undefined },
   ] });
   groups.push({ id: 'you', label: 'You', items: [item('you', 'Profile and record', 'spark')] });
   return groups;

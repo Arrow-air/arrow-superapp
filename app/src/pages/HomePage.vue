@@ -11,6 +11,7 @@ import Icon from '../frame/Icon.vue';
 import YouPage from './YouPage.vue';
 import DashOverview from '../modules/home/DashOverview.vue';
 import DashSection from '../modules/home/DashSection.vue';
+import WorkPage from './growth/WorkPage.vue';
 import DashProject from '../modules/home/DashProject.vue';
 import { dashProjectOf, loadDash, reloadProfile, viewOf } from '../modules/home/dash';
 import { findProject, lastWorkspace } from '../frame/nav';
@@ -45,6 +46,7 @@ const signedOut = computed(() => remote && !session.userId);
     </template>
     <DashProject v-else-if="view === 'project' && dashProject" :key="dashProject.id" :project="dashProject" />
     <YouPage v-else-if="view === 'you'" embedded />
+    <WorkPage v-else-if="view === 'work'" embedded />
     <DashSection v-else :view="view" />
   </div>
 </template>
