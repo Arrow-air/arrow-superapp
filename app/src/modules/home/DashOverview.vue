@@ -277,6 +277,16 @@ const latestCall = computed(() => meetings.value[0]);
   --fg-faint: color-mix(in oklab, var(--fg) 60%, var(--me-bg));
 }
 /* The page's "Continue in" link sits on the card: a dark ink there too. */
+/* "Waiting on you" and its cards on a band a shade darker, edge to edge,
+   from midway between the greeting and the heading (Gavin, Dec 14: "subtle
+   differentiation between the top and bottom half"). */
+.pane.mine.tinted { position: relative; isolation: isolate; overflow: hidden; }
+.pane.mine.tinted .ph { position: relative; }
+.pane.mine.tinted .ph::before {
+  content: ''; position: absolute; z-index: -1; inset: calc(var(--band-gap, 38px) / -2) -100vw -100vh;
+  border-top: 1px solid oklch(from var(--me-bg) calc(l - 0.05) c h);
+  background: oklch(from var(--me-bg) calc(l - 0.035) c h);
+}
 /* The cards' links in the dark text; the icons carry the colour. */
 .pane.mine.tinted .fcta { color: var(--fg); }
 :global(.home:has(.pane.mine.tinted) > .resume) { color: rgb(0 0 0 / 0.62); }
