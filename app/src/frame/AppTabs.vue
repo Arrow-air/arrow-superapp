@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import AppIcon from './AppIcon.vue';
 import Menu from './Menu.vue';
 import ProjectSwitcher from './ProjectSwitcher.vue';
-import { projects } from './nav';
+import { findProject, projects } from './nav';
 import { useWorkspace } from './useWorkspace';
 import { projectPath } from './switchProject';
 
@@ -14,13 +14,20 @@ import { projectPath } from './switchProject';
 // search (Gavin, Dec 9).
 // Switching lands on the same page when the other app has it.
 const router = useRouter();
+const route = useRoute();
 const { project, tab, item } = useWorkspace();
-const items = computed(() => projects.map((p) => ({ id: p.id, label: short(p.id), note: p.kind })));
+// All, first (Gavin, Dec 14): the home Overview, a little of every project.
+const ALL = 'all';
+const items = computed(() => [{ id: ALL, label: 'All', note: 'Overview', sep: true }, ...projects.map((p) => ({ id: p.id, label: short(p.id), note: p.kind }))]);
+const current = computed(() => shown.value?.id ?? (route.path === '/' ? ALL : undefined));
 const byId = (id: string) => projects.find((p) => p.id === id)!;
-const accent = computed(() => project.value?.accent ?? 'slate');
+// On a project's dashboard (#/?project=quiver) the button names that project.
+const shown = computed(() => project.value ?? (route.path === '/' && typeof route.query.project === 'string' ? findProject(route.query.project) : undefined));
+const accent = computed(() => shown.value?.accent ?? 'indigo');
 const short = (id?: string) => { const p = projects.find((x) => x.id === id); return p ? p.short ?? p.label.replace('Arrow ', '') : ''; };
 
 function go(id: string) {
+  if (id === ALL) { router.push('/'); return; }
   if (id === project.value?.id) return;
   const to = projectPath(id, tab.value, item.value);
   if (to) router.push(to);
@@ -28,29 +35,32 @@ function go(id: string) {
 </script>
 
 <template>
-  <nav class="apps" :class="{ split: !!(project && tab && project.versions.length > 0) }" aria-label="Apps">
+  <nav class="apps" :class="{ split: !!(project && tab && project.versions.length > 0) }" aria-label="Projects">
     <!-- The app you're in, opening the list of apps. -->
-    <Menu :items="items" :current="project?.id" @select="go">
+    <Menu :items="items" :current="current" @select="go">
       <template #trigger="{ open, toggle }">
         <button
           class="app on"
           type="button"
           aria-haspopup="menu"
           :aria-expanded="open"
-          :aria-label="project ? `App: ${project.label}. Switch app` : 'Switch app'"
-          :data-app="project?.id"
+          :aria-label="shown ? `Project: ${shown.label}. Switch project` : 'All projects. Switch project'"
+          :data-app="shown?.id"
           data-app-menu
           :style="{ '--a9': `var(--${accent}-9)`, '--a11': `var(--${accent}-11)` }"
           @click="toggle"
         >
-          <span class="tile"><AppIcon :app="project?.id ?? ''" :icon="project?.icon ?? 'grid'" active :size="13" /></span>
-          <span>{{ project ? short(project.id) : 'Apps' }}</span>
+          <span class="tile"><AppIcon :app="shown?.id ?? ''" :icon="shown?.icon ?? 'grid'" active :size="13" /></span>
+          <span>{{ shown ? short(shown.id) : 'All projects' }}</span>
           <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
         </button>
       </template>
       <!-- Each app's tile: grey, lit in its colour on hover and for the app you're in. -->
       <template #lead="{ item: o }">
-        <span class="tile mi" :data-app="o.id" :style="{ '--a9': `var(--${byId(o.id).accent}-9)` }" aria-hidden="true">
+        <span v-if="o.id === ALL" class="tile mi" data-app="all" style="--a9: var(--indigo-9)" aria-hidden="true">
+          <AppIcon app="" icon="grid" active :size="13" />
+        </span>
+        <span v-else class="tile mi" :data-app="o.id" :style="{ '--a9': `var(--${byId(o.id).accent}-9)` }" aria-hidden="true">
           <AppIcon :app="o.id" :icon="byId(o.id).icon" active :size="13" />
         </span>
       </template>

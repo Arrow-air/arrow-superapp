@@ -3,7 +3,7 @@ import { onBeforeUnmount, ref } from 'vue';
 
 // A popover list anchored to its trigger. Items with `to` are router links,
 // the rest emit `select`. Shared by the pickers and the breadcrumb.
-export interface MenuItem { id: string; label: string; hint?: string; to?: string; note?: string; dot?: string; tag?: string }
+export interface MenuItem { id: string; label: string; hint?: string; to?: string; note?: string; dot?: string; tag?: string; sep?: boolean }
 defineProps<{ items: MenuItem[]; current?: string; align?: 'start' | 'end' }>();
 const emit = defineEmits<{ select: [id: string] }>();
 
@@ -30,7 +30,7 @@ function choose(id: string) {
   <div ref="root" class="menu-root">
     <slot name="trigger" :open="open" :toggle="() => (open = !open)" />
     <ul v-if="open" class="menu" :class="align" role="menu">
-      <li v-for="o in items" :key="o.id" role="none">
+      <li v-for="o in items" :key="o.id" role="none" :class="{ sep: o.sep }">
         <RouterLink
           v-if="o.to"
           :to="o.to"
@@ -98,6 +98,8 @@ function choose(id: string) {
   box-shadow: var(--shadow);
 }
 .menu.end { left: auto; right: 0; }
+/* A line under an item that heads the rest (the Apps menu's All). */
+.menu > li.sep { margin-bottom: var(--space-1); padding-bottom: var(--space-1); border-bottom: 1px solid var(--border-soft); }
 /* Extra controls under the items (the balance menu's Show switch). */
 .menu-foot { margin: var(--space-1) calc(-1 * var(--space-1)) 0; padding: var(--space-2) var(--space-2) var(--space-1); border-top: 1px solid var(--border-soft); }
 .menu-item {
