@@ -157,26 +157,35 @@ const flipPublic = () => setPublic(!work.public);
           </template>
         </Menu>
       </div>
-      <ul v-if="rows.length" class="list">
-        <li v-for="w in rows" :key="w.id" class="row" :class="{ on: route.query.work === w.id }" :data-work="w.id">
-          <RouterLink class="head" :to="{ query: { ...route.query, work: w.id } }">
-            <span class="ttl"><span class="ptab" :style="{ '--c': `var(--${place(w.project).accent}-9)` }"><AppIcon v-if="w.project !== ARROW_WIDE" :app="w.project" :icon="findProject(w.project)?.icon ?? 'grid'" :size="11" /><Icon v-else name="grid" :size="11" />{{ place(w.project).label }}</span>{{ w.title }}</span>
-            <span class="meta">
-              <span class="who"><Avatar :id="w.by" :size="16" />{{ nameOf(w.by) }}</span>
-              <span class="stage" :data-stage="w.stage">{{ STAGE_LABEL[w.stage] }}</span>
-              <span>{{ KIND_LABEL[w.kind] }}</span>
-              <span v-if="w.hours">{{ w.hours }} h</span>
-              <span v-if="w.expense">+ {{ money(w.expense) }} expenses</span>
-              <span v-if="w.backed" class="backed" data-backed><Icon name="check-circle" :size="12" />Backed</span>
-              <span v-if="isSample(w)" class="sample">Sample</span>
+      <!-- A ledger, each row led by the person (Gavin, Dec 14: "I like the ledger ... and the person led"). -->
+      <div v-if="rows.length" class="ledger" role="table" aria-label="Work entries" data-work-ledger>
+        <div class="lrow lhead" role="row"><span role="columnheader" class="c-work">Work</span><span role="columnheader">Stage</span><span role="columnheader" class="num">Hours</span><span role="columnheader" class="num">Worth</span></div>
+        <RouterLink v-for="w in rows" :key="w.id" class="lrow head" :class="{ on: route.query.work === w.id }" role="row" :to="{ query: { ...route.query, work: w.id } }" :data-work="w.id">
+          <span class="c-work" role="cell">
+            <Avatar :id="w.by" :size="30" class="lav" />
+            <span class="ltext">
+              <span class="ttl">{{ w.title }}</span>
+              <span class="meta">
+                <span class="who">{{ nameOf(w.by) }}</span>
+                <span class="proj"><i :style="{ background: `var(--${place(w.project).accent}-9)` }" />{{ place(w.project).label }}</span>
+                <span>{{ KIND_LABEL[w.kind] }}</span>
+                <span v-if="isSample(w)" class="sample">Sample</span>
+              </span>
             </span>
-            <span class="val">
-              <template v-if="w.paid"><b>Level {{ w.paid.level }}</b>{{ money(w.paid.usdc) }} + {{ arrowN(w.paid.arrow) }} ARROW</template>
-              <template v-else-if="expect(w)">{{ expect(w) }}</template>
-            </span>
-          </RouterLink>
-        </li>
-      </ul>
+          </span>
+          <span class="c-stage" role="cell">
+            <span class="stage" :data-stage="w.stage">{{ STAGE_LABEL[w.stage] }}</span>
+            <span v-if="w.backed" class="backed" data-backed>Backed</span>
+          </span>
+          <span class="num c-hrs" role="cell">{{ w.hours ? `${w.hours} h` : '–' }}<small v-if="w.expense">+ {{ money(w.expense) }}</small></span>
+          <span class="num c-worth" role="cell">
+            <template v-if="w.paid"><b>{{ money(w.paid.usdc) }} + {{ arrowN(w.paid.arrow) }} ARROW</b><small>Paid · level {{ w.paid.level }}</small></template>
+            <template v-else-if="w.hours && w.suggest"><b>≈ {{ money(w.hours * RATE[w.suggest]) }}</b><small>level {{ w.suggest }}</small></template>
+            <template v-else-if="w.hours"><b>{{ money(w.hours * RATE[1]) }}–{{ money(w.hours * RATE[5]) }}</b><small>by level</small></template>
+            <template v-else><small>No hours yet</small></template>
+          </span>
+        </RouterLink>
+      </div>
       <p v-else class="empty">{{ tab === 'mine' ? 'You haven\'t logged anything yet.' : tab === 'waiting' ? 'Nothing waiting for the next review.' : `Nothing ${TABS.find((t) => t.id === tab)!.label.toLowerCase()}.` }}</p>
     </template>
 
@@ -205,10 +214,7 @@ const flipPublic = () => setPublic(!work.public);
 .fld select { width: 100%; height: 38px; padding: 0 10px; border: 1px solid var(--slate-a5); border-radius: 8px; background: var(--bg); color: var(--fg); font: inherit; font-size: var(--text-base); }
 .expect { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); line-height: 1.55; }
 .expect b { color: var(--fg); font-weight: 500; }
-.ptab { display: inline-flex; align-items: center; gap: 5px; margin-right: 9px; padding: 1px 7px; border-radius: 5px; background: color-mix(in oklab, var(--c) 18%, transparent); color: color-mix(in oklab, var(--c) 55%, var(--fg)); font-size: var(--text-xs); font-weight: 500; vertical-align: 2px; }
 .backed { display: inline-flex; align-items: center; gap: 4px; color: var(--jade-11); }
-.val b { display: block; color: var(--fg); font-weight: 500; text-align: right; }
-.val { text-align: right; font-size: var(--text-sm); }
 .seg small { color: var(--fg-faint); font-size: var(--text-xs); }
 .tick { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-2); font-size: var(--text-sm); }
 .view-head .btn { flex: none; white-space: nowrap; }
@@ -237,15 +243,32 @@ const flipPublic = () => setPublic(!work.public);
 .tn { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--slate-a3); font-size: var(--text-xs); font-weight: 500; }
 [aria-pressed='true'] .tn { background: var(--slate-a4); }
 
-/* Each entry its own card (Gavin, Dec 14: "only a faint underline between them"). */
-.list { display: flex; flex-direction: column; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
-.row { border: 1px solid var(--slate-a4); border-radius: 10px; background: var(--slate-a2); transition: border-color 120ms; }
-.row:hover { border-color: var(--slate-a6); }
-.row.on { border-color: var(--slate-a7); background: var(--slate-a3); }
-.head { display: grid; text-decoration: none; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; width: 100%; padding: 13px 16px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.head:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }
-.ttl { color: var(--fg); font-size: var(--text-md); font-weight: 500; }
-.val { grid-row: 1 / span 2; grid-column: 2; align-self: center; color: var(--fg-2); font-variant-numeric: tabular-nums; }
+/* The ledger (Gavin, Dec 14). */
+.ledger { margin: 14px 0 0; border: 1px solid var(--slate-a4); border-radius: 12px; background: var(--slate-a2); overflow: hidden; }
+.lrow { display: grid; grid-template-columns: minmax(0, 1fr) 120px 72px 190px; align-items: center; gap: 16px; padding: 12px 16px; }
+.lrow + .lrow { border-top: 1px solid var(--slate-a3); }
+.lhead { padding-block: 8px; color: var(--fg-muted); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.head { color: inherit; text-decoration: none; cursor: pointer; }
+.head:hover { background: var(--slate-a2); }
+.head.on { background: var(--slate-a3); box-shadow: inset 2px 0 0 var(--fg-2); }
+.head:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--focus-ring); }
+.c-work { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.lav { flex: none; }
+.ltext { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ttl { overflow: hidden; color: var(--fg); font-size: var(--text-md); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.proj { display: inline-flex; align-items: center; gap: 5px; }
+.proj i { width: 7px; height: 7px; border-radius: 50%; }
+.c-stage { display: flex; flex-direction: column; gap: 2px; color: var(--fg-2); font-size: var(--text-sm); }
+.c-stage .backed { color: var(--jade-11); font-size: var(--text-xs); }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+.c-hrs { display: flex; flex-direction: column; color: var(--fg-2); font-size: var(--text-sm); }
+.c-worth { display: flex; flex-direction: column; gap: 1px; }
+.c-worth b { color: var(--fg); font-size: var(--text-base); font-weight: 500; }
+.num small { color: var(--fg-faint); font-size: var(--text-xs); }
+@media (max-width: 720px) {
+  .lrow { grid-template-columns: minmax(0, 1fr) auto; }
+  .lhead, .c-stage, .c-hrs { display: none; }
+}
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--fg-muted); font-size: var(--text-sm); }
 .who { display: inline-flex; align-items: center; gap: 5px; color: var(--fg-2); }
 .stage::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--fg-faint); vertical-align: 1px; }
