@@ -3,8 +3,10 @@ import { arrowRate, ethRate } from '../lib/prices';
 
 // The demo visitor: no account, no wallet linked, no history. Identity and
 // wallets plug in later; until then nothing here should look like a balance.
+// The demo's signed-in user, so it reads as someone's own (Gavin, Dec 14).
+export const DEMO_NAME = 'Sleety';
 export const contributor = {
-  name: 'You',
+  name: DEMO_NAME,
   handle: 'Demo visitor · no wallet linked',
   address: '',
   arrow: 0,

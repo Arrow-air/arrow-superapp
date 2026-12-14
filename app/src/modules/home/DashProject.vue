@@ -92,15 +92,15 @@ const stats = computed(() => {
       <header class="ph"><div><h2 id="work-h">Your work in {{ d.name }}</h2><p>Tasks that fit what you can do, open bounties, and questions nobody has answered.</p></div></header>
       <div class="duo">
         <FrameCard :title="d.bounties.length && !d.tasks.length ? 'Open bounties' : 'Tasks for you'" :head-to="{ path: '/', query: { s: d.tasks.length ? 'tasks' : 'bounties' } }" more="All" pad="6px">
-          <a v-for="{ t, zone } in d.tasks.slice(0, 5)" :key="t.id" class="trow" :href="t.url" target="_blank" rel="noopener">
+          <RouterLink v-for="{ t, zone } in d.tasks.slice(0, 5)" :key="t.id" class="trow" :to="{ query: { ...$route.query, task: t.id } }">
             <span class="lt2"><b>{{ t.title }}</b><span>{{ t.id }} · {{ zoneLabel(zone) }}<template v-if="whyOf(zone).length"> · {{ whyOf(zone).join(', ') }}</template></span></span>
             <span v-if="t.priceUsd" class="price" :title="rateNote">{{ arrowShort(toArrow(t.priceUsd)) }} <small class="unit">ARROW</small></span>
-          </a>
+          </RouterLink>
           <template v-if="!d.tasks.length">
-            <a v-for="t in d.bounties.slice(0, 5)" :key="t.id" class="trow" :href="t.url" target="_blank" rel="noopener">
+            <RouterLink v-for="t in d.bounties.slice(0, 5)" :key="t.id" class="trow" :to="{ query: { ...$route.query, task: t.id } }">
               <span class="lt2"><b>{{ t.title }}</b><span>{{ t.id }} · claimable · ≈ {{ usd(t.priceUsd!) }}</span></span>
               <span class="price" :title="rateNote">{{ arrowShort(toArrow(t.priceUsd!)) }} <small class="unit">ARROW</small></span>
-            </a>
+            </RouterLink>
             <p v-if="!d.bounties.length" class="empty">No tasks in {{ d.name }} match your skills yet. <RouterLink :to="{ path: '/join', query: { step: 'skills' } }">Add skills</RouterLink></p>
           </template>
         </FrameCard>

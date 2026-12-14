@@ -6,15 +6,18 @@
 // you; and Arrow's latest, beside the treasury for the Senate.
 import { computed } from 'vue';
 import Icon from '../../frame/Icon.vue';
+import SourceIcon from '../../frame/SourceIcon.vue';
 import AppIcon from '../../frame/AppIcon.vue';
 import { Tag } from '../../frame/kit';
 import { findProject } from '../../frame/nav';
 import { greeting, firstName } from '../registry/you';
+import { DEMO_NAME } from '../../frame/account';
+import { remote } from '../../lib/backend';
 import { shortDate } from '../../data/quiver';
 import { tally, until } from '../governance/governance';
 import { inSenate } from '../senate';
 import {
-  accentOf, bounties, bountyTotal, can, changes, forMe, inboxCount, meetings, profile, projectOf, toReview, toVote,
+  accentOf, rowSource, bounties, bountyTotal, can, changes, forMe, inboxCount, meetings, profile, projectOf, toReview, toVote,
   treasuryHeld, unanswered, usd, votes, whyOf, supportLanes, toArrow, arrowShort, rateNote, treasuryArrow, treasuryArrowUsd, holdingUsd, usdShort,
 } from './dash';
 import { usePrices } from '../../lib/prices';
@@ -25,7 +28,9 @@ import { projectLogs } from './dash';
 import { ago, longDate } from '../../data/changelog';
 
 usePrices();
-const hello = computed(() => `${greeting()}${firstName(profile.value?.name ?? '') ? `, ${firstName(profile.value!.name)}` : ''}`);
+// Signed in, their own first name; in the demo, the demo user's (Sleety).
+const helloName = computed(() => firstName(profile.value?.name ?? '') || (remote ? '' : DEMO_NAME));
+const hello = computed(() => `${greeting()}${helloName.value ? `, ${helloName.value}` : ''}`);
 const ink = (accent: string) => (accent === 'amber' ? 'rgba(48, 30, 0, 0.88)' : 'rgba(255, 255, 255, 0.96)');
 const glass = (accent: string) => ({ '--a9': `var(--${accent}-9)`, '--ink': ink(accent) });
 
@@ -103,19 +108,19 @@ const latestCall = computed(() => meetings.value[0]);
         <div class="left">
           <div class="sh"><h2>{{ picks.length ? 'Picked for you' : 'Open bounties' }}</h2><RouterLink :to="{ path: '/', query: { s: picks.length ? 'tasks' : 'bounties' } }">See all</RouterLink></div>
           <div class="picks">
-            <a v-for="{ t, zone } in picks" :key="t.id" class="pickl" :href="t.url" target="_blank" rel="noopener" :data-pick="t.id">
+            <RouterLink v-for="{ t, zone } in picks" :key="t.id" class="pickl" :to="{ query: { ...$route.query, task: t.id } }" :data-pick="t.id">
               <FrameCard :title="t.title" class="pick">
               <template #desc><span class="pdesc"><i :style="{ background: accentOf(projectOf(zone)?.id) }"></i>{{ projectOf(zone)?.short ?? projectOf(zone)?.label }} · {{ t.id }}</span></template>
                 <span v-if="whyOf(zone).length" class="tags"><Tag v-for="w in whyOf(zone)" :key="w">{{ w }}</Tag></span>
                 <span class="pf"><span v-if="t.priceUsd" class="price" :title="rateNote">{{ arrowShort(toArrow(t.priceUsd)) }} <small class="unit">ARROW</small><span class="usd">≈ {{ usd(t.priceUsd) }}</span></span><span v-else class="price none">Unpriced</span><span v-if="t.claimable" class="claim">Claimable</span></span>
               </FrameCard>
-            </a>
-            <a v-for="t in pickFallback" :key="t.id" class="pickl" :href="t.url" target="_blank" rel="noopener" :data-pick="t.id">
+            </RouterLink>
+            <RouterLink v-for="t in pickFallback" :key="t.id" class="pickl" :to="{ query: { ...$route.query, task: t.id } }" :data-pick="t.id">
               <FrameCard :title="t.title" class="pick">
               <template #desc><span class="pdesc"><i style="background: var(--blue-9)"></i>Quiver · {{ t.id }}</span></template>
                 <span class="pf"><span class="price" :title="rateNote">{{ arrowShort(toArrow(t.priceUsd!)) }} <small class="unit">ARROW</small><span class="usd">≈ {{ usd(t.priceUsd!) }}</span></span><span class="claim">Claimable</span></span>
               </FrameCard>
-            </a>
+            </RouterLink>
           </div>
         </div>
         <div class="right">
@@ -150,10 +155,10 @@ const latestCall = computed(() => meetings.value[0]);
       <header class="ph"><div><h2 id="support-h">Support</h2><p>Messages and questions waiting for someone from Arrow, wherever they were asked.</p></div><RouterLink class="pl" :to="{ path: '/', query: { s: 'inbox' } }">Everything waiting <Icon name="chevron-right" :size="13" /></RouterLink></header>
       <div class="lanes" data-home-support>
         <FrameCard v-for="l in supportLanes" :key="l.id" :title="l.title" :desc="l.desc" :head-to="{ path: '/', query: { s: 'inbox', lane: l.id } }" pad="6px" :class="{ wide: l.id === 'comments' }" :data-lane="l.id">
-          <template #icon><span class="licon"><Icon :name="l.icon" :size="15" /></span></template>
+          <template #icon><SourceIcon :source="l.icon" /></template>
           <template #aside><span class="lcount" :data-zero="!l.rows.length">{{ l.rows.length }}</span><Tag v-if="l.sample">Sample</Tag></template>
           <component :is="r.to ? 'RouterLink' : 'a'" v-for="r in l.rows.slice(0, l.id === 'comments' ? 4 : 3)" :key="r.id" class="srow" :to="r.to" :href="r.to ? undefined : r.url" :target="r.to ? undefined : '_blank'" rel="noopener">
-            <span class="smeta"><b>{{ r.who }}</b><span>{{ r.source }} · {{ ago(r.at.slice(0, 10)) }}</span></span>
+            <span class="smeta"><b>{{ r.who }}</b><span class="ssrc"><SourceIcon :source="rowSource(l, r)" :size="11" bare />{{ r.source }} · {{ ago(r.at.slice(0, 10)) }}</span></span>
             <span class="st">{{ r.text }}</span>
           </component>
           <p v-if="!l.rows.length" class="sempty">Nothing waiting.</p>
@@ -248,6 +253,7 @@ const latestCall = computed(() => meetings.value[0]);
 .srow { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border-radius: 10px; color: inherit; text-decoration: none; }
 .srow + .srow { border-top: 1px solid var(--slate-a3); border-radius: 0 0 10px 10px; }
 .srow:hover { background: var(--slate-a2); }
+.ssrc { display: inline-flex; align-items: center; gap: 5px; }
 .smeta { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .smeta b { min-width: 0; overflow: hidden; color: var(--fg); font-size: var(--text-sm); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .smeta span { flex: none; color: var(--fg-faint); font-size: var(--text-xs); }

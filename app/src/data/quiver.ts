@@ -31,6 +31,10 @@ export interface Task {
   owner: string | null;
   deadline: string | null;
   doneWhen: string | null;
+  fundingText?: string | null;
+  /** The issue's own text (Markdown), and how many comments it has. */
+  body?: string;
+  comments?: number;
   parts: string[];
   updatedAt: string;
 }

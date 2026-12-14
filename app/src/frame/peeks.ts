@@ -11,6 +11,8 @@ import { attachmentById, type Attachment } from '../data/attachments';
 import { zoneLabel, zonePath } from './nav';
 import ProposalPeek from '../modules/governance/ProposalPeek.vue';
 import { gov, type Proposal } from '../modules/governance/governance';
+import TaskPeek from '../modules/home/TaskPeek.vue';
+import { tasks, type Task } from '../data/quiver';
 
 registerPeek<Thread>({
   key: 'thread',
@@ -35,4 +37,14 @@ registerPeek<Proposal>({
   body: ProposalPeek,
   // Wider than a thread: it carries the count chart and the ballots (Gavin, Dec 11).
   width: 760,
+});
+
+// A task or bounty, opened from the dashboard (Gavin, Dec 14): its facts and
+// a preview of its GitHub issue; the id in the crumb opens the issue.
+registerPeek<Task>({
+  key: 'task',
+  find: (id) => tasks.find((t) => t.id === id),
+  crumbs: (t) => [{ label: 'Quiver tasks', to: '/quiver/work' }, { label: t.id, mono: true }],
+  body: TaskPeek,
+  width: 640,
 });

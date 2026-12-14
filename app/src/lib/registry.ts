@@ -4,6 +4,7 @@
 // (supabase/migrations/20261112000000_sa_registry.sql), which decide who sees
 // what. Demo: the mockups' sample people, kept in this browser, with the same
 // rules applied for whichever role registryDemo.role says.
+import { DEMO_NAME } from '../frame/account';
 import { reactive } from 'vue';
 import { remote, sb } from './backend';
 import { SAMPLE_NOTES, SAMPLE_PEOPLE, SAMPLE_SKILLS, SAMPLE_TEAM } from '../data/registry-sample';
@@ -547,7 +548,7 @@ function demoSave(f: ProfileFields, finish: boolean): Person {
   const now = new Date().toISOString();
   let r = s.people.find((p) => p.user_id === DEMO_ME);
   if (!r) {
-    r = { id: DEMO_ME, user_id: DEMO_ME, display_name: 'You', github_login: null, github_id: null, discord_username: null, discord_id: null, email: null, city: null, country: null, lat: null, lng: null,
+    r = { id: DEMO_ME, user_id: DEMO_ME, display_name: DEMO_NAME, github_login: null, github_id: null, discord_username: null, discord_id: null, email: null, city: null, country: null, lat: null, lng: null,
       tz: null, map: 'off', source: 'Signed up', ref: f.ref ?? joinRef() ?? null, added_by: null, created_at: now, claimed_at: now };
     s.people.push(r);
   }

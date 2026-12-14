@@ -4,6 +4,7 @@
 // your Community profile; the Senate also gets the treasury. Feeds from
 // outside the superapp (X, YouTube, LinkedIn, the treasury) are samples until
 // they're connected (samples.ts).
+import { sourceOf, type Source } from '../../frame/sources';
 import { computed, ref } from 'vue';
 import type { RouteLocationNormalizedLoaded } from 'vue-router';
 import { myProfile, type Person } from '../../lib/registry';
@@ -89,13 +90,13 @@ export const inboxCount = computed(() => unanswered.value.length + SUPPORT.lengt
 // Support: everything waiting for someone from Arrow, by lane. The superapp's
 // own unanswered threads are real; DMs, Discord and social are samples.
 export interface SupportRow { id: string; source: string; who: string; text: string; at: string; url?: string; to?: { path: string; query: Record<string, string> } }
-export interface Lane { id: SupportLane | 'comments'; title: string; desc: string; icon: 'people' | 'help' | 'discord' | 'megaphone' | 'comment'; sample: boolean; rows: SupportRow[] }
+export interface Lane { id: SupportLane | 'comments'; title: string; desc: string; icon: Source; sample: boolean; rows: SupportRow[] }
 const LANES: Omit<Lane, 'rows'>[] = [
-  { id: 'support', title: 'Support DMs', desc: 'People stuck on a build, a kit or an order', icon: 'help', sample: true },
+  { id: 'support', title: 'Support DMs', desc: 'People stuck on a build, a kit or an order', icon: 'support', sample: true },
   { id: 'discord', title: 'Discord support', desc: 'Unanswered in the help channels', icon: 'discord', sample: true },
-  { id: 'collab', title: 'Collab DMs', desc: 'Groups that want to work with Arrow', icon: 'people', sample: true },
-  { id: 'social', title: 'Questions on social', desc: 'Asked of Arrow on X, LinkedIn and YouTube', icon: 'megaphone', sample: true },
-  { id: 'comments', title: 'Unanswered comments', desc: 'Threads in the superapp with no reply yet', icon: 'comment', sample: false },
+  { id: 'collab', title: 'Collab DMs', desc: 'Groups that want to work with Arrow', icon: 'collab', sample: true },
+  { id: 'social', title: 'Questions on social', desc: 'Asked of Arrow on X, LinkedIn and YouTube', icon: 'social', sample: true },
+  { id: 'comments', title: 'Unanswered comments', desc: 'Threads in the superapp with no reply yet', icon: 'comments', sample: false },
 ];
 export const supportLanes = computed<Lane[]>(() => LANES.map((l) => ({
   ...l,
@@ -103,6 +104,9 @@ export const supportLanes = computed<Lane[]>(() => LANES.map((l) => ({
     ? unanswered.value.map((t) => ({ id: t.id, source: person(t.authorId)?.name ?? 'Thread', who: `${projectName(t.zone)} · ${zoneLabel(t.zone)}`, text: t.title, at: t.activeAt, to: { path: zonePath(t.zone), query: { thread: t.id } } }))
     : SUPPORT.filter((m) => m.lane === l.id).sort((a, b) => b.at.localeCompare(a.at)),
 })));
+
+/** Where one message came from, for its icon: the service, or a superapp thread. */
+export const rowSource = (l: Lane, r: SupportRow): Source => (l.id === 'comments' ? 'comments' : sourceOf(r.source, l.icon));
 
 // What changed: pull requests and settled threads, newest first.
 export interface Change { key: string; at: string; project: string; where: string; text: string; href?: string; to?: { path: string; query: Record<string, string> } }

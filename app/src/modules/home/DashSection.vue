@@ -3,13 +3,14 @@
 // full list behind each Overview card, in the catalog's row style.
 import { computed } from 'vue';
 import Icon from '../../frame/Icon.vue';
+import SourceIcon from '../../frame/SourceIcon.vue';
 import { Tag } from '../../frame/kit';
 import { shortDate } from '../../data/quiver';
 import { zoneLabel, zonePath } from '../../frame/nav';
 import { until } from '../governance/governance';
 import type { DashView } from './dash';
 import {
-  accentOf, bounties, bountyTotal, can, changes, forMe, glance, meetings, projectName, projectOf, toReview, treasuryHeld,
+  accentOf, rowSource, bounties, bountyTotal, can, changes, forMe, glance, meetings, projectName, projectOf, toReview, treasuryHeld,
   upForGrabs, usd, votes, whyOf, supportLanes, toArrow, arrowShort, rateNote, treasuryArrow, treasuryArrowUsd, holdingUsd, usdShort,
 } from './dash';
 import { POSTS, TREASURY, VIDEOS } from './samples';
@@ -58,12 +59,12 @@ const months = computed(() => {
     <template v-if="view === 'tasks'">
       <ul v-if="forMe.length" class="rows" data-dash="tasks">
         <li v-for="{ t, zone } in forMe" :key="t.id">
-          <a class="row" :href="t.url" target="_blank" rel="noopener">
+          <RouterLink class="row" :to="{ query: { ...$route.query, task: t.id } }" :data-task="t.id">
             <span class="ri" :style="{ '--c': accentOf(projectOf(zone)?.id) }"><Icon name="wrench" :size="15" /></span>
             <span class="rt"><b>{{ t.title }}</b><span class="rd">{{ projectName(zone) }} · {{ zoneLabel(zone) }}</span><span class="tags"><Tag v-for="w in whyOf(zone)" :key="w">{{ w }}</Tag></span></span>
             <span v-if="t.priceUsd" class="rv" :title="rateNote">{{ arrowShort(toArrow(t.priceUsd)) }} <small>ARROW</small><span class="ru">≈ {{ usd(t.priceUsd) }}</span></span>
             <span v-if="t.claimable" class="claim">Claimable</span>
-          </a>
+          </RouterLink>
         </li>
       </ul>
       <p v-else class="empty">
@@ -97,7 +98,7 @@ const months = computed(() => {
         <ul v-if="l.rows.length" class="rows">
           <li v-for="r in l.rows" :key="r.id">
             <component :is="r.to ? 'RouterLink' : 'a'" class="row" :to="r.to" :href="r.to ? undefined : r.url" :target="r.to ? undefined : '_blank'" rel="noopener">
-              <span class="ri" style="--c: var(--jade-9)"><Icon :name="l.icon" :size="15" /></span>
+              <SourceIcon :source="rowSource(l, r)" />
               <span class="rt"><b>{{ r.text }}</b><span class="rd">{{ r.who }} · {{ r.source }} · {{ ago(r.at.slice(0, 10)) }}</span></span>
             </component>
           </li>
@@ -110,11 +111,11 @@ const months = computed(() => {
       <p class="kpi" :title="rateNote"><b>{{ arrowShort(toArrow(bountyTotal)) }} ARROW</b> in {{ bounties.length }} claimable tasks, about {{ usd(bountyTotal) }}</p>
       <ul class="rows" data-dash="bounties">
         <li v-for="t in bounties" :key="t.id">
-          <a class="row" :href="t.url" target="_blank" rel="noopener">
+          <RouterLink class="row" :to="{ query: { ...$route.query, task: t.id } }" :data-task="t.id">
             <span class="ri mono">{{ t.id }}</span>
             <span class="rt"><b>{{ t.title }}</b><span v-if="t.deadline" class="rd">Due {{ t.deadline.split(/\. | \(/)[0] }}</span></span>
             <span class="rv big" :title="rateNote">{{ arrowShort(toArrow(t.priceUsd!)) }} <small>ARROW</small><span class="ru">≈ {{ usd(t.priceUsd!) }}</span></span>
-          </a>
+          </RouterLink>
         </li>
       </ul>
       <p class="more">
