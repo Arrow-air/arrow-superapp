@@ -254,6 +254,8 @@ const latestCall = computed(() => meetings.value[0]);
    gives back the inset, so the content lines up with the panes below. */
 .pane.mine.tinted {
   --me-bg: color-mix(in oklab, var(--slot-bg) 55%, var(--me));
+  /* Mixed into the ground the colour greys out; its chroma back, at that lightness ("more saturated"). */
+  --me-bg: oklch(from color-mix(in oklab, var(--slot-bg) 55%, var(--me)) l calc(c * 2.2) h);
   margin: 10px 8px 10px;
   padding-left: 24px;
   padding-right: max(24px, calc(100% - 1216px));
@@ -271,8 +273,8 @@ const latestCall = computed(() => meetings.value[0]);
 @media (max-width: 767px) {
   .pane.mine.tinted { margin: 8px 8px 8px; padding-inline: calc(var(--gutter) - 8px); }
 }
-.title { margin: 0; color: var(--fg); font-size: 30px; font-weight: var(--weight-title); letter-spacing: -0.02em; }
-.sum { margin: 6px 0 0; max-width: 620px; color: var(--fg-2); font-size: var(--text-read); line-height: 1.5; }
+.title { margin: 0; color: var(--fg); font-size: 30px; line-height: 1.15; font-weight: var(--weight-title); letter-spacing: -0.02em; }
+.sum { margin: 4px 0 0; max-width: 620px; color: var(--fg-2); font-size: var(--text-read); line-height: 1.5; }
 
 /* The launcher's glass: the app's colour, lit from above, with a darker rim. */
 .glass {
