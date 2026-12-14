@@ -7,6 +7,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import Avatar from '../../modules/threads/Avatar.vue';
+import '../../modules/growth/work.css';
 import Icon from '../../frame/Icon.vue';
 import AppIcon from '../../frame/AppIcon.vue';
 import Menu, { type MenuItem } from '../../frame/Menu.vue';

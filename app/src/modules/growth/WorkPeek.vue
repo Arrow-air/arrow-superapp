@@ -5,6 +5,7 @@
 // and the Senate review, each in its own card.
 import { computed, reactive, watch } from 'vue';
 import Avatar from '../threads/Avatar.vue';
+import './work.css';
 import Icon from '../../frame/Icon.vue';
 import AppIcon from '../../frame/AppIcon.vue';
 import { findProject } from '../../frame/nav';
