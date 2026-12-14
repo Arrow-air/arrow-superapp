@@ -305,10 +305,13 @@ const flipPublic = () => setPublic(!work.public);
 .tn { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--slate-a3); font-size: var(--text-xs); font-weight: 500; }
 [aria-pressed='true'] .tn { background: var(--slate-a4); }
 
-.list { margin: 0; padding: 0; list-style: none; }
-.row { border-bottom: 1px solid var(--slate-a3); }
-.head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 16px; width: 100%; padding: 13px 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.head:hover, .row.on .head { background: var(--slate-a2); }
+/* Each entry its own card (Gavin, Dec 14: "only a faint underline between them"). */
+.list { display: flex; flex-direction: column; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
+.row { border: 1px solid var(--slate-a4); border-radius: 10px; background: var(--slate-a2); transition: border-color 120ms; }
+.row:hover { border-color: var(--slate-a6); }
+.row.on { border-color: var(--slate-a7); background: var(--slate-a3); }
+.head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; width: 100%; padding: 13px 16px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.head:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }
 .ttl { color: var(--fg); font-size: var(--text-md); font-weight: 500; }
 .val { grid-row: 1 / span 2; grid-column: 2; align-self: center; color: var(--fg-2); font-variant-numeric: tabular-nums; }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--fg-muted); font-size: var(--text-sm); }
@@ -318,7 +321,7 @@ const flipPublic = () => setPublic(!work.public);
 .stage[data-stage='done']::before { background: var(--status-current); }
 .sample { padding: 0 6px; border: 1px solid var(--slate-a5); border-radius: 5px; color: var(--fg-faint); font-size: var(--text-xs); }
 
-.more { padding: 4px 8px 20px; }
+.more { padding: 2px 16px 16px; border-top: 1px solid var(--slate-a3); margin-top: 2px; padding-top: 14px; }
 .body { margin: 0; color: var(--fg-2); font-size: var(--text-read); line-height: 1.6; }
 .facts { margin: 10px 0 0; color: var(--fg-muted); font-size: var(--text-sm); }
 .updates { display: flex; flex-direction: column; gap: 10px; margin: 14px 0 0; padding: 0 0 0 12px; border-left: 2px solid var(--slate-a4); list-style: none; }
