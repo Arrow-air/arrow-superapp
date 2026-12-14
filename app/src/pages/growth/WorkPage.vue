@@ -9,6 +9,7 @@ import { useRoute } from 'vue-router';
 import Avatar from '../../modules/threads/Avatar.vue';
 import Icon from '../../frame/Icon.vue';
 import AppIcon from '../../frame/AppIcon.vue';
+import Menu, { type MenuItem } from '../../frame/Menu.vue';
 import { person } from '../../modules/threads/store';
 import { remote } from '../../lib/backend';
 import { arrowRate, usd as usdExact } from '../../lib/prices';
@@ -46,6 +47,7 @@ const rows = computed(() => work.items.filter((w) => inTab(w, tab.value) && inWh
 const PLACES = [{ id: ARROW_WIDE, label: 'Arrow-wide', accent: 'indigo', icon: 'grid' }, ...projects.map((p) => ({ id: p.id, label: p.short ?? p.label.replace('Arrow ', ''), accent: p.accent, icon: p.icon }))];
 const place = (id: string) => PLACES.find((x) => x.id === id) ?? PLACES[0];
 const usedPlaces = computed(() => PLACES.filter((x) => work.items.some((w) => w.project === x.id)));
+const whereItems = computed<MenuItem[]>(() => [{ id: 'all', label: 'Every project', sep: true }, ...usedPlaces.value.map((x) => ({ id: x.id, label: x.label, dot: `var(--${x.accent}-9)` }))]);
 
 const name = (id: string) => (id === 'me' ? 'You' : id === 'senate' ? 'Senate review' : person(id)?.name ?? 'Someone');
 const money = (v: number) => `$${v.toLocaleString('en-US', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
@@ -167,14 +169,19 @@ const flipPublic = () => setPublic(!work.public);
         </div>
       </form>
 
-      <nav class="tabs" aria-label="Filter">
-        <button v-for="t in TABS" :key="t.id" type="button" :aria-pressed="tab === t.id" :data-work-tab="t.id" @click="tab = t.id">{{ t.label }} <span class="tn">{{ count(t.id) }}</span></button>
-      </nav>
-      <div v-if="usedPlaces.length > 1" class="chips places" role="radiogroup" aria-label="Project">
-        <button type="button" role="radio" class="chip" :aria-checked="where === 'all'" @click="where = 'all'">Everywhere</button>
-        <button v-for="x in usedPlaces" :key="x.id" type="button" role="radio" class="chip" :aria-checked="where === x.id" :style="{ '--c': `var(--${x.accent}-9)` }" :data-work-where="x.id" @click="where = x.id"><i class="dot" />{{ x.label }}</button>
+      <div class="tabbar">
+        <nav class="tabs" aria-label="Filter">
+          <button v-for="t in TABS" :key="t.id" type="button" :aria-pressed="tab === t.id" :data-work-tab="t.id" @click="tab = t.id">{{ t.label }} <span class="tn">{{ count(t.id) }}</span></button>
+        </nav>
+        <!-- Every project by default; one at a time from the menu (Gavin, Dec 14). -->
+        <Menu class="where" :items="whereItems" :current="where" align="end" @select="where = $event">
+          <template #trigger="{ open, toggle }">
+            <button class="wbtn" type="button" aria-haspopup="menu" :aria-expanded="open" data-work-where @click="toggle">
+              <i v-if="where !== 'all'" class="dot" :style="{ background: `var(--${place(where).accent}-9)` }" />{{ where === 'all' ? 'Every project' : place(where).label }}<Icon name="chevrons-v" :size="12" />
+            </button>
+          </template>
+        </Menu>
       </div>
-
       <ul v-if="rows.length" class="list">
         <li v-for="w in rows" :key="w.id" class="row" :class="{ on: openId === w.id }" :data-work="w.id">
           <button class="head" type="button" :aria-expanded="openId === w.id" @click="toggle(w)">
@@ -257,7 +264,12 @@ const flipPublic = () => setPublic(!work.public);
 .chip:hover { border-color: var(--slate-a7); color: var(--fg); }
 .chip[aria-checked='true'] { border-color: color-mix(in oklab, var(--c, var(--fg)) 60%, transparent); background: color-mix(in oklab, var(--c, var(--fg)) 14%, transparent); color: var(--fg); }
 .chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
-.places { margin: 12px 0 4px; }
+.tabbar { display: flex; align-items: flex-end; gap: 16px; margin: 0 0 6px; border-bottom: 1px solid var(--slate-a3); }
+.tabbar .tabs { flex: 1; min-width: 0; margin: 0; border-bottom: 0; }
+.where { flex: none; margin-bottom: 6px; }
+.wbtn { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 9px; border: 1px solid var(--slate-a5); border-radius: 7px; background: none; color: var(--fg-2); font: inherit; font-size: var(--text-sm); cursor: pointer; }
+.wbtn:hover, .wbtn[aria-expanded='true'] { border-color: var(--slate-a7); color: var(--fg); }
+.wbtn .dot { width: 7px; height: 7px; border-radius: 50%; }
 .fld select { width: 100%; height: 38px; padding: 0 10px; border: 1px solid var(--slate-a5); border-radius: 8px; background: var(--bg); color: var(--fg); font: inherit; font-size: var(--text-base); }
 .expect { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); line-height: 1.55; }
 .expect b { color: var(--fg); font-weight: 500; }
