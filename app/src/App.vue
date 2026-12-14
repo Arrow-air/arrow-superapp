@@ -77,8 +77,8 @@ watch(
     <!-- Navigation (Gavin, Dec 9): the top bar has the lockup, the app
          dropdown and its version ("Quiver Dev Kit"), the ⌘K search field,
          then the dashboard and the wallet, compact, on the right. Under it
-         the sidebar's sections beside the page; atop the page, the app's
-         tabs on a bar in the app's colour, with Comment and Share.
+         the app's tabs on a full-width bar with Comment and Share, then the
+         sidebar's sections beside the page.
          After Gavin's Contexting prototype. -->
     <div class="app" :style="accent">
       <div class="top">
@@ -91,9 +91,12 @@ watch(
         </div>
       </div>
       <div class="body" :style="appInk" :data-app-ink="inked?.accent">
+        <!-- The app's tabs run the full width above the sidebar: they pick the
+             section, the sidebar the page in it (Thomas via Gavin, Dec 14). -->
+        <PageHeader v-if="inWorkspace" class="wide" />
+        <div class="under">
         <SectionSidebar />
         <div class="column">
-          <PageHeader v-if="inWorkspace" />
           <main ref="slot" class="slot">
             <SlotState v-if="pageError" kind="error" :detail="pageError.message" />
             <RouterView v-else v-slot="{ Component }">
@@ -104,6 +107,7 @@ watch(
             </RouterView>
           </main>
           <PeekPanel v-if="inWorkspace || route.path === '/'" />
+        </div>
         </div>
       </div>
     </div>
@@ -161,7 +165,10 @@ watch(
 .band > :first-child { flex: 1; min-width: 0; }
 .spacer { flex: 1; }
 /* Under the top bar: the sidebar's card beside the main pane. */
-.body { flex: 1; min-height: 0; display: flex; }
+.body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* The tab bar starts at the window's edge, in line with the lockup above. */
+.body > .wide { padding-left: 20px; }
+.under { flex: 1; min-height: 0; display: flex; }
 .column {
   position: relative;
   flex: 1;
@@ -192,7 +199,8 @@ watch(
   /* Search sits with the account on the right, the app's line above them. */
   .search { flex: none; order: 1; margin-left: auto; }
   .band { order: 2; margin-left: 0 !important; }
-  .body { flex-direction: column; }
+  .under { flex-direction: column; }
+  .body > .wide { padding-left: var(--gutter); }
   .slot { min-height: 60dvh; }
 }
 </style>
