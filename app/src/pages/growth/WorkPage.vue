@@ -5,18 +5,18 @@
 // level and pays hours × rate in the person's USDC/ARROW blend, backs an idea
 // up front, talks it over, or says not for now. Trusted circle only, for now.
 import { computed, onMounted, reactive, ref } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import Avatar from '../../modules/threads/Avatar.vue';
 import Icon from '../../frame/Icon.vue';
 import AppIcon from '../../frame/AppIcon.vue';
 import Menu, { type MenuItem } from '../../frame/Menu.vue';
 import { person } from '../../modules/threads/store';
 import { remote } from '../../lib/backend';
-import { arrowRate, usd as usdExact } from '../../lib/prices';
+import { PLACES, arrowN, expect, money, nameOf, place, split as splitOf } from '../../modules/growth/workView';
 import { findProject, projects } from '../../frame/nav';
 import {
-  AIP004, ARROW_STEPS, ARROW_WIDE, KIND_HINT, KIND_LABEL, LEVELS, LEVEL_HINT, MIN_ARROW, RATE, REVIEW_LABEL, STAGE_LABEL,
-  back, canRead, decline, isSample, loadWork, log, pay, payout, senate, setPublic, talk, trusted, update, work,
+  AIP004, ARROW_STEPS, ARROW_WIDE, KIND_HINT, KIND_LABEL, LEVELS, LEVEL_HINT, MIN_ARROW, RATE, STAGE_LABEL,
+  canRead, isSample, loadWork, log, senate, setPublic, trusted, work,
   type Level, type Review, type WorkItem, type WorkKind, type WorkStage,
 } from '../../modules/growth/work';
 
@@ -43,35 +43,15 @@ const inWhere = (w: WorkItem) => where.value === 'all' || w.project === where.va
 const count = (t: Tab) => work.items.filter((w) => inTab(w, t) && inWhere(w)).length;
 const rows = computed(() => work.items.filter((w) => inTab(w, tab.value) && inWhere(w)));
 
-// Projects: Arrow-wide first, then each project; the filter shows only those with entries.
-const PLACES = [{ id: ARROW_WIDE, label: 'Arrow-wide', accent: 'indigo', icon: 'grid' }, ...projects.map((p) => ({ id: p.id, label: p.short ?? p.label.replace('Arrow ', ''), accent: p.accent, icon: p.icon }))];
-const place = (id: string) => PLACES.find((x) => x.id === id) ?? PLACES[0];
 const usedPlaces = computed(() => PLACES.filter((x) => work.items.some((w) => w.project === x.id)));
 const whereItems = computed<MenuItem[]>(() => [{ id: 'all', label: 'Every project', sep: true }, ...usedPlaces.value.map((x) => ({ id: x.id, label: x.label, dot: `var(--${x.accent}-9)` }))]);
 
-const name = (id: string) => (id === 'me' ? 'You' : id === 'senate' ? 'Senate review' : person(id)?.name ?? 'Someone');
-const money = (v: number) => `$${v.toLocaleString('en-US', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
-const arrowN = (v: number) => Math.round(v).toLocaleString('en-US');
-const price = computed(() => arrowRate.value.usd);
-const priceNote = computed(() => `ARROW at ${usdExact(price.value)}${arrowRate.value.kind === 'policy' ? ' (AIP-010 policy rate)' : ' market price'}, ×1.5 on the ARROW part`);
-/** "$102 → $81.60 USDC + 291 ARROW". */
-const split = (hours: number, level: Level, pct: number) => { const p = payout(hours, level, pct, price.value); return `${money(p.usd)}: ${money(Math.round(p.usdc * 100) / 100)} USDC + ${arrowN(p.arrow)} ARROW`; };
-/** What an entry might come to: at its suggested level, else the span of levels. */
-function expect(w: { hours: number | null; suggest: Level | null; arrowPct: number }) {
-  if (!w.hours) return '';
-  if (w.suggest) return `≈ ${money(w.hours * RATE[w.suggest])} at level ${w.suggest}`;
-  return `${money(w.hours * RATE[1])}–${money(w.hours * RATE[5])} by level`;
-}
+const split = (hours: number, level: Level, pct: number) => { const p = splitOf(hours, level, pct); return `${money(p.usd)}: ${money(p.usdc)} USDC + ${arrowN(p.arrow)} ARROW`; };
 const KINDS: WorkKind[] = ['upkeep', 'one-off', 'ongoing', 'project'];
 const STAGES: WorkStage[] = ['planned', 'doing', 'done'];
 
-// One entry open at a time.
-const openId = ref('');
-const toggle = (w: WorkItem) => {
-  openId.value = openId.value === w.id ? '' : w.id;
-  Object.assign(edit, { text: '', stage: w.stage, hours: w.hours ?? '', level: w.suggest ?? 2, payHours: w.hours ?? '', expenses: !!w.expense, note: '' });
-};
-const edit = reactive({ text: '', stage: 'planned' as WorkStage, hours: '' as string | number, level: 2 as Level, payHours: '' as string | number, expenses: true, note: '' });
+// An entry opens in the slide-out pane (?work=G-7, WorkPeek.vue).
+const router = useRouter();
 
 // Logging something.
 const logging = ref(false);
@@ -79,7 +59,7 @@ const blank = () => ({ title: '', body: '', project: ARROW_WIDE, kind: 'one-off'
 const draft = reactive(blank());
 const canLog = computed(() => draft.title.trim().length > 3 && draft.body.trim().length > 10);
 const num = (v: string | number) => (v === '' || Number(v) <= 0 ? null : Number(v));
-const draftExpect = computed(() => expect({ hours: num(draft.hours), suggest: draft.suggest, arrowPct: draft.arrowPct }));
+const draftExpect = computed(() => expect({ hours: num(draft.hours), suggest: draft.suggest }));
 async function submit() {
   if (!canLog.value || work.busy) return;
   const id = await log({
@@ -88,14 +68,9 @@ async function submit() {
   });
   if (!id) return; // the error shows above the form; the draft stays
   Object.assign(draft, blank());
-  logging.value = false; tab.value = 'waiting'; where.value = 'all'; openId.value = '';
-  const w = work.items.find((x) => x.id === id); if (w) toggle(w);
+  logging.value = false; tab.value = 'waiting'; where.value = 'all';
+  void router.replace({ query: { ...route.query, log: undefined, title: undefined, in: undefined, work: id } });
 }
-const saveUpdate = async (w: WorkItem) => { if (await update(w.id, edit.text, edit.stage, num(edit.hours))) { edit.text = ''; tab.value = 'waiting'; } };
-const doPay = async (w: WorkItem) => { const h = num(edit.payHours); if (h && await pay(w.id, edit.level, h, price.value, edit.expenses, edit.note)) { tab.value = 'paid'; edit.note = ''; } };
-const doTalk = async (w: WorkItem) => { if (edit.note.trim() && await talk(w.id, edit.note)) { tab.value = 'talk'; edit.note = ''; } };
-const doDecline = async (w: WorkItem) => { if (edit.note.trim() && await decline(w.id, edit.note)) { tab.value = 'declined'; edit.note = ''; } };
-const doBack = async (w: WorkItem) => { if (await back(w.id, edit.note)) edit.note = ''; };
 const flipPublic = () => setPublic(!work.public);
 </script>
 
@@ -183,11 +158,11 @@ const flipPublic = () => setPublic(!work.public);
         </Menu>
       </div>
       <ul v-if="rows.length" class="list">
-        <li v-for="w in rows" :key="w.id" class="row" :class="{ on: openId === w.id }" :data-work="w.id">
-          <button class="head" type="button" :aria-expanded="openId === w.id" @click="toggle(w)">
+        <li v-for="w in rows" :key="w.id" class="row" :class="{ on: route.query.work === w.id }" :data-work="w.id">
+          <RouterLink class="head" :to="{ query: { ...route.query, work: w.id } }">
             <span class="ttl"><span class="ptab" :style="{ '--c': `var(--${place(w.project).accent}-9)` }"><AppIcon v-if="w.project !== ARROW_WIDE" :app="w.project" :icon="findProject(w.project)?.icon ?? 'grid'" :size="11" /><Icon v-else name="grid" :size="11" />{{ place(w.project).label }}</span>{{ w.title }}</span>
             <span class="meta">
-              <span class="who"><Avatar :id="w.by" :size="16" />{{ name(w.by) }}</span>
+              <span class="who"><Avatar :id="w.by" :size="16" />{{ nameOf(w.by) }}</span>
               <span class="stage" :data-stage="w.stage">{{ STAGE_LABEL[w.stage] }}</span>
               <span>{{ KIND_LABEL[w.kind] }}</span>
               <span v-if="w.hours">{{ w.hours }} h</span>
@@ -199,50 +174,7 @@ const flipPublic = () => setPublic(!work.public);
               <template v-if="w.paid"><b>Level {{ w.paid.level }}</b>{{ money(w.paid.usdc) }} + {{ arrowN(w.paid.arrow) }} ARROW</template>
               <template v-else-if="expect(w)">{{ expect(w) }}</template>
             </span>
-          </button>
-          <div v-if="openId === w.id" class="more">
-            <p class="body">{{ w.body }}</p>
-            <p class="facts">Logged {{ w.at }} · {{ REVIEW_LABEL[w.review] }} · {{ w.arrowPct }}% in ARROW<template v-if="w.expense"> · expenses {{ money(w.expense) }}{{ w.expenseNote ? `: ${w.expenseNote}` : '' }}</template></p>
-            <ol v-if="w.updates.length" class="updates">
-              <li v-for="(u, i) in w.updates" :key="i" :class="{ senate: u.senate }"><b>{{ name(u.by) }}</b> <span>{{ u.at }}</span><p>{{ u.text }}</p></li>
-            </ol>
-
-            <!-- The person doing it: a note, where it's got to, and the hours. -->
-            <div v-if="trusted && w.by === 'me' && w.review !== 'paid'" class="box" data-update>
-              <label class="fld"><span>Update</span><textarea v-model="edit.text" rows="2" placeholder="Progress, links, or a reply to the review." /></label>
-              <div class="acts">
-                <div class="seg" role="radiogroup" aria-label="Where it's at">
-                  <button v-for="s in STAGES" :key="s" type="button" role="radio" :aria-checked="edit.stage === s" @click="edit.stage = s">{{ STAGE_LABEL[s] }}</button>
-                </div>
-                <label class="fld inline"><span>Hours</span><input v-model="edit.hours" type="number" min="0" step="0.5" /></label>
-                <button class="btn primary" type="button" :disabled="work.busy || (!edit.text.trim() && edit.stage === w.stage && num(edit.hours) === w.hours)" data-save-update @click="saveUpdate(w)">Save update</button>
-              </div>
-            </div>
-
-            <!-- The Senate review: set the level and pay, back it, talk it over, or not for now. -->
-            <div v-if="senate && w.review !== 'paid'" class="box" data-review>
-              <div class="acts">
-                <div class="fld">
-                  <span>Level</span>
-                  <div class="seg" role="radiogroup" aria-label="Level">
-                    <button v-for="l in LEVELS" :key="l" type="button" role="radio" :title="LEVEL_HINT[l]" :aria-checked="edit.level === l" :data-level="l" @click="edit.level = l">{{ l }} <small>${{ RATE[l] }}</small></button>
-                  </div>
-                </div>
-                <label class="fld inline"><span>Hours</span><input v-model="edit.payHours" type="number" min="0" step="0.5" data-pay-hours /></label>
-                <label v-if="w.expense" class="tick"><input v-model="edit.expenses" type="checkbox" />Repay {{ money(w.expense) }} expenses</label>
-              </div>
-              <p v-if="num(edit.payHours)" class="expect" data-pay-sum>
-                {{ LEVEL_HINT[edit.level] }}: {{ num(edit.payHours) }} h × ${{ RATE[edit.level] }} = <b>{{ split(num(edit.payHours)!, edit.level, w.arrowPct) }}</b><template v-if="w.expense && edit.expenses">, plus {{ money(w.expense) }} expenses</template>. {{ priceNote }}.
-              </p>
-              <label class="fld"><span>Review note <i>sent with any of these; needed to talk over or decline</i></span><textarea v-model="edit.note" rows="2" placeholder="What the review decided, or what to talk over." /></label>
-              <div class="acts">
-                <button class="btn primary" type="button" :disabled="work.busy || !num(edit.payHours)" data-pay @click="doPay(w)">Pay</button>
-                <button v-if="!w.backed" class="btn" type="button" :disabled="work.busy" data-back @click="doBack(w)">Back it</button>
-                <button class="btn" type="button" :disabled="work.busy || !edit.note.trim()" data-talk @click="doTalk(w)">Talk it over</button>
-                <button v-if="w.review !== 'declined'" class="btn" type="button" :disabled="work.busy || !edit.note.trim()" data-decline @click="doDecline(w)">Not for now</button>
-              </div>
-            </div>
-          </div>
+          </RouterLink>
         </li>
       </ul>
       <p v-else class="empty">{{ tab === 'mine' ? 'You haven\'t logged anything yet.' : tab === 'waiting' ? 'Nothing waiting for the next review.' : `Nothing ${TABS.find((t) => t.id === tab)!.label.toLowerCase()}.` }}</p>
@@ -310,7 +242,7 @@ const flipPublic = () => setPublic(!work.public);
 .row { border: 1px solid var(--slate-a4); border-radius: 10px; background: var(--slate-a2); transition: border-color 120ms; }
 .row:hover { border-color: var(--slate-a6); }
 .row.on { border-color: var(--slate-a7); background: var(--slate-a3); }
-.head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; width: 100%; padding: 13px 16px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.head { display: grid; text-decoration: none; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; width: 100%; padding: 13px 16px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .head:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }
 .ttl { color: var(--fg); font-size: var(--text-md); font-weight: 500; }
 .val { grid-row: 1 / span 2; grid-column: 2; align-self: center; color: var(--fg-2); font-variant-numeric: tabular-nums; }
@@ -321,16 +253,6 @@ const flipPublic = () => setPublic(!work.public);
 .stage[data-stage='done']::before { background: var(--status-current); }
 .sample { padding: 0 6px; border: 1px solid var(--slate-a5); border-radius: 5px; color: var(--fg-faint); font-size: var(--text-xs); }
 
-.more { padding: 2px 16px 16px; border-top: 1px solid var(--slate-a3); margin-top: 2px; padding-top: 14px; }
-.body { margin: 0; color: var(--fg-2); font-size: var(--text-read); line-height: 1.6; }
-.facts { margin: 10px 0 0; color: var(--fg-muted); font-size: var(--text-sm); }
-.updates { display: flex; flex-direction: column; gap: 10px; margin: 14px 0 0; padding: 0 0 0 12px; border-left: 2px solid var(--slate-a4); list-style: none; }
-.updates li { font-size: var(--text-base); }
-.updates b { color: var(--fg); font-weight: 500; }
-.updates span { color: var(--fg-faint); font-size: var(--text-sm); }
-.updates p { margin: 2px 0 0; color: var(--fg-2); line-height: 1.55; }
-.updates li.senate b { color: var(--accent-text); }
-.box { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; padding: 14px; border: 1px solid var(--slate-a4); border-radius: 10px; background: var(--slate-a2); }
 .empty { margin: 24px 8px; color: var(--fg-muted); }
 
 .locked { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; max-width: 520px; padding-top: 48px; }

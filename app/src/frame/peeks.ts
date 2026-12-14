@@ -13,6 +13,8 @@ import ProposalPeek from '../modules/governance/ProposalPeek.vue';
 import { gov, type Proposal } from '../modules/governance/governance';
 import TaskPeek from '../modules/home/TaskPeek.vue';
 import { tasks, type Task } from '../data/quiver';
+import WorkPeek from '../modules/growth/WorkPeek.vue';
+import { work, type WorkItem } from '../modules/growth/work';
 
 registerPeek<Thread>({
   key: 'thread',
@@ -46,5 +48,15 @@ registerPeek<Task>({
   find: (id) => tasks.find((t) => t.id === id),
   crumbs: (t) => [{ label: 'Quiver tasks', to: '/quiver/work' }, { label: t.id, mono: true }],
   body: TaskPeek,
+  width: 640,
+});
+
+// A Work board entry (Gavin, Dec 14): its worth, what it is, its history, and
+// the person's update and the Senate review, in the pane rather than inline.
+registerPeek<WorkItem>({
+  key: 'work',
+  find: (id) => work.items.find((w) => w.id === id),
+  crumbs: (w) => [{ label: 'Work board', to: { path: '/', query: { s: 'work' } } }, { label: w.id, mono: true }],
+  body: WorkPeek,
   width: 640,
 });
