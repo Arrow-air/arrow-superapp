@@ -5,11 +5,12 @@ import { useWorkspace } from './useWorkspace';
 import { toggleSidebar } from './layout';
 import { useShortcut } from './shortcuts';
 
-// The bar atop the page, beside the sidebar (Gavin, Dec 9): the app's tabs
+// The bar under the top bar, full width above the sidebar (Gavin, Dec 9; moved
+// above the sidebar Dec 14): the app's tabs
 // (Overview, Attachments, ...) and the page's own actions, on a neutral bar,
 // the tab names in the app's accent (Quiver blue, DAO Voting purple) so you
-// can tell which app you're in at a glance. The tabs start where the page's content starts, so
-// they line up with the page heading. The app and its version are in the top
+// can tell which app you're in at a glance. The tabs start at the window's
+// edge, in line with the lockup. The app and its version are in the top
 // bar (App.vue); ⌘B still toggles the sidebar.
 const { project, tab, item } = useWorkspace();
 // Every app shows its tab bar, even with one tab (DAO Voting's Proposals):
