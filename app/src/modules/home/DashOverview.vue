@@ -264,9 +264,12 @@ const latestCall = computed(() => meetings.value[0]);
   background: linear-gradient(180deg, oklch(from var(--me-bg) calc(l + 0.035) c h), var(--me-bg) 60%, oklch(from var(--me-bg) calc(l - 0.02) c h));
 }
 /* On the light colour the text is a deep shade of it, with greys worked out
-   from that; the number boxes are a pale tint of it (Gavin, Dec 14: "the dark
-   box bg looks a bit weird now, fine to go lighter"). */
-.pane.mine.tinted :deep(.fb) { background: oklch(from var(--me-bg) calc(l + 0.045) calc(c * 0.8) h); border-color: oklch(from var(--me-bg) calc(l - 0.05) c h); }
+   from that. Each count card is one surface, a step lighter than the card
+   with an edge a shade deeper, its number under a hairline rather than in a
+   box of its own (Gavin, Dec 14: "more coherent and readable"). */
+.pane.mine.tinted :deep(.fcard) { border-color: oklch(from var(--me-bg) calc(l - 0.08) c h); background: oklch(from var(--me-bg) calc(l + 0.06) calc(c * 0.75) h); }
+.pane.mine.tinted :deep(.fr.link:hover .fcard) { border-color: oklch(from var(--me-bg) calc(l - 0.16) c h); }
+.pane.mine.tinted :deep(.fb) { margin: 0; padding: 12px 16px 14px; border: 0; border-top: 1px solid oklch(from var(--me-bg) calc(l - 0.03) c h); border-radius: 0; background: none; }
 .pane.mine.tinted {
   --fg: oklch(from var(--me-bg) 0.27 calc(c * 0.6) h);
   --fg-2: color-mix(in oklab, var(--fg) 84%, var(--me-bg));
@@ -274,8 +277,8 @@ const latestCall = computed(() => meetings.value[0]);
   --fg-faint: color-mix(in oklab, var(--fg) 60%, var(--me-bg));
 }
 /* The page's "Continue in" link sits on the card: a dark ink there too. */
-/* The boxes' links lean on the dark text so they read on the pink. */
-.pane.mine.tinted .fcta { color: color-mix(in oklab, var(--a9) 35%, var(--fg)); }
+/* The cards' links in the dark text; the icons carry the colour. */
+.pane.mine.tinted .fcta { color: var(--fg); }
 :global(.home:has(.pane.mine.tinted) > .resume) { color: rgb(0 0 0 / 0.62); }
 :global(.home:has(.pane.mine.tinted) > .resume:hover) { color: rgb(0 0 0 / 0.85); }
 @media (max-width: 767px) {
