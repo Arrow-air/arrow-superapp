@@ -58,5 +58,5 @@ const signedOut = computed(() => remote && !session.userId);
 .resume { position: absolute; z-index: 1; top: 12px; right: 32px; display: inline-flex; align-items: center; gap: 4px; color: var(--fg-muted); font-size: var(--text-sm); text-decoration: none; }
 .resume:hover { color: var(--fg); }
 .dash { margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--border-soft); }
-@media (max-width: 767px) { .home { padding: 16px var(--gutter) 32px; } .resume { position: static; margin-bottom: 8px; } }
+@media (max-width: 767px) { .home { padding: 16px var(--gutter) 32px; } .resume { position: static; margin-bottom: 8px; } .flush .resume { margin: 12px var(--gutter) 0; } }
 </style>

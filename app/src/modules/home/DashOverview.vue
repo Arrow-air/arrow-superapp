@@ -380,5 +380,11 @@ const latestCall = computed(() => meetings.value[0]);
 @media (max-width: 1199px) { .focus { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cols { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 1100px) { .lanes { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lanes .wide { grid-column: auto; } .logs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .duo { grid-template-columns: minmax(0, 1fr); } .arow { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
+/* Phones: a review row stacks: the project and its claim button, then the title, then how long it's waited. */
+@media (max-width: 760px) {
+  .arow.rq { grid-template-columns: minmax(0, 1fr) auto; }
+  .arow.rq .atext, .arow.rq .awhen { grid-column: 1 / -1; white-space: normal; }
+  .arow.rq > :last-child { grid-row: 1; grid-column: 2; }
+}
 @media (max-width: 640px) { .picks, .logs, .lanes { grid-template-columns: minmax(0, 1fr); } .title { font-size: 26px; } .fn { font-size: 28px; } }
 </style>

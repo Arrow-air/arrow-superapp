@@ -274,8 +274,16 @@ const flipPublic = () => setPublic(!work.public);
 .c-worth b { color: var(--fg); font-size: var(--text-base); font-weight: 500; }
 .num small { color: var(--fg-faint); font-size: var(--text-xs); }
 @media (max-width: 720px) {
-  .lrow { grid-template-columns: minmax(0, 1fr) auto; }
+  /* One width for Worth on every row, so the column line runs straight. */
+  .lrow { grid-template-columns: minmax(0, 1fr) 116px; }
+  .lrow > * { padding-inline: 12px; }
   .lhead, .c-stage, .c-hrs { display: none; }
+  /* The tabs keep to one row and scroll sideways, the project menu beside them. */
+  .tabbar .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 1px; }
+  .tabbar .tabs button { flex: none; }
+  /* The lock stays on the note's first line. */
+  .trial { flex-wrap: nowrap; align-items: flex-start; }
+  .trial > :first-child { flex: none; margin-top: 2px; }
 }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--fg-muted); font-size: var(--text-sm); }
 .who { display: inline-flex; align-items: center; gap: 5px; color: var(--fg-2); }
