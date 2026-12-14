@@ -249,7 +249,7 @@ const flipPublic = () => setPublic(!work.public);
 .lrow { display: grid; grid-template-columns: minmax(0, 1fr) 120px 84px 200px; align-items: stretch; }
 /* Each cell its own padding, with a line between columns (Gavin, Dec 14). */
 .lrow > * { display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 12px 16px; }
-.lrow > * + * { border-left: 1px solid var(--slate-a4); }
+.lrow > * + * { border-left: 1px solid color-mix(in oklab, var(--slate-a3), var(--slate-a4)); }
 .lrow + .lrow { border-top: 1px solid var(--slate-a2); }
 /* Every other row a shade lighter (Gavin, Dec 14). */
 .lhead > * { padding-block: 8px; }
