@@ -63,8 +63,12 @@ export const projectName = (zone: string) => { const p = projectOf(zone); return
 export const accentOf = (projectId: string | undefined) => `var(--${findProject(projectId ?? '')?.accent ?? 'slate'}-9)`;
 
 // You -------------------------------------------------------------------------------
-// In the demo, Sleety's sample skills stand in until they pick their own.
-export const can = computed(() => profile.value?.profile?.can ?? (remote ? [] : DEMO_SKILLS));
+// In the demo, Sleety's sample skills stand in until they pick their own,
+// also when a profile was started but has none yet.
+export const can = computed(() => {
+  const mine = profile.value?.profile?.can ?? [];
+  return remote || mine.length ? mine : DEMO_SKILLS;
+});
 export const myZones = computed(() => new Set(Object.entries(ZONE_TAGS).filter(([, t]) => t.d.some((d) => can.value.includes(d))).map(([z]) => z)));
 export const whyOf = (zone: string) => (ZONE_TAGS[zone]?.d ?? []).filter((d) => can.value.includes(d)).slice(0, 3);
 

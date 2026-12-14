@@ -11,7 +11,7 @@ import AppIcon from '../../frame/AppIcon.vue';
 import { Tag } from '../../frame/kit';
 import { findProject } from '../../frame/nav';
 import { greeting, firstName } from '../registry/you';
-import { DEMO_AVATAR, DEMO_NAME } from '../../frame/account';
+import { DEMO_AVATAR, DEMO_COLOR, DEMO_NAME } from '../../frame/account';
 import { session } from '../../lib/session';
 import { usePictureColor } from '../../lib/avatarColor';
 import { remote } from '../../lib/backend';
@@ -38,7 +38,8 @@ const hello = computed(() => `${greeting()}${helloName.value ? `, ${helloName.va
 // Your picture, and its colour on the first pane (Gavin, Dec 14): GitHub's
 // picture when signed in, Sleety's stand-in in the demo.
 const picture = computed(() => (remote ? session.member?.avatar_url ?? null : DEMO_AVATAR));
-const me = usePictureColor(picture);
+const sampled = usePictureColor(picture);
+const me = computed(() => (remote ? sampled.value : DEMO_COLOR));
 const ink = (accent: string) => (accent === 'amber' ? 'rgba(48, 30, 0, 0.88)' : 'rgba(255, 255, 255, 0.96)');
 const glass = (accent: string) => ({ '--a9': `var(--${accent}-9)`, '--ink': ink(accent) });
 

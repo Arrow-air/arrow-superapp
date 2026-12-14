@@ -13,6 +13,8 @@ export const DEMO_PROJECTS = ['quiver'];
 export const DEMO_SKILLS = ['Mechanical', 'CAD', '3D Printing', 'Documentation'];
 /** Their picture: a stand-in drawing (public/demo/sleety.svg). */
 export const DEMO_AVATAR = `${import.meta.env.BASE_URL}demo/sleety.svg`;
+/** Their colour, the picture's pink, set rather than sampled from it (Gavin, Dec 14). */
+export const DEMO_COLOR = '#DD79B8';
 export const contributor = {
   name: DEMO_NAME,
   handle: 'Demo visitor · no wallet linked',
