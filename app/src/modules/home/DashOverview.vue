@@ -249,27 +249,33 @@ const latestCall = computed(() => meetings.value[0]);
 .hi { flex: 1; min-width: 0; }
 .me-pic { width: 56px; height: 56px; flex: none; border-radius: 16px; object-fit: cover; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.25), 0 1px 2px rgb(0 0 0 / 0.2); }
 /* The first pane in your colour (Gavin, Dec 14): a card inset from the
-   edges with the sidebar card's top spacing and corners, a strong even wash
-   of your colour, the number boxes left on the dark ground. Its padding
-   gives back the inset, so the content lines up with the panes below. */
+   edges with the sidebar card's top spacing and corners, in a light tint of
+   your colour (#E48DC3 for Sleety's #DD79B8) with a subtle gradient and a
+   border; the number boxes keep the dark ground. Its padding gives back the
+   inset, so the content lines up with the panes below. */
 .pane.mine.tinted {
-  --me-bg: color-mix(in oklab, var(--slot-bg) 55%, var(--me));
-  /* Mixed into the ground the colour greys out; its chroma back, at that lightness ("more saturated"). */
-  --me-bg: oklch(from color-mix(in oklab, var(--slot-bg) 55%, var(--me)) l calc(c * 2.2) h);
+  /* #E48DC3's lightness and strength for any picture's colour, so dark text always reads. */
+  --me-bg: oklch(from var(--me) 0.75 min(c, 0.12) h);
   margin: 10px 8px 10px;
   padding-left: 24px;
   padding-right: max(24px, calc(100% - 1216px));
+  border: 1px solid oklch(from var(--me-bg) calc(l - 0.12) c h);
   border-radius: 18px;
-  background: var(--me-bg);
+  background: linear-gradient(180deg, oklch(from var(--me-bg) calc(l + 0.035) c h), var(--me-bg) 60%, oklch(from var(--me-bg) calc(l - 0.02) c h));
 }
-/* The quiet greys on the colour, worked out from the text so they still read
-   (not inside the number boxes, which keep the ground). */
-.pane.mine.tinted :is(.hero, .ph),
-.pane.mine.tinted :deep(.fh) {
-  --fg-2: color-mix(in oklab, var(--fg) 86%, var(--me-bg));
-  --fg-muted: color-mix(in oklab, var(--fg) 74%, var(--me-bg));
-  --fg-faint: color-mix(in oklab, var(--fg) 62%, var(--me-bg));
+/* On the light colour the text is a deep shade of it, with greys worked out
+   from that; the number boxes are a pale tint of it (Gavin, Dec 14: "the dark
+   box bg looks a bit weird now, fine to go lighter"). */
+.pane.mine.tinted :deep(.fb) { background: oklch(from var(--me-bg) 0.93 calc(c * 0.3) h); border-color: oklch(from var(--me-bg) calc(l - 0.06) c h); }
+.pane.mine.tinted {
+  --fg: oklch(from var(--me-bg) 0.27 calc(c * 0.6) h);
+  --fg-2: color-mix(in oklab, var(--fg) 84%, var(--me-bg));
+  --fg-muted: color-mix(in oklab, var(--fg) 72%, var(--me-bg));
+  --fg-faint: color-mix(in oklab, var(--fg) 60%, var(--me-bg));
 }
+/* The page's "Continue in" link sits on the card: a dark ink there too. */
+:global(.home:has(.pane.mine.tinted) > .resume) { color: rgb(0 0 0 / 0.62); }
+:global(.home:has(.pane.mine.tinted) > .resume:hover) { color: rgb(0 0 0 / 0.85); }
 @media (max-width: 767px) {
   .pane.mine.tinted { margin: 8px 8px 8px; padding-inline: calc(var(--gutter) - 8px); }
 }
