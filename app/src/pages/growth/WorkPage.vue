@@ -256,8 +256,8 @@ const flipPublic = () => setPublic(!work.public);
 .lhead { color: var(--fg-muted); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
 .head { color: inherit; text-decoration: none; cursor: pointer; }
 .lrow.head:nth-child(odd) { background: color-mix(in oklab, var(--slate-a2) 50%, transparent); }
-.head:hover { background: var(--slate-a3); }
-.head.on { background: var(--slate-a4); box-shadow: inset 2px 0 0 var(--fg-2); }
+.lrow.head:hover { background: var(--slate-a3); }
+.lrow.head.on { background: var(--slate-a4); box-shadow: inset 2px 0 0 var(--fg-2); }
 .head:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--focus-ring); }
 .lrow > .c-work { flex-direction: row; align-items: center; justify-content: flex-start; gap: 12px; }
 .lav { flex: none; }
