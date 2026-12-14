@@ -250,8 +250,13 @@ const latestCall = computed(() => meetings.value[0]);
 .me-pic { width: 56px; height: 56px; flex: none; border-radius: 16px; object-fit: cover; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.25), 0 1px 2px rgb(0 0 0 / 0.2); }
 /* The first pane in the colour of your picture: a wash, strongest at the top. */
 .pane.mine.tinted {
-  --pane: color-mix(in oklab, var(--slot-bg) 90%, var(--me));
-  background: linear-gradient(180deg, color-mix(in oklab, var(--slot-bg) 76%, var(--me)), color-mix(in oklab, var(--slot-bg) 90%, var(--me)) 70%);
+  /* A strong, even wash of your colour, no fade to the ground (Gavin, Dec 14). */
+  --pane: color-mix(in oklab, var(--slot-bg) 55%, var(--me));
+  background: var(--pane);
+  /* The quiet greys, worked out from the text on this colour so they still read. */
+  --fg-2: color-mix(in oklab, var(--fg) 86%, var(--pane));
+  --fg-muted: color-mix(in oklab, var(--fg) 74%, var(--pane));
+  --fg-faint: color-mix(in oklab, var(--fg) 62%, var(--pane));
 }
 .title { margin: 0; color: var(--fg); font-size: 30px; font-weight: var(--weight-title); letter-spacing: -0.02em; }
 .sum { margin: 6px 0 0; max-width: 620px; color: var(--fg-2); font-size: var(--text-read); line-height: 1.5; }
