@@ -19,7 +19,7 @@ import { shortDate } from '../../data/quiver';
 import { tally, until } from '../governance/governance';
 import { inSenate } from '../senate';
 import {
-  accentOf, rowSource, myProjects, bounties, bountyTotal, can, changes, forMe, inboxCount, meetings, profile, projectOf, toReview, toVote,
+  accentOf, rowSource, myProjects, reviewsWaiting, waitedFor, bounties, bountyTotal, can, changes, forMe, inboxCount, meetings, profile, projectOf, toReview, toVote,
   treasuryHeld, unanswered, usd, votes, whyOf, supportLanes, toArrow, arrowShort, rateNote, treasuryArrow, treasuryArrowUsd, holdingUsd, usdShort,
 } from './dash';
 import { usePrices } from '../../lib/prices';
@@ -27,6 +27,7 @@ import { POSTS, TREASURY, VIDEOS } from './samples';
 import ChangeThumb from './ChangeThumb.vue';
 import FrameCard from '../../frame/FrameCard.vue';
 import DashProjectPane from './DashProjectPane.vue';
+import ClaimButton from './ClaimButton.vue';
 import { projectLogs } from './dash';
 import { ago, longDate } from '../../data/changelog';
 
@@ -167,6 +168,7 @@ const latestCall = computed(() => meetings.value[0]);
           <template #icon><SourceIcon :source="l.icon" /></template>
           <template #aside><span class="lcount" :data-zero="!l.rows.length">{{ l.rows.length }}</span><Tag v-if="l.sample">Sample</Tag></template>
           <component :is="r.to ? 'RouterLink' : 'a'" v-for="r in l.rows.slice(0, l.id === 'comments' ? 4 : 3)" :key="r.id" class="srow" :to="r.to" :href="r.to ? undefined : r.url" :target="r.to ? undefined : '_blank'" rel="noopener">
+            <ClaimButton compact :kind="l.id === 'comments' ? 'thread' : 'support'" :ref-id="r.id" class="sclaim" />
             <span class="smeta"><b>{{ r.who }}</b><span class="ssrc"><SourceIcon :source="rowSource(l, r)" :size="11" bare />{{ r.source }} · {{ ago(r.at.slice(0, 10)) }}</span></span>
             <span class="st">{{ r.text }}</span>
           </component>
@@ -197,6 +199,18 @@ const latestCall = computed(() => meetings.value[0]);
             <span class="atext">{{ c.text }}</span>
             <span class="awhen">{{ c.where }} · {{ shortDate(c.at) }}</span>
           </component>
+        </FrameCard>
+        <!-- The review queue's longest waiting (Gavin, Dec 14): take one so the next person picks another. -->
+        <FrameCard title="Waiting for review" :desc="`${reviewsWaiting.length} pull requests nobody has taken${reviewsWaiting[0] ? `, the oldest for ${waitedFor(reviewsWaiting[0].waited)}` : ''}`" :head-to="{ path: '/', query: { s: 'reviews' } }" more="Review queue" pad="6px" data-home-reviews>
+          <div v-for="r in reviewsWaiting.slice(0, 4)" :key="r.key" class="arow rq" :data-review="r.key">
+            <span class="ptab" :style="{ '--a9': accentOf(r.project), '--ink': ink(findProject(r.project)?.accent ?? 'slate') }">
+              <span class="pico"><AppIcon :app="r.project" :icon="findProject(r.project)?.icon ?? 'grid'" :size="11" /></span>{{ findProject(r.project)?.short ?? findProject(r.project)?.label ?? 'Arrow' }}
+            </span>
+            <a class="atext" :href="r.url" target="_blank" rel="noopener">{{ r.title }}</a>
+            <span class="awhen">waiting {{ waitedFor(r.waited) }} · {{ r.size }}</span>
+            <ClaimButton kind="review" :ref-id="r.key" />
+          </div>
+          <p v-if="!reviewsWaiting.length" class="sempty">Every open pull request has a reviewer.</p>
         </FrameCard>
       </section>
     </div>
@@ -322,6 +336,11 @@ const latestCall = computed(() => meetings.value[0]);
 .arow { display: grid; grid-template-columns: 132px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 10px; color: inherit; text-decoration: none; }
 .arow + .arow { border-top: 1px solid var(--slate-a3); border-radius: 0 0 10px 10px; }
 .arow:hover { background: var(--slate-a2); }
+.arow.rq { grid-template-columns: 132px minmax(0, 1fr) auto auto; }
+.arow.rq .atext { text-decoration: none; }
+.arow.rq .atext:hover { text-decoration: underline; }
+[data-home-reviews] { margin-top: 12px; }
+.sclaim { align-self: flex-start; margin-bottom: 4px; height: 22px; }
 .ptab { display: inline-flex; align-items: center; gap: 6px; justify-self: start; max-width: 100%; height: 24px; padding: 0 9px 0 3px; overflow: hidden; border-radius: 7px;
   background: color-mix(in oklab, var(--a9) 14%, transparent); color: color-mix(in oklab, var(--a9) 55%, var(--fg)); font-size: var(--text-sm); font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
 .pico { display: grid; place-items: center; width: 18px; height: 18px; flex: none; border-radius: 5px; color: var(--ink);

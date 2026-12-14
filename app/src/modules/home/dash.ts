@@ -9,6 +9,7 @@ import { computed, ref } from 'vue';
 import type { RouteLocationNormalizedLoaded } from 'vue-router';
 import { myProfile, type Person } from '../../lib/registry';
 import { remote } from '../../lib/backend';
+import { claimOf, loadClaims } from './claims';
 import { DEMO_PROJECTS } from '../../frame/account';
 import { session } from '../../lib/session';
 import { tasks } from '../../data/quiver';
@@ -37,6 +38,7 @@ export function loadDash() {
   started = true;
   void loadGovernance();
   void loadWork();
+  void loadClaims();
   if (!remote || session.userId) void myProfile().then((p) => { profile.value = p; }).catch(() => { /* works without it */ });
 }
 /** After a profile edit, so the matches follow it. */
@@ -151,7 +153,7 @@ export const holdingUsd = (h: { asset: string; amount: string; usd: number }) =>
 export const toReview = computed(() => growthWork.items.filter((w) => w.review === 'waiting').length);
 
 // The sidebar -----------------------------------------------------------------------
-export type DashView = 'project' | 'overview' | 'tasks' | 'votes' | 'inbox' | 'bounties' | 'changelog' | 'changes' | 'meetings' | 'media' | 'treasury' | 'you';
+export type DashView = 'project' | 'overview' | 'tasks' | 'votes' | 'inbox' | 'reviews' | 'bounties' | 'changelog' | 'changes' | 'meetings' | 'media' | 'treasury' | 'you';
 export const viewOf = (route: RouteLocationNormalizedLoaded): DashView => (typeof route.query.project === 'string' ? 'project' : typeof route.query.s === 'string' ? route.query.s as DashView : 'overview');
 /** The project whose dashboard is open (#/?project=quiver), if any. */
 export const dashProjectOf = (route: RouteLocationNormalizedLoaded) => (typeof route.query.project === 'string' ? findProject(route.query.project) : undefined);
@@ -168,6 +170,7 @@ export function homeSidebar(route: RouteLocationNormalizedLoaded): SideGroup[] {
       item('votes', 'Votes', 'ballot', toVote.value.length),
       item('inbox', 'Support', 'help', inboxCount.value),
       item('bounties', 'Bounties', 'coin', bounties.value.length),
+      item('reviews', 'Reviews', 'branch', reviewsWaiting.value.length),
     ] },
     { id: 'arrow', label: 'Across Arrow', items: [
       item('changelog', 'Changelog', 'log', recentChanges),
@@ -200,6 +203,28 @@ export const myProjects = computed(() => {
   const ids = picked ?? (remote ? [] : DEMO_PROJECTS);
   return projects.filter((p) => ids.includes(p.id));
 });
+
+// The review queue (Gavin, Dec 14): open pull requests across the project
+// repos, longest waiting first, sized so a reviewer can pick one that fits
+// their time; drafts apart, as they aren't ready. Claim one to review it.
+export interface ReviewPr {
+  key: string; repo: string; project: string; number: number; title: string; author: string | null; url: string;
+  openedAt: string; draft: boolean; decision: string | null; additions: number; deletions: number; files: number;
+  labels: string[]; reviewers: string[]; comments: number;
+  waited: number; size: 'Small' | 'Medium' | 'Large';
+}
+const sizeOf = (lines: number, files: number): ReviewPr['size'] => (lines <= 150 && files <= 5 ? 'Small' : lines > 1500 || files > 25 ? 'Large' : 'Medium');
+export const reviewQueue = computed<ReviewPr[]>(() => ((activity as { reviews?: Omit<ReviewPr, 'key' | 'waited' | 'size'>[] }).reviews ?? [])
+  .map((r) => ({ ...r, key: `${r.repo}#${r.number}`, waited: daysSince(r.openedAt.slice(0, 10)), size: sizeOf(r.additions + r.deletions, r.files) }))
+  .sort((a, b) => a.openedAt.localeCompare(b.openedAt)));
+/** Ready, not yet approved, and nobody has claimed it. */
+export const reviewsWaiting = computed(() => reviewQueue.value.filter((r) => !r.draft && r.decision !== 'APPROVED' && !claimOf('review', r.key)));
+/** "3 days", "5 weeks", "7 months". */
+export function waitedFor(days: number) {
+  if (days < 14) return `${days} ${days === 1 ? 'day' : 'days'}`;
+  if (days < 60) return `${Math.round(days / 7)} weeks`;
+  return `${Math.round(days / 30)} months`;
+}
 
 export function projectDash(id: string) {
   const inProject = (zone: string) => projectOfZone(zone) === id;

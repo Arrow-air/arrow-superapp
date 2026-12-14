@@ -7,6 +7,7 @@ import { zoneLabel, zonePath, type Project } from '../../frame/nav';
 import { shortDate } from '../../data/quiver';
 import { ago } from '../../data/changelog';
 import ChangeThumb from './ChangeThumb.vue';
+import ClaimButton from './ClaimButton.vue';
 import { projectDash, toArrow, arrowShort, rateNote } from './dash';
 
 // One project you follow, on the Overview (Gavin, Dec 14: "a pane section that
@@ -59,7 +60,7 @@ const summary = computed(() => {
       </FrameCard>
       <FrameCard title="Waiting for a reply" :desc="`${d.unanswered.length} ${d.unanswered.length === 1 ? 'thread' : 'threads'} with no reply`" :head-to="{ path: '/', query: { s: 'inbox', lane: 'comments' } }" more="All" pad="6px">
         <RouterLink v-for="t in d.unanswered.slice(0, 3)" :key="t.id" class="trow" :to="{ query: { ...$route.query, thread: t.id } }">
-          <span class="lt2"><b>{{ t.title }}</b><span>{{ zoneLabel(t.zone) }}</span></span>
+          <span class="lt2"><b>{{ t.title }}</b><span>{{ zoneLabel(t.zone) }}</span><ClaimButton compact kind="thread" :ref-id="t.id" class="pclaim" /></span>
         </RouterLink>
         <p v-if="!d.unanswered.length" class="empty">Every thread in {{ d.name }} has a reply.</p>
       </FrameCard>
@@ -94,6 +95,7 @@ const summary = computed(() => {
 .price { flex: none; color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .price small { color: var(--fg-muted); font-size: 10px; font-weight: 600; }
 .stale { padding: 1px 6px; border-radius: 6px; background: color-mix(in oklab, var(--amber-9) 15%, transparent); color: var(--amber-11); font-size: var(--text-xs); font-weight: 500; }
+.pclaim { align-self: flex-start; margin-top: 3px; height: 22px; }
 .empty { margin: 0; padding: 10px; color: var(--fg-muted); font-size: var(--text-sm); }
 @media (max-width: 1100px) { .trio { grid-template-columns: minmax(0, 1fr); } }
 </style>

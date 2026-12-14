@@ -4,13 +4,15 @@
 import { computed } from 'vue';
 import Icon from '../../frame/Icon.vue';
 import SourceIcon from '../../frame/SourceIcon.vue';
+import AppIcon from '../../frame/AppIcon.vue';
+import ClaimButton from './ClaimButton.vue';
 import { Tag } from '../../frame/kit';
 import { shortDate } from '../../data/quiver';
-import { zoneLabel, zonePath } from '../../frame/nav';
+import { zoneLabel, zonePath, findProject } from '../../frame/nav';
 import { until } from '../governance/governance';
 import type { DashView } from './dash';
 import {
-  accentOf, rowSource, bounties, bountyTotal, can, changes, forMe, glance, meetings, projectName, projectOf, toReview, treasuryHeld,
+  accentOf, rowSource, myProjects, reviewQueue, reviewsWaiting, waitedFor, bounties, bountyTotal, can, changes, forMe, glance, meetings, projectName, projectOf, toReview, treasuryHeld,
   upForGrabs, usd, votes, whyOf, supportLanes, toArrow, arrowShort, rateNote, treasuryArrow, treasuryArrowUsd, holdingUsd, usdShort,
 } from './dash';
 import { POSTS, TREASURY, VIDEOS } from './samples';
@@ -25,6 +27,7 @@ const HEAD: Record<string, { title: string; lede: string }> = {
   votes: { title: 'Votes', lede: 'DAO proposals voting now or opening soon.' },
   inbox: { title: 'Support', lede: 'Everything waiting for someone from Arrow: DMs, the Discord help channels, questions on social, and threads nobody has answered.' },
   bounties: { title: 'Bounties', lede: 'Funded tasks anyone can claim, biggest first.' },
+  reviews: { title: 'Reviews', lede: 'Pull requests waiting for someone to review them, longest waiting first. Pick one that fits your time and take it, so the next person picks another.' },
   changelog: { title: 'Changelog', lede: 'What each project has shipped, newest first. Every project keeps its changelog up to date.' },
   changes: { title: 'Activity', lede: 'Pull requests and decisions across the projects, newest first.' },
   meetings: { title: 'Meetings', lede: 'What was agreed and reported at the latest calls.' },
@@ -38,6 +41,12 @@ const runway = Math.floor(treasuryHeld / TREASURY.monthlyBurnUsd);
 const route = useRoute();
 const lane = computed(() => (typeof route.query.lane === 'string' ? route.query.lane : ''));
 const only = computed(() => (typeof route.query.p === 'string' ? route.query.p : ''));
+// Reviews: every project, or only the ones you follow (?p=mine).
+const mineOnly = computed(() => props.view === 'reviews' && only.value === 'mine');
+const inScope = (project: string) => !mineOnly.value || myProjects.value.some((p) => p.id === project);
+const readyReviews = computed(() => reviewQueue.value.filter((r) => !r.draft && inScope(r.project)));
+const draftReviews = computed(() => reviewQueue.value.filter((r) => r.draft && inScope(r.project)));
+const oldest = computed(() => reviewsWaiting.value[0]);
 const logOf = (id: string) => projectLogs.find((l) => l.id === id);
 const entries = computed(() => changelog.filter((e) => !only.value || e.project === only.value).sort((a, b) => b.date.localeCompare(a.date)));
 const months = computed(() => {
@@ -96,15 +105,49 @@ const months = computed(() => {
       <section v-for="l in supportLanes.filter((x) => !lane || x.id === lane)" :key="l.id" class="lane" :data-dash="`support-${l.id}`">
         <h2 class="sub first-sub">{{ l.title }} <Tag v-if="l.sample">Sample</Tag></h2>
         <ul v-if="l.rows.length" class="rows">
-          <li v-for="r in l.rows" :key="r.id">
+          <li v-for="r in l.rows" :key="r.id" class="claimable">
             <component :is="r.to ? 'RouterLink' : 'a'" class="row" :to="r.to" :href="r.to ? undefined : r.url" :target="r.to ? undefined : '_blank'" rel="noopener">
               <SourceIcon :source="rowSource(l, r)" />
               <span class="rt"><b>{{ r.text }}</b><span class="rd">{{ r.who }} · {{ r.source }} · {{ ago(r.at.slice(0, 10)) }}</span></span>
             </component>
+            <ClaimButton :kind="l.id === 'comments' ? 'thread' : 'support'" :ref-id="r.id" />
           </li>
         </ul>
         <p v-else class="empty">Nothing waiting.</p>
       </section>
+    </template>
+
+    <template v-else-if="view === 'reviews'">
+      <p class="kpi"><b>{{ reviewsWaiting.length }}</b> waiting for a reviewer<template v-if="oldest"> · the oldest for {{ waitedFor(oldest.waited) }}</template></p>
+      <nav class="chips" aria-label="Show">
+        <RouterLink :to="{ path: '/', query: { s: 'reviews' } }" class="chip" :class="{ on: !mineOnly }">Every project</RouterLink>
+        <RouterLink v-if="myProjects.length" :to="{ path: '/', query: { s: 'reviews', p: 'mine' } }" class="chip" :class="{ on: mineOnly }" data-reviews-mine>Projects you follow</RouterLink>
+      </nav>
+      <ul class="rows" data-dash="reviews">
+        <li v-for="r in readyReviews" :key="r.key" class="claimable" :data-review="r.key">
+          <a class="row" :href="r.url" target="_blank" rel="noopener">
+            <span class="ri ptab" :style="{ '--c': accentOf(r.project) }"><AppIcon :app="r.project" :icon="findProject(r.project)?.icon ?? 'grid'" active :size="13" /></span>
+            <span class="rt">
+              <b>{{ r.title }}</b>
+              <span class="rd">{{ r.repo }} #{{ r.number }}<template v-if="r.author"> · by {{ r.author }}</template> · waiting {{ waitedFor(r.waited) }}<template v-if="r.reviewers.length"> · reviewed by {{ r.reviewers.join(', ') }}</template><template v-if="r.decision === 'APPROVED'"> · approved, not merged</template></span>
+            </span>
+            <span class="size" :data-size="r.size" :title="`${r.additions} lines added, ${r.deletions} removed, ${r.files} files`">{{ r.size }} · {{ r.files }} {{ r.files === 1 ? 'file' : 'files' }}</span>
+          </a>
+          <ClaimButton kind="review" :ref-id="r.key" />
+        </li>
+      </ul>
+      <p v-if="!readyReviews.length" class="empty">Nothing waiting for review{{ mineOnly ? ' in the projects you follow' : '' }}.</p>
+      <template v-if="draftReviews.length">
+        <h2 class="sub">Drafts <span class="rd">not ready for review yet</span></h2>
+        <ul class="rows drafts">
+          <li v-for="r in draftReviews" :key="r.key">
+            <a class="row" :href="r.url" target="_blank" rel="noopener">
+              <span class="ri ptab" :style="{ '--c': accentOf(r.project) }"><AppIcon :app="r.project" :icon="findProject(r.project)?.icon ?? 'grid'" active :size="13" /></span>
+              <span class="rt"><b>{{ r.title }}</b><span class="rd">{{ r.repo }} #{{ r.number }}<template v-if="r.author"> · by {{ r.author }}</template> · opened {{ waitedFor(r.waited) }} ago</span></span>
+            </a>
+          </li>
+        </ul>
+      </template>
     </template>
 
     <template v-else-if="view === 'bounties'">
@@ -216,6 +259,14 @@ const months = computed(() => {
 .view-lede { margin-bottom: 18px; }
 .rows { margin: 0; padding: 0; list-style: none; border: 1px solid var(--slate-a4); border-radius: 12px; background: var(--slate-a2); overflow: hidden; }
 .rows li + li { border-top: 1px solid var(--slate-a3); }
+/* A row with "I'll take this" beside its link. */
+.rows li.claimable { display: flex; align-items: center; gap: 8px; padding-right: 14px; }
+.rows li.claimable > .row { flex: 1; min-width: 0; }
+.ptab { background: color-mix(in oklab, var(--c) 85%, transparent); color: #fff; }
+.size { flex: none; color: var(--fg-muted); font-size: var(--text-sm); white-space: nowrap; }
+.size[data-size='Small'] { color: var(--jade-11); }
+.size[data-size='Large'] { color: var(--amber-11); }
+.drafts { opacity: 0.75; }
 .row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; color: inherit; text-decoration: none; }
 a.row:hover { background: var(--slate-a2); }
 .ri { display: grid; place-items: center; min-width: 32px; height: 32px; flex: none; padding: 0 4px; border-radius: 9px; color: var(--c, var(--fg-muted));

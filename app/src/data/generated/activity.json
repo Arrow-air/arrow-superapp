@@ -1,6 +1,16 @@
 {
- "generatedAt": "2026-12-11T16:49:30.350Z",
+ "generatedAt": "2026-12-14T12:24:37.360Z",
  "prs": [
+  {
+   "repo": "payload-systems",
+   "project": "quiver",
+   "number": 5,
+   "title": "brush-bullet-dispenser: KBM's printed Brush Bullet dispenser",
+   "state": "open",
+   "author": "thomasgarrison",
+   "url": "https://github.com/Arrow-air/payload-systems/pull/5",
+   "at": "2026-12-11T23:14:22Z"
+  },
   {
    "repo": "project-quiver",
    "project": "quiver",
@@ -720,6 +730,336 @@
    "author": "vector-arrow",
    "url": "https://github.com/Arrow-air/project-longshot/pull/1",
    "at": "2026-04-09T07:48:16Z"
+  }
+ ],
+ "reviews": [
+  {
+   "repo": "project-quiver",
+   "project": "quiver",
+   "number": 222,
+   "title": "docs: add PWM MAD 4x08 parameter variant",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-quiver/pull/222",
+   "openedAt": "2026-05-20T15:11:59Z",
+   "draft": false,
+   "decision": "REVIEW_REQUIRED",
+   "additions": 260,
+   "deletions": 0,
+   "files": 1,
+   "labels": [
+    "cla-signed"
+   ],
+   "reviewers": [],
+   "comments": 0
+  },
+  {
+   "repo": "project-quiver",
+   "project": "quiver",
+   "number": 225,
+   "title": "feat: per-subassembly GLB export for the docs 3D viewer",
+   "author": "thomasgarrison",
+   "url": "https://github.com/Arrow-air/project-quiver/pull/225",
+   "openedAt": "2026-06-11T02:43:36Z",
+   "draft": false,
+   "decision": "REVIEW_REQUIRED",
+   "additions": 360,
+   "deletions": 0,
+   "files": 20,
+   "labels": [
+    "cla-signed"
+   ],
+   "reviewers": [],
+   "comments": 1
+  },
+  {
+   "repo": "project-quiver",
+   "project": "quiver",
+   "number": 232,
+   "title": "V1 of Quiver initial configuration document",
+   "author": "errrks",
+   "url": "https://github.com/Arrow-air/project-quiver/pull/232",
+   "openedAt": "2026-07-09T01:26:00Z",
+   "draft": false,
+   "decision": "REVIEW_REQUIRED",
+   "additions": 3130,
+   "deletions": 1,
+   "files": 10,
+   "labels": [
+    "cla-signed"
+   ],
+   "reviewers": [],
+   "comments": 1
+  },
+  {
+   "repo": "project-quiver",
+   "project": "quiver",
+   "number": 235,
+   "title": "docs: fix HAR-0014 bottom payload signal label (FMU_CH1, not FMU_CH7)",
+   "author": "vector-arrow",
+   "url": "https://github.com/Arrow-air/project-quiver/pull/235",
+   "openedAt": "2026-07-10T16:23:21Z",
+   "draft": false,
+   "decision": "REVIEW_REQUIRED",
+   "additions": 1,
+   "deletions": 1,
+   "files": 1,
+   "labels": [
+    "documentation",
+    "cla-signed"
+   ],
+   "reviewers": [],
+   "comments": 1
+  },
+  {
+   "repo": "project-quiver",
+   "project": "quiver",
+   "number": 245,
+   "title": "Add payload-side clip plate STEP; point attachments to payload-systems",
+   "author": "thomasgarrison",
+   "url": "https://github.com/Arrow-air/project-quiver/pull/245",
+   "openedAt": "2026-08-06T21:46:18Z",
+   "draft": false,
+   "decision": "REVIEW_REQUIRED",
+   "additions": 3215,
+   "deletions": 0,
+   "files": 4,
+   "labels": [
+    "cla-signed"
+   ],
+   "reviewers": [],
+   "comments": 0
+  },
+  {
+   "repo": "payload-systems",
+   "project": "quiver",
+   "number": 3,
+   "title": "Capsule dispenser rev-1: pocket-wheel metering payload, close-out r13",
+   "author": "thomasgarrison",
+   "url": "https://github.com/Arrow-air/payload-systems/pull/3",
+   "openedAt": "2026-08-10T23:27:00Z",
+   "draft": true,
+   "decision": null,
+   "additions": 343921,
+   "deletions": 1,
+   "files": 121,
+   "labels": [
+    "cla-signed"
+   ],
+   "reviewers": [],
+   "comments": 0
+  },
+  {
+   "repo": "project-quiver",
+   "project": "quiver",
+   "number": 246,
+   "title": "docs: fix stale SF45B-proxy guidance, use native sim:rplidars2",
+   "author": "mahmudsudo",
+   "url": "https://github.com/Arrow-air/project-quiver/pull/246",
+   "openedAt": "2026-08-30T16:22:25Z",
+   "draft": false,
+   "decision": "REVIEW_REQUIRED",
+   "additions": 733,
+   "deletions": 14,
+   "files": 5,
+   "labels": [
+    "cla-signed"
+   ],
+   "reviewers": [
+    "vector-arrow"
+   ],
+   "comments": 7
+  },
+  {
+   "repo": "project-quiver",
+   "project": "quiver",
+   "number": 270,
+   "title": "T-05 m1 milestones",
+   "author": "mahmudsudo",
+   "url": "https://github.com/Arrow-air/project-quiver/pull/270",
+   "openedAt": "2026-09-23T13:21:44Z",
+   "draft": false,
+   "decision": "REVIEW_REQUIRED",
+   "additions": 458,
+   "deletions": 0,
+   "files": 12,
+   "labels": [
+    "cla-signed"
+   ],
+   "reviewers": [
+    "errrks"
+   ],
+   "comments": 1
+  },
+  {
+   "repo": "project-spearhead",
+   "project": "spearhead",
+   "number": 29,
+   "title": "Reconstruct Spearhead from Fusion with Build123D and interactive review viewer",
+   "author": "thomasgarrison",
+   "url": "https://github.com/Arrow-air/project-spearhead/pull/29",
+   "openedAt": "2026-09-27T22:26:26Z",
+   "draft": false,
+   "decision": "REVIEW_REQUIRED",
+   "additions": 13977,
+   "deletions": 0,
+   "files": 34,
+   "labels": [
+    "cla-signed"
+   ],
+   "reviewers": [],
+   "comments": 0
+  },
+  {
+   "repo": "project-spearhead",
+   "project": "spearhead",
+   "number": 32,
+   "title": "docs: add PT1 electrical as-built note and wiring diagram, update SPH-E-001 to 003",
+   "author": "errrks",
+   "url": "https://github.com/Arrow-air/project-spearhead/pull/32",
+   "openedAt": "2026-10-22T16:29:07Z",
+   "draft": false,
+   "decision": "REVIEW_REQUIRED",
+   "additions": 375,
+   "deletions": 19,
+   "files": 7,
+   "labels": [
+    "cla-signed"
+   ],
+   "reviewers": [],
+   "comments": 0
+  },
+  {
+   "repo": "project-spearhead",
+   "project": "spearhead",
+   "number": 34,
+   "title": "docs: add information note 0004 tail incidence and elevator trim study",
+   "author": "alperenag",
+   "url": "https://github.com/Arrow-air/project-spearhead/pull/34",
+   "openedAt": "2026-11-09T19:41:01Z",
+   "draft": false,
+   "decision": "APPROVED",
+   "additions": 32901,
+   "deletions": 32768,
+   "files": 7,
+   "labels": [
+    "cla-signed"
+   ],
+   "reviewers": [
+    "ZeynepB5793"
+   ],
+   "comments": 0
+  },
+  {
+   "repo": "project-spearhead",
+   "project": "spearhead",
+   "number": 35,
+   "title": "Fdm/pt15 mad lift hobbywing pusher",
+   "author": "ZeynepB5793",
+   "url": "https://github.com/Arrow-air/project-spearhead/pull/35",
+   "openedAt": "2026-11-27T13:53:47Z",
+   "draft": false,
+   "decision": "REVIEW_REQUIRED",
+   "additions": 34222,
+   "deletions": 33084,
+   "files": 42,
+   "labels": [
+    "cla-signed"
+   ],
+   "reviewers": [],
+   "comments": 0
+  },
+  {
+   "repo": "project-caribou",
+   "project": "caribou",
+   "number": 73,
+   "title": "docs: add ground station and system unit page",
+   "author": "alexdada555",
+   "url": "https://github.com/Arrow-air/project-caribou/pull/73",
+   "openedAt": "2026-12-01T13:15:45Z",
+   "draft": false,
+   "decision": "REVIEW_REQUIRED",
+   "additions": 157,
+   "deletions": 0,
+   "files": 2,
+   "labels": [],
+   "reviewers": [],
+   "comments": 1
+  },
+  {
+   "repo": "project-quiver",
+   "project": "quiver",
+   "number": 289,
+   "title": "docs: update the SDK developer guide for Quiver Hub v0.0.2",
+   "author": "alexdada555",
+   "url": "https://github.com/Arrow-air/project-quiver/pull/289",
+   "openedAt": "2026-12-02T20:36:34Z",
+   "draft": false,
+   "decision": "REVIEW_REQUIRED",
+   "additions": 465,
+   "deletions": 424,
+   "files": 2,
+   "labels": [
+    "cla-signed"
+   ],
+   "reviewers": [],
+   "comments": 0
+  },
+  {
+   "repo": "project-spearhead",
+   "project": "spearhead",
+   "number": 36,
+   "title": "Host the Flight Deck as a public web service",
+   "author": "ZeynepB5793",
+   "url": "https://github.com/Arrow-air/project-spearhead/pull/36",
+   "openedAt": "2026-12-03T20:53:25Z",
+   "draft": false,
+   "decision": "REVIEW_REQUIRED",
+   "additions": 2356,
+   "deletions": 159,
+   "files": 52,
+   "labels": [
+    "cla-signed"
+   ],
+   "reviewers": [],
+   "comments": 0
+  },
+  {
+   "repo": "project-quiver",
+   "project": "quiver",
+   "number": 291,
+   "title": "Finishing T-03: Endurance Metrics Study",
+   "author": "DowFisherKBM",
+   "url": "https://github.com/Arrow-air/project-quiver/pull/291",
+   "openedAt": "2026-12-11T07:53:10Z",
+   "draft": false,
+   "decision": "REVIEW_REQUIRED",
+   "additions": 191,
+   "deletions": 0,
+   "files": 9,
+   "labels": [
+    "cla-signed"
+   ],
+   "reviewers": [],
+   "comments": 0
+  },
+  {
+   "repo": "payload-systems",
+   "project": "quiver",
+   "number": 5,
+   "title": "brush-bullet-dispenser: KBM's printed Brush Bullet dispenser",
+   "author": "thomasgarrison",
+   "url": "https://github.com/Arrow-air/payload-systems/pull/5",
+   "openedAt": "2026-12-11T23:14:22Z",
+   "draft": true,
+   "decision": null,
+   "additions": 273557,
+   "deletions": 0,
+   "files": 28,
+   "labels": [
+    "cla-signed"
+   ],
+   "reviewers": [],
+   "comments": 0
   }
  ]
 }
