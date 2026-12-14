@@ -266,7 +266,7 @@ const latestCall = computed(() => meetings.value[0]);
 /* On the light colour the text is a deep shade of it, with greys worked out
    from that; the number boxes are a pale tint of it (Gavin, Dec 14: "the dark
    box bg looks a bit weird now, fine to go lighter"). */
-.pane.mine.tinted :deep(.fb) { background: oklch(from var(--me-bg) 0.93 calc(c * 0.3) h); border-color: oklch(from var(--me-bg) calc(l - 0.06) c h); }
+.pane.mine.tinted :deep(.fb) { background: oklch(from var(--me-bg) calc(l + 0.045) calc(c * 0.8) h); border-color: oklch(from var(--me-bg) calc(l - 0.05) c h); }
 .pane.mine.tinted {
   --fg: oklch(from var(--me-bg) 0.27 calc(c * 0.6) h);
   --fg-2: color-mix(in oklab, var(--fg) 84%, var(--me-bg));
@@ -274,6 +274,8 @@ const latestCall = computed(() => meetings.value[0]);
   --fg-faint: color-mix(in oklab, var(--fg) 60%, var(--me-bg));
 }
 /* The page's "Continue in" link sits on the card: a dark ink there too. */
+/* The boxes' links lean on the dark text so they read on the pink. */
+.pane.mine.tinted .fcta { color: color-mix(in oklab, var(--a9) 35%, var(--fg)); }
 :global(.home:has(.pane.mine.tinted) > .resume) { color: rgb(0 0 0 / 0.62); }
 :global(.home:has(.pane.mine.tinted) > .resume:hover) { color: rgb(0 0 0 / 0.85); }
 @media (max-width: 767px) {
