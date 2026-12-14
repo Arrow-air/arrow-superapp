@@ -246,11 +246,13 @@ const flipPublic = () => setPublic(!work.public);
 /* The ledger (Gavin, Dec 14). */
 .ledger { margin: 14px 0 0; border: 1px solid var(--slate-a4); border-radius: 12px; background: var(--slate-a2); overflow: hidden; }
 .lrow { display: grid; grid-template-columns: minmax(0, 1fr) 120px 72px 190px; align-items: center; gap: 16px; padding: 12px 16px; }
-.lrow + .lrow { border-top: 1px solid var(--slate-a3); }
+.lrow + .lrow { border-top: 1px solid var(--slate-a2); }
+/* Every other row a shade lighter (Gavin, Dec 14). */
 .lhead { padding-block: 8px; color: var(--fg-muted); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
 .head { color: inherit; text-decoration: none; cursor: pointer; }
-.head:hover { background: var(--slate-a2); }
-.head.on { background: var(--slate-a3); box-shadow: inset 2px 0 0 var(--fg-2); }
+.lrow.head:nth-child(odd) { background: var(--slate-a2); }
+.head:hover { background: var(--slate-a3); }
+.head.on { background: var(--slate-a4); box-shadow: inset 2px 0 0 var(--fg-2); }
 .head:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--focus-ring); }
 .c-work { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .lav { flex: none; }
