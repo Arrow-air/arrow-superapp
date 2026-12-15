@@ -146,16 +146,17 @@ const card = computed<Card | null>(() => {
 
 <template>
   <div class="rg youp">
-    <PersonalDownloads v-if="remote && session.userId" :key="session.userId" :recipient="session.userId" :requested="$route.query.view === 'downloads'" />
     <p v-if="phase === 'loading'" class="state" role="status">Loading Your Arrow…</p>
     <div v-else-if="phase === 'error'" class="state">
       <p class="err">Couldn't load your profile: {{ loadError }}</p>
       <button class="btn" type="button" @click="load">Try again</button>
+      <PersonalDownloads v-if="remote && session.userId" :key="session.userId" :recipient="session.userId" :requested="$route.query.view === 'downloads'" />
     </div>
 
     <!-- No profile yet, or one left partway -->
     <div v-else-if="!finished" class="start">
       <h1 class="title">{{ hello }}</h1>
+      <PersonalDownloads v-if="remote && session.userId" :key="session.userId" :recipient="session.userId" :requested="$route.query.view === 'downloads'" />
       <template v-if="pr?.wants_to_build">
         <p class="lede">You're partway through your profile. Carry on where you stopped; it takes a minute or two.</p>
         <RouterLink class="btn primary lg" to="/join">Finish your profile</RouterLink>
@@ -171,6 +172,7 @@ const card = computed<Card | null>(() => {
       <div class="col">
         <h1 class="title">{{ hello }}</h1>
         <p class="lede" data-wtb>You want to build: <span class="wtb">{{ wtb }}</span> Here's where to start.</p>
+        <PersonalDownloads v-if="remote && session.userId" :key="session.userId" :recipient="session.userId" :requested="$route.query.view === 'downloads'" />
 
         <section class="sec" aria-labelledby="gs-h">
           <h2 id="gs-h">Getting started <span class="n">{{ doneCount }} of {{ steps.length }}</span></h2>

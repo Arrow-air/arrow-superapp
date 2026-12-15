@@ -127,6 +127,10 @@ let failed = 0; const check = (ok, w) => { console.log(`${ok ? 'ok  ' : 'FAIL'} 
   const download = downloads.getByRole('button', { name: 'Download ' + filename });
   await download.waitFor({ timeout: 8000 });
   check(signatures === 0 && await downloads.locator('li').count() === 1 && (await downloads.innerText()).includes('119 MB'), 'only files appear with sizes; no links signed on load');
+  const viewport = p.viewportSize();
+  await p.setViewportSize({ width: 390, height: 844 });
+  check(await downloads.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth), 'downloads fit mobile width');
+  await p.setViewportSize(viewport);
   await download.click();
   await downloads.getByRole('alert').waitFor({ timeout: 5000 });
   const [file] = await Promise.all([p.waitForEvent('download', { timeout: 8000 }), download.click()]);

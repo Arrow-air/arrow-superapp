@@ -76,7 +76,7 @@ async function download(name: string) {
 </template>
 
 <style scoped>
-.downloads { max-width: 740px; margin: 0 0 24px; }
+.downloads { max-width: 740px; margin: 20px 0; text-align: left; }
 .heading, li { display: flex; align-items: center; gap: 12px; }
 h2 { font-size: var(--text-nav); margin: 0; font-weight: 600; }
 span, p { color: var(--fg-muted); font-size: var(--text-sm); }
