@@ -9,6 +9,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import Icon from '../frame/Icon.vue';
 import ProfileCard from '../modules/registry/ProfileCard.vue';
+import PersonalDownloads from '../modules/registry/PersonalDownloads.vue';
 import WalletsCard from '../modules/wallet/WalletsCard.vue';
 import { matchedFrom, matchesFor } from '../modules/registry/matching';
 import { DISCORD_INVITE, WELCOME_CALL, firstName, greeting, helloDraft, useTick } from '../modules/registry/you';
@@ -145,6 +146,7 @@ const card = computed<Card | null>(() => {
 
 <template>
   <div class="rg youp">
+    <PersonalDownloads v-if="remote && session.userId" :key="session.userId" :recipient="session.userId" :requested="$route.query.view === 'downloads'" />
     <p v-if="phase === 'loading'" class="state" role="status">Loading Your Arrow…</p>
     <div v-else-if="phase === 'error'" class="state">
       <p class="err">Couldn't load your profile: {{ loadError }}</p>
