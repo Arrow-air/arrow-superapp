@@ -219,12 +219,6 @@ The contributor registry (`ideas/contributor-registry.md`): one list of everyone
 node e2e/nav.cjs            # back from the Contributor Dashboard and Join to the workspace page you came from; phone width (demo build); shots to /tmp/nav-shots
 node e2e/wallet-bar.cjs     # the live top bar: linked ARROW at market price, the wallet drawer (your account, a row per wallet, Manage wallets, Etherscan, Sign out), no wallet, signed out, a phone (builds its own copy against a mocked Supabase)
 
-## Private downloads
-
-`#/you?view=downloads` shows the signed-in recipient's files on Your Arrow, including an explicit empty or retry state. On ordinary dashboard visits the list stays hidden if empty. No file belongs in this repo or a public bucket.
-
-Create **private** Storage bucket `sa-downloads` via the Storage API. Apply `20261215183000_sa_recipient_downloads.sql` as the deployment operator. Only an operator places files, one level deep at `<recipient auth UUID>/<filename>` (letters, digits, periods, hyphens and underscores, starting with a letter or digit; keep to 100 files per recipient). Verify the destination account, bucket privacy and object digest. The read policy also governs signing; generated links work for anyone holding them for five minutes. The app stores no signed URLs.
-
 ## Run
 
 ```

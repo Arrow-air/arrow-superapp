@@ -30,30 +30,11 @@ let failed = 0; const check = (ok, w) => { console.log(`${ok ? 'ok  ' : 'FAIL'} 
   const USER = { id: '11111111-1111-1111-1111-111111111111', email: 'maya@example.com', aud: 'authenticated', role: 'authenticated', app_metadata: { provider: 'github' }, user_metadata: {}, created_at: '2026-11-11T00:00:00Z' };
   const session = () => ({ access_token: 'h.' + Buffer.from(JSON.stringify({ sub: USER.id, exp: Math.floor(Date.now() / 1000) + 3600, role: 'authenticated' })).toString('base64url') + '.s', refresh_token: 'r', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: USER });
   let profile = null;
-  let lists = 0, signatures = 0;
-  const filename = 'Assembly-2026.sc';
   await ctx.route('https://mock.supabase.test/**', async (route) => {
     const u = new URL(route.request().url());
     const body = route.request().postData();
     if (u.pathname === '/auth/v1/authorize') return route.fulfill({ status: 302, headers: { location: `${ORIGIN}/?code=abc123` } });
     if (u.pathname === '/auth/v1/token') return route.fulfill({ json: session() });
-    if (u.pathname === '/storage/v1/object/list/sa-downloads') {
-      lists++;
-      check(JSON.parse(body).prefix === USER.id, 'lists only the signed-in account folder');
-      return route.fulfill({ json: [
-        { id: 'f1', name: filename, metadata: { size: 119000000 } },
-        { id: null, name: 'folder' }, { id: 'f2', name: '../other.sc' },
-      ] });
-    }
-    if (u.pathname === '/storage/v1/object/sign/sa-downloads/' + USER.id + '/' + filename) {
-      if (route.request().method() === 'GET') {
-        check(u.searchParams.get('download') === filename, 'Storage is asked to download with the original name');
-        return route.fulfill({ headers: { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="' + filename + '"' }, body: 'fixture' });
-      }
-      check(JSON.parse(body).expiresIn === 300, 'short-lived link generated on demand');
-      if (++signatures === 1) return route.fulfill({ status: 403, json: { message: 'Denied' } });
-      return route.fulfill({ json: { signedURL: u.pathname.slice('/storage/v1'.length) + '?token=mock' } });
-    }
     if (u.pathname === '/auth/v1/user') return route.fulfill({ json: USER });
     if (u.pathname.startsWith('/rest/v1/rpc/')) {
       const fn = u.pathname.slice('/rest/v1/rpc/'.length);
@@ -85,7 +66,6 @@ let failed = 0; const check = (ok, w) => { console.log(`${ok ? 'ok  ' : 'FAIL'} 
   await p.goto(`${ORIGIN}/#/join?ref=dm-thomas`);
   await p.waitForSelector('section[data-step="signin"]');
   check(true, 'signed out: /join opens on sign-in');
-  check(lists === 0, 'no signed-out file listing');
   await p.getByRole('button', { name: 'Continue with GitHub' }).click();
   await p.waitForSelector('section[data-step="build"]', { timeout: 10000 });
   check(p.url().includes('#/join'), `back from GitHub, the wizard carries on at the next step (${p.url()})`);
@@ -123,18 +103,6 @@ let failed = 0; const check = (ok, w) => { console.log(`${ok ? 'ok  ' : 'FAIL'} 
   await p.getByRole('link', { name: 'Go to your dashboard' }).click();
   await p.waitForSelector('[data-wtb]');
   check((await p.locator('[data-wtb]').innerText()).includes('Packs for Quiver'), '/you shows the saved answer');
-  const downloads = p.getByRole('region', { name: 'Your downloads' });
-  const download = downloads.getByRole('button', { name: 'Download ' + filename });
-  await download.waitFor({ timeout: 8000 });
-  check(signatures === 0 && await downloads.locator('li').count() === 1 && (await downloads.innerText()).includes('119 MB'), 'only files appear with sizes; no links signed on load');
-  const viewport = p.viewportSize();
-  await p.setViewportSize({ width: 390, height: 844 });
-  check(await downloads.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth), 'downloads fit mobile width');
-  await p.setViewportSize(viewport);
-  await download.click();
-  await downloads.getByRole('alert').waitFor({ timeout: 5000 });
-  const [file] = await Promise.all([p.waitForEvent('download', { timeout: 8000 }), download.click()]);
-  check(signatures === 2 && file.suggestedFilename() === filename && !await file.failure(), 'retry after an error signs again and downloads');
   // The dashboard button: on Your Arrow it leads back to the workspace (Quiver on a
   // first visit, since this one began at Join); from a workspace it opens Your Arrow.
   const dashBtn = p.locator('[data-dashboard-button]');
