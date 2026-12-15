@@ -13,7 +13,9 @@ import { threadTypes, typeStyle } from './types';
 import { useFreeze } from '../../frame/freeze';
 import { useDraft } from '../../lib/drafts';
 import type { Thread } from './data';
-import { partFullName } from '../../projects/parts';
+import { partFullName, partLabel } from '../../projects/parts';
+import { zoneIcon } from '../../frame/nav';
+import type { IconName } from '../../frame/icons';
 import { boardById } from '../../data/pcbs';
 import {
   canEditThread, canReopen, changedWinner, editThread, lastError, comment, day, decline, defer, draftWork, isOpen, leaderOf, letterOf, locked, person, reopen, settle, takenWork,
@@ -31,6 +33,9 @@ const props = defineProps<{ thread: Thread }>();
 
 const t = computed(() => props.thread);
 const stand = computed(() => standing(t.value));
+const stateLabel = computed(() => ({ needs: 'Needs input', converging: 'Converging', declined: 'Declined' } as Record<string, string>)[stand.value.status] ?? 'Decided');
+// A part's own icon in the meta line: a chip for a board, else its area's.
+const aboutIcon = computed<IconName>(() => (/\bPCB$/.test(partLabel(t.value.part ?? '') ?? '') ? 'chip' : (zoneIcon(t.value.zone) as IconName | undefined) ?? 'box'));
 const tallies = computed(() => talliesOf(t.value));
 const tallyOf = (id: string) => tallies.value.find((x) => x.positionId === id)!;
 const leader = computed(() => leaderOf(t.value));
@@ -184,28 +189,34 @@ const fmt = (n: number) => (n > 0 ? `+${n}` : `${n}`);
             <p v-if="threadError" class="save-error" role="alert">{{ threadError }}</p>
           </form>
           <h1 v-else class="title">{{ t.title }}</h1>
+          <!-- One line under the title: where it stands, what it's about, who
+               raised it, when and from where (Gavin, Dec 11). The type shows
+               only when it isn't a question; the version is the page's. -->
           <p class="meta">
-            <span class="type" :style="typeStyle(t.type)"><Icon :name="threadTypes[t.type].icon" :size="12" />{{ threadTypes[t.type].label }}</span>
+            <span class="state" :data-status="stand.status"><StatusIcon :status="stand.status" :override="t.settled?.override" :size="12" />{{ stateLabel }}</span>
+            <template v-if="t.type !== 'question'"><span class="dot">·</span><span class="type" :style="typeStyle(t.type)"><Icon :name="threadTypes[t.type].icon" :size="12" />{{ threadTypes[t.type].label }}</span></template>
+            <template v-if="t.pcb"><span class="dot">·</span><RouterLink class="about" :to="{ path: `${base}/overview/pcbs`, query: { board: t.pcb.board, ref: t.pcb.ref, thread: t.id } }" :title="`${t.pcb.ref} on the ${boardById(t.pcb.board)?.name}: view on the board`"><Icon name="chip" :size="12" />{{ boardById(t.pcb.board)?.short }} {{ t.pcb.ref }}</RouterLink></template>
+            <template v-else-if="t.part"><span class="dot">·</span><RouterLink class="about" :to="{ path: `${base}/overview/model`, query: { part: t.part, thread: t.id } }" :title="`${t.part} ${partFullName(t.part)}: view in the model`"><Icon :name="aboutIcon" :size="12" />{{ partLabel(t.part) ?? t.part }}</RouterLink></template>
             <span v-if="due" class="due" :data-level="freeze.level.value" title="Open threads are settled, deferred or declined at the design freeze">
               {{ freeze.frozen.value ? 'Due at freeze' : `Settles by freeze · ${freeze.label.value}` }}
             </span>
+            <span class="dot">·</span>
             <template v-if="t.authorId"><Avatar :id="t.authorId" :size="16" /> {{ nameOf(t.authorId) }}<span class="dot">·</span></template>
-            <span>{{ day(t.raisedAt) }}</span>
+            <!-- A call source already names its day ("Sep 29 call"). -->
+            <span v-if="!t.source?.label?.includes(day(t.raisedAt))">{{ day(t.raisedAt) }}</span>
             <template v-if="t.source"><span class="dot"></span><SourceChip :source="t.source" /></template>
-            <template v-if="t.version"><span class="dot">·</span><span class="mono ver" title="The version this thread is about">{{ t.version }}</span></template>
             <template v-if="t.editedAt"><span class="dot">·</span><span class="edited" :title="`Edited ${day(t.editedAt)}`">edited</span></template>
             <button v-if="canEditThread(t) && !editingThread" class="ghost edit-t" type="button" aria-label="Edit thread" @click="startEditThread">Edit</button>
           </p>
         </div>
       </div>
-      <p v-if="t.pcb" class="part">
-        About <span class="mono">{{ t.pcb.ref }}</span> on the {{ boardById(t.pcb.board)?.name }}
-        <RouterLink :to="{ path: `${base}/overview/pcbs`, query: { board: t.pcb.board, ref: t.pcb.ref, thread: t.id } }">View on the board</RouterLink>
+      <p v-for="(h, i) in t.history ?? []" :key="`h${i}`" class="deferred">
+        <template v-if="h.was === 'decided'">{{ h.decision }} (adopted {{ letter(h.positionId!) }}, {{ nameOf(h.decidedBy) }}, {{ day(h.decidedAt!) }})</template><template v-else>Declined ({{ nameOf(h.decidedBy) }}, {{ day(h.decidedAt!) }})</template>
+        reopened by {{ nameOf(h.byId) }}, {{ day(h.at) }}<template v-if="h.note">: {{ h.note }}</template>
       </p>
-      <p v-else-if="t.part" class="part">
-        About <span class="mono">{{ t.part }}</span> {{ partFullName(t.part) }}
-        <RouterLink :to="{ path: `${base}/overview/model`, query: { part: t.part, thread: t.id } }">View in model</RouterLink>
-      </p>
+      <p v-for="(d, i) in t.deferrals ?? []" :key="i" class="deferred">Deferred from {{ d.from }} to {{ d.to }} by {{ nameOf(d.byId) }}, {{ day(d.at) }}<template v-if="d.note">: {{ d.note }}</template></p>
+      <p v-if="t.body && !editingThread" class="body">{{ t.body }}</p>
+      <!-- What happens next, after the question itself. -->
       <ol class="pipe" aria-label="Where this thread is">
         <li :class="open ? 'on' : 'done'">Discussion</li>
         <li :class="t.settled ? 'done' : t.declined ? 'stop' : ''">
@@ -218,16 +229,6 @@ const fmt = (n: number) => (n > 0 ? `+${n}` : `${n}`);
           <template v-else>Grant or bounty</template>
         </li>
       </ol>
-      <p class="state" :data-status="stand.status">
-        <StatusIcon :status="stand.status" :override="t.settled?.override" :size="12" />
-        {{ stand.status === 'needs' ? 'Needs input' : stand.status === 'converging' ? 'Converging' : stand.status === 'declined' ? 'Declined' : 'Decided' }}<span class="dot">·</span>{{ stand.text }}
-      </p>
-      <p v-for="(h, i) in t.history ?? []" :key="`h${i}`" class="deferred">
-        <template v-if="h.was === 'decided'">{{ h.decision }} (adopted {{ letter(h.positionId!) }}, {{ nameOf(h.decidedBy) }}, {{ day(h.decidedAt!) }})</template><template v-else>Declined ({{ nameOf(h.decidedBy) }}, {{ day(h.decidedAt!) }})</template>
-        reopened by {{ nameOf(h.byId) }}, {{ day(h.at) }}<template v-if="h.note">: {{ h.note }}</template>
-      </p>
-      <p v-for="(d, i) in t.deferrals ?? []" :key="i" class="deferred">Deferred from {{ d.from }} to {{ d.to }} by {{ nameOf(d.byId) }}, {{ day(d.at) }}<template v-if="d.note">: {{ d.note }}</template></p>
-      <p v-if="t.body && !editingThread" class="body">{{ t.body }}</p>
     </header>
 
     <section v-if="t.settled" class="decided">
@@ -416,10 +417,13 @@ const fmt = (n: number) => (n > 0 ? `+${n}` : `${n}`);
 .eyebrow .dot { margin: 0; }
 .head-top { display: flex; align-items: flex-start; gap: 10px; margin-left: -6px; }
 .head-main { flex: 1; min-width: 0; padding-top: 2px; }
-.title { margin: 0 0 8px; font-size: 18px; font-weight: 600; line-height: 1.35; letter-spacing: -0.01em; color: var(--fg); }
+.title { margin: 0 0 8px; font-size: 24px; font-weight: var(--weight-title); line-height: 1.3; letter-spacing: -0.02em; color: var(--fg); }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0; margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
 .meta .av { margin-right: 5px; }
-.body { margin: 16px 0 0; color: var(--fg-2); line-height: 1.6; font-size: var(--text-nav); }
+/* The question itself: reading size, not metadata size (Gavin, Dec 11).
+   15px with an easy line height, and a measure that stays readable when
+   the pane is expanded. */
+.body { max-width: 68ch; margin: 20px 0 0; color: var(--fg); line-height: var(--leading-read); font-size: var(--text-read); letter-spacing: var(--tracking-read); }
 
 .tag {
   display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 5px;
@@ -434,9 +438,12 @@ const fmt = (n: number) => (n > 0 ? `+${n}` : `${n}`);
 .decided-head .ghost { margin-left: auto; }
 .note { margin: 8px 0 0; color: var(--fg-2); line-height: 1.55; font-size: var(--text-nav); }
 
-.block { margin-top: 28px; }
-.block-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 6px; }
-.label { margin: 0; font-size: var(--text-sm); font-weight: 500; color: var(--fg-muted); }
+/* Block headings match the pages' section headings (.sec-title): bright,
+   15px, a hairline to the edge or to what sits at the right (Gavin, Dec 11). */
+.block { margin-top: 32px; }
+.block-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.label { display: flex; flex: 1; align-items: center; gap: 6px; margin: 0; font-size: var(--text-lg); font-weight: 600; color: var(--fg); }
+.label::after { content: ''; flex: 1; min-width: 24px; margin-left: 4px; height: 1px; background: var(--slate-a4); }
 .legend { font-size: var(--text-sm); color: var(--fg-muted); }
 .legend b { color: var(--fg); font-weight: 500; }
 .empty { margin: 8px 0 0; color: var(--fg-muted); }
@@ -450,26 +457,6 @@ const fmt = (n: number) => (n > 0 ? `+${n}` : `${n}`);
 .positions { margin-top: 4px; }
 .pos { display: flex; gap: 16px; padding: 16px 0; }
 .pos + .pos { border-top: 1px solid var(--slate-a3); }
-
-/* Vote capsule */
-.vote {
-  display: flex; flex-direction: column; align-items: center; flex: none; width: 44px; padding: 3px;
-  border: 1px solid var(--slate-a4); border-radius: 12px; background: var(--slate-a2);
-}
-.v {
-  display: grid; place-items: center; width: 36px; height: 28px; padding: 0;
-  border: 0; border-radius: 9px; background: none; color: var(--fg-muted); cursor: pointer;
-  transition: background-color 120ms, color 120ms, transform 120ms;
-}
-.v svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.v:hover:not(:disabled) { background: var(--slate-a4); color: var(--fg); }
-.v:active:not(:disabled) { transform: scale(0.94); }
-.v.up[aria-pressed='true'] { background: var(--indigo-9); color: #fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2); }
-.v.down[aria-pressed='true'] { background: var(--red-9); color: #fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2); }
-.v:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }
-.n { padding: 4px 0; font-size: var(--text-nav); font-weight: 600; color: var(--fg); cursor: default; }
-.vote.locked { border-color: transparent; background: none; }
-.vote.locked .v { display: none; }
 
 .pos-main { flex: 1; min-width: 0; padding-top: 2px; }
 .pos-top { display: flex; align-items: center; gap: 8px; }
@@ -548,11 +535,10 @@ const fmt = (n: number) => (n > 0 ? `+${n}` : `${n}`);
   .back { display: inline-flex; }
 }
 
-.ver { color: var(--fg-muted); }
-.state { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
+.meta { row-gap: 4px; margin-top: 8px; }
+.state { display: inline-flex; align-items: center; gap: 5px; color: var(--fg-2); font-weight: 500; }
 .state[data-status='settled'] { color: var(--jade-11); }
 .state[data-status='converging'] { color: var(--indigo-11); }
-.state .dot { margin: 0; }
 .tag.ok { background: var(--jade-a3); color: var(--jade-11); }
 .tag.warn { background: var(--amber-a3); color: var(--amber-11); }
 .add { margin-top: 10px; }
@@ -568,6 +554,9 @@ const fmt = (n: number) => (n > 0 ? `+${n}` : `${n}`);
 .add-bar { display: flex; justify-content: flex-end; align-items: center; gap: 10px; padding: 6px 8px 8px; }
 .primary.sm { height: 28px; padding: 0 12px; font-size: var(--text-sm); }
 .decide { margin-top: 24px; padding: 14px; border: 1px solid var(--slate-a4); border-radius: 12px; background: var(--slate-a2); }
+/* Inside its own box, the lead's heading needs no rule. */
+.decide .label { font-size: var(--text-nav); }
+.decide .label::after { display: none; }
 .choices { display: inline-flex; gap: 4px; margin-top: 8px; }
 .choices button {
   min-width: 34px; height: 28px; padding: 0 10px; border: 1px solid var(--slate-a5); border-radius: 8px; background: none;
@@ -575,19 +564,18 @@ const fmt = (n: number) => (n > 0 ? `+${n}` : `${n}`);
 }
 .choices button[aria-checked='true'] { background: var(--indigo-9); border-color: var(--indigo-9); color: #fff; }
 .hint-line { margin: 8px 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
-.meta .type { display: inline-flex; align-items: center; gap: 5px; height: 20px; margin-right: 10px; padding: 0 7px 0 6px; border-radius: 6px; background: var(--tbg); color: var(--tfg); font-weight: 500; }
-.meta .due { display: inline-flex; align-items: center; height: 20px; margin-right: 10px; padding: 0 7px; border-radius: 6px; background: var(--slate-a3); color: var(--fg-2); font-weight: 500; font-variant-numeric: tabular-nums; }
+.meta .type { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px 0 6px; border-radius: 6px; background: var(--tbg); color: var(--tfg); font-weight: 500; }
+.meta .due { display: inline-flex; align-items: center; height: 20px; margin-left: 10px; padding: 0 7px; border-radius: 6px; background: var(--slate-a3); color: var(--fg-2); font-weight: 500; font-variant-numeric: tabular-nums; }
 .meta .due[data-level='soon'] { background: var(--amber-a3); color: var(--amber-11); }
 .meta .due[data-level='urgent'], .meta .due[data-level='frozen'] { background: var(--red-a3); color: var(--red-11); }
-.label-hint { color: var(--fg-faint); font-weight: 400; }
+.label-hint { color: var(--fg-muted); font-size: var(--text-base); font-weight: 400; }
 .why-note.first { margin: 0 0 6px; color: var(--fg-2); }
 .legend .builder { margin-right: 10px; }
-.part { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin: 8px 0 0; font-size: var(--text-sm); color: var(--fg-2); }
-.part .mono { color: var(--fg-muted); }
-.part a { color: var(--indigo-11); text-decoration: none; }
-.part a:hover { text-decoration: underline; }
-
-.pipe { display: flex; flex-wrap: wrap; gap: 4px; margin: 10px 0 0; padding: 0; list-style: none; font-size: var(--text-sm); }
+.about { display: inline-flex; align-items: center; gap: 5px; color: var(--fg-2); text-decoration: none; }
+.about :deep(svg) { color: var(--fg-muted); }
+.about:hover { color: var(--indigo-11); }
+.about:hover :deep(svg) { color: currentColor; }
+.pipe { display: flex; flex-wrap: wrap; gap: 4px; margin: 18px 0 0; padding: 0; list-style: none; font-size: var(--text-sm); }
 .pipe li { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px; border: 1px solid var(--slate-a4); border-radius: 11px; color: var(--fg-faint); }
 .pipe li + li::before { content: '→'; margin: 0 4px 0 -2px; color: var(--fg-faint); }
 .pipe li.on { border-color: var(--indigo-a7); color: var(--indigo-11); }
@@ -600,7 +588,7 @@ const fmt = (n: number) => (n > 0 ? `+${n}` : `${n}`);
 .small { font-size: var(--text-sm); }
 .composer.top { margin: 4px 0 6px; }
 .tree { margin-top: 2px; }
-.label .legend { margin-left: 4px; font-weight: 400; }
+.label .legend { font-size: var(--text-base); font-weight: 400; }
 .builder { display: inline-flex; align-items: center; gap: 5px; font-size: var(--text-sm); color: var(--fg-muted); cursor: pointer; }
 .builder input { accent-color: var(--indigo-9); }
 .modes { display: flex; width: fit-content; flex-wrap: wrap; gap: 2px; margin-top: 8px; padding: 2px; border-radius: 8px; background: var(--slate-a3); }

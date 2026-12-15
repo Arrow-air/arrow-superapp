@@ -1,11 +1,9 @@
 <script setup lang="ts">
 import Icon from './Icon.vue';
 import { computed } from 'vue';
-import { quote, type Quote } from './account';
 import { arrowLine, arrowNote, arrowRate, usd, usePrices } from '../lib/prices';
-import { generatedAt, shortDate, tasks } from '../data/quiver';
-import { lsGeneratedAt, lsOpenIssues } from '../projects/longshot/github';
-import { isOpen, projectThreads } from '../modules/threads/store';
+import { generatedAt, shortDate } from '../data/quiver';
+import { lsGeneratedAt } from '../projects/longshot/github';
 import { useWorkspace } from './useWorkspace';
 import DemoMenu from './DemoMenu.vue';
 import { useFreeze } from './freeze';
@@ -26,22 +24,21 @@ const themes: { id: Theme; label: string; icon: IconName }[] = [
   { id: 'dark', label: 'Dark', icon: 'moon' },
 ];
 
-// The status bar pinned to the bottom, after OpenSea's footer: network and
-// sync state and live DAO activity on the left; prices, support and the
-// quote currency on the right. The currency switch shares state with the
-// wallet toolbar.
+// The status bar pinned to the bottom, quiet (Gavin, Dec 10): the frame's
+// state on the left (demo or session, GitHub sync, the design freeze); Arrow's
+// price, the links and the theme on the right. The app's own counts moved to
+// the foot of its sidebar (appStatus.ts). The
+// currency is chosen in the wallet capsule, so it isn't repeated here.
 const SITE = 'https://arrowair.com';
 const { project } = useWorkspace();
-const base = computed(() => `/${project.value?.id ?? 'quiver'}`);
-const openThreads = computed(() => projectThreads.value.filter(isOpen).length);
-// The GitHub line for the project on screen: Quiver's claimable tasks, Longshot's open issues.
-// The DAO's votes aren't GitHub work, so it has no line.
+// When the GitHub data for the project on screen was fetched. The DAO's votes
+// aren't GitHub work, so it has no line.
 const github = computed(() =>
   project.value?.id === 'dao'
     ? undefined
     : project.value?.id === 'longshot'
-      ? { at: lsGeneratedAt, n: lsOpenIssues.length, label: 'open issues', to: '/longshot/work/github' }
-      : { at: generatedAt, n: tasks.filter((t) => t.claimable).length, label: 'claimable tasks', to: '/quiver/work/tasks' },
+      ? { at: lsGeneratedAt }
+      : { at: generatedAt },
 );
 
 </script>
@@ -62,13 +59,6 @@ const github = computed(() =>
         </RouterLink>
         <span class="sep hide-md" aria-hidden="true"></span>
       </template>
-      <RouterLink class="stat link hide-md" :to="`${base}/discussion/all`">
-        <Icon name="vote" :size="11" /> {{ openThreads }} open threads
-      </RouterLink>
-      <RouterLink v-if="github" class="stat link hide-md" :to="github.to">
-        <Icon name="coin" :size="11" /> {{ github.n }} {{ github.label }}
-      </RouterLink>
-      <span class="sep hide-md" aria-hidden="true"></span>
       <a class="stat link hide-md" :href="`${SITE}/docs/`" target="_blank" rel="noopener">Docs</a>
       <span class="socials hide-md">
         <a v-for="s in socials" :key="s.label" :href="s.href" target="_blank" rel="noopener" :aria-label="s.label" :title="s.label">
@@ -78,6 +68,7 @@ const github = computed(() =>
     </div>
 
     <div class="side">
+      <!-- Arrow's price, the links and the theme. The app's own counts are in its sidebar foot. -->
       <span class="stat price hide-sm" :title="arrowLine()" :data-kind="arrowRate.kind" data-arrow-price>
         <span class="coin arrow" aria-hidden="true"><img :src="logomark" alt="" /></span>{{ usd(arrowRate.usd) }}
         <span v-if="arrowNote()" class="price-note">{{ arrowNote() }}</span>
@@ -95,16 +86,6 @@ const github = computed(() =>
           :title="t.label"
           @click="theme = t.id"
         ><Icon :name="t.icon" :size="11" /></button>
-      </div>
-      <div class="seg hide-sm" role="radiogroup" aria-label="Show values in">
-        <button
-          v-for="q in (['USDC', 'ETH'] as Quote[])"
-          :key="q"
-          type="button"
-          role="radio"
-          :aria-checked="quote === q"
-          @click="quote = q"
-        >{{ q }}</button>
       </div>
     </div>
   </footer>

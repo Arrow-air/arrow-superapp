@@ -49,6 +49,8 @@ export function teamName(id: string | null | undefined): string {
 }
 /** "Julius's", "your"; fallback when nobody's named. */
 export const whose = (id: string | null | undefined, fallback = 'the team\'s') => (!id ? fallback : id === myTeamId() ? 'your' : `${teamName(id)}'s`);
+/** A person's name by id, from whichever list is loaded (the pane's crumb). */
+export const personName = (id: string) => (community.people.find((p) => p.id === id) ?? community.cards.find((c) => c.id === id))?.name ?? '';
 export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // The data ------------------------------------------------------------------------------

@@ -4,14 +4,14 @@
    anything only core and leads see is drawn in it. */
 .cm {
   --team: var(--amber-11); --team-bg: var(--amber-a2); --team-line: var(--amber-a5);
-  padding: 18px 24px 40px; color: var(--fg-2); font-size: var(--text-base);
+  padding: 18px var(--page-x) 40px; color: var(--fg-2); font-size: var(--text-base);
 }
 .cm .crumb { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 12px; color: var(--fg-muted); font-size: var(--text-base); }
 .cm .crumb a { color: var(--fg-muted); text-decoration: none; }
 .cm .crumb a:hover { color: var(--fg-2); }
 .cm .crumb b { color: var(--fg-2); font-weight: 500; }
 .cm .crumb svg { color: var(--fg-faint); }
-.cm h1 { margin: 0; color: var(--fg); font-size: 19px; font-weight: 600; letter-spacing: -0.01em; }
+.cm h1 { margin: 0; color: var(--fg); font-size: var(--page-title); font-weight: 600; letter-spacing: -0.01em; }
 .cm .lede { margin: 6px 0 0; max-width: 760px; color: var(--fg-muted); font-size: var(--text-nav); line-height: 1.55; }
 .cm .muted { color: var(--fg-muted); }
 .cm .faint { color: var(--fg-faint); }
@@ -56,7 +56,7 @@
 .cm .tl .d { margin-right: 8px; color: var(--fg-faint); font: 11px var(--font-mono); white-space: nowrap; }
 
 @media (max-width: 767px) {
-  .cm { padding: 14px 12px 28px; }
+  .cm { padding: 14px var(--page-x) 28px; }
   .cm .kv { grid-template-columns: 96px minmax(0, 1fr); }
 }
 .cm h1 .sample { margin-left: 8px; vertical-align: middle; font-size: 11px; font-weight: 500; }

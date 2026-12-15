@@ -61,3 +61,14 @@ const read = (): Quote => {
 };
 export const quote = ref<Quote>(read());
 watch(quote, (q) => { try { localStorage.setItem(KEY, q); } catch { /* storage unavailable */ } });
+
+// What the balance in the top bar shows (Gavin, Dec 10: some people don't want
+// their dollar value on screen): the ARROW amount, its value in the chosen
+// currency, both, or neither. Per viewer, so localStorage too.
+export type BalanceShow = 'arrow' | 'value' | 'both' | 'none';
+const SHOW_KEY = 'arrow.balance-show';
+const readShow = (): BalanceShow => {
+  try { const v = localStorage.getItem(SHOW_KEY); return v === 'arrow' || v === 'value' || v === 'none' ? v : 'both'; } catch { return 'both'; }
+};
+export const balanceShow = ref<BalanceShow>(readShow());
+watch(balanceShow, (v) => { try { localStorage.setItem(SHOW_KEY, v); } catch { /* storage unavailable */ } });

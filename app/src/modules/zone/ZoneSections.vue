@@ -60,7 +60,7 @@ const ownerOf = (owner: string | null) => {
 
 <template>
   <section v-if="notes.length" class="sec">
-    <h2 class="sec-h">From the call notes</h2>
+    <h2 class="sec-title">From the call notes</h2>
     <ul class="notes">
       <li v-for="c in notes" :key="c.id" class="note">
         <span class="who"><Avatar v-for="w in c.who" :key="w" :id="w" :size="16" /></span>
@@ -83,7 +83,7 @@ const ownerOf = (owner: string | null) => {
   </section>
 
   <section v-if="z && hasWork" class="sec">
-    <h2 class="sec-h">On GitHub</h2>
+    <h2 class="sec-title">On GitHub</h2>
     <ul class="rows">
       <li v-for="t in tasks" :key="t!.id">
         <a :href="t!.url" target="_blank" rel="noopener" class="row">
@@ -131,8 +131,7 @@ const ownerOf = (owner: string | null) => {
 </template>
 
 <style scoped>
-.sec { margin-top: 30px; }
-.sec-h { margin: 0 0 6px; font-size: var(--text-sm); font-weight: 500; color: var(--fg-faint); }
+.sec { margin-top: 40px; }
 .mono { font-family: var(--font-mono); }
 .muted { color: var(--fg-muted); }
 .rows, .notes { margin: 0; padding: 0; list-style: none; }

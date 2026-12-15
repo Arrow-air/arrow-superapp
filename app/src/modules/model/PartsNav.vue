@@ -59,7 +59,7 @@ const heroKey = computed(() => (level.value === 2 ? props.selection.part! : `zon
         <div class="tiles">
           <button v-for="z in zones" :key="z.id" type="button" class="tile" :data-zone="z.id" @click="emit('pick', { zone: z.id })">
             <span class="art" :class="{ loading: !thumbs[`zone:${z.id}`] }"><img v-if="thumbs[`zone:${z.id}`]" :src="thumbs[`zone:${z.id}`]" alt="" /></span>
-            <span v-if="openCount(z.parts)" class="open" :title="plural(openCount(z.parts), 'open thread')">{{ openCount(z.parts) }}</span>
+            <span v-if="openCount(z.parts)" class="open" :title="plural(openCount(z.parts), 'open thread')">{{ openCount(z.parts) }} open</span>
             <span class="name">{{ z.label }}</span>
             <span class="sub">{{ plural(z.parts.length, 'part') }}</span>
             <svg class="go" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg>
@@ -78,7 +78,7 @@ const heroKey = computed(() => (level.value === 2 ? props.selection.part! : `zon
             <h3 class="title" :class="{ 'p-name': level === 2 }">{{ level === 2 ? partName(selection.part!) : zone?.label }}</h3>
             <p v-if="level === 1" class="meta">{{ plural(zone?.parts.length ?? 0, 'part') }}</p>
             <p v-if="openCount(level === 2 ? [selection.part!] : zone?.parts ?? [])" class="threads">
-              <span class="open">{{ openCount(level === 2 ? [selection.part!] : zone?.parts ?? []) }}</span>open {{ openCount(level === 2 ? [selection.part!] : zone?.parts ?? []) === 1 ? 'thread' : 'threads' }}
+              <span class="dot" aria-hidden="true"></span>{{ openCount(level === 2 ? [selection.part!] : zone?.parts ?? []) }} open {{ openCount(level === 2 ? [selection.part!] : zone?.parts ?? []) === 1 ? 'thread' : 'threads' }}
             </p>
           </div>
         </div>
@@ -88,7 +88,7 @@ const heroKey = computed(() => (level.value === 2 ? props.selection.part! : `zon
           <div class="tiles">
             <button v-for="id in zone.parts" :key="id" type="button" class="tile" :data-part="id" @click="emit('pick', { zone: zone.id, part: id })">
               <span class="art" :class="{ loading: !thumbs[id] }"><img v-if="thumbs[id]" :src="thumbs[id]" alt="" /></span>
-              <span v-if="openCount([id])" class="open" :title="plural(openCount([id]), 'open thread')">{{ openCount([id]) }}</span>
+              <span v-if="openCount([id])" class="open" :title="plural(openCount([id]), 'open thread')">{{ openCount([id]) }} open</span>
               <span class="name">{{ partName(id) }}</span>
               <span class="sub mono">{{ id }}</span>
               <svg class="go" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg>
@@ -105,10 +105,10 @@ const heroKey = computed(() => (level.value === 2 ? props.selection.part! : `zon
 <style scoped>
 .nav { flex: none; overflow-x: clip; }
 .level { display: flex; flex-direction: column; }
-.title { margin: 0 4px 4px; font-size: var(--text-md, 15px); font-weight: 600; color: var(--fg); line-height: 1.35; }
+.title { margin: 0 4px 4px; font-size: var(--text-lg, 16px); font-weight: 600; color: var(--fg); line-height: 1.35; }
 .kicker { margin: 0 4px 2px; font-size: var(--text-sm); color: var(--fg-muted); }
 .mono { font-family: var(--font-mono); }
-.head { margin: 16px 4px 8px; font-size: var(--text-sm); font-weight: 500; color: var(--fg-faint); }
+.head { margin: 22px 0 0; font-size: var(--text-nav); font-weight: 600; color: var(--fg); }
 
 /* Path: ancestors shrink and ellipsize first, so where you are always stays readable. */
 .crumbs { display: flex; align-items: center; min-width: 0; margin: -4px 0 10px; }
@@ -123,39 +123,36 @@ button.crumb:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ri
 .crumb.here { flex: 0 0 auto; max-width: 60%; color: var(--fg); font-weight: 500; }
 .sep { flex: none; width: 10px; height: 10px; fill: none; stroke: var(--fg-faint); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
-/* Tiles: each piece of the aircraft, cut out of the model, on a quiet well. */
-.tiles { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+/* The areas and parts as one list (STYLE.md: lists are one bordered box with
+   hairlines, not separate cards). Each row shows its piece cut out of the model. */
+.tiles { display: flex; flex-direction: column; margin-top: 14px; border: 1px solid var(--slate-a4); border-radius: 12px; background: var(--slate-a2); overflow: hidden; }
 .tile {
-  position: relative; display: grid; grid-template-columns: 84px minmax(0, 1fr) auto auto; grid-template-rows: auto auto;
-  column-gap: 12px; align-items: center; padding: 5px 12px 5px 5px;
-  border: 1px solid var(--slate-a3); border-radius: var(--radius-lg); background: var(--slate-a2);
-  color: inherit; font: inherit; text-align: left; cursor: pointer;
-  transition: background-color 150ms, border-color 150ms, transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+  position: relative; display: grid; grid-template-columns: 64px minmax(0, 1fr) auto 12px; grid-template-rows: auto auto;
+  column-gap: 12px; align-items: center; padding: 7px 12px 7px 7px;
+  border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  transition: background-color 120ms;
 }
-.tile:hover { background: var(--slate-a3); border-color: var(--slate-a5); }
-.tile:active { transform: scale(0.98); }
-.tile:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }
-.art { display: grid; place-items: center; aspect-ratio: 16 / 10; border-radius: 8px; overflow: hidden; background: var(--cad-chip); }
-.art img { width: 100%; height: 100%; object-fit: contain; transition: transform 250ms cubic-bezier(0.23, 1, 0.32, 1); }
-.tile:hover .art img { transform: scale(1.05); }
+.tile + .tile { border-top: 1px solid var(--slate-a3); }
+.tile:hover { background: var(--slate-a2); }
+.tile:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--focus-ring); }
+.art { display: grid; place-items: center; aspect-ratio: 16 / 10; border-radius: 7px; overflow: hidden; background: var(--slate-a2); }
+.art img { width: 100%; height: 100%; object-fit: contain; }
 .loading { animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.5; } }
 .tile .art { grid-row: 1 / 3; }
-.hero { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 12px; align-items: center; margin: 0 0 8px; }
-.hero .art { border: 1px solid var(--cad-chip-hover); }
+.hero { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 14px; align-items: center; margin: 0 0 8px; }
+.hero .art { border: 1px solid var(--slate-a4); }
 .hero .title { margin-bottom: 2px; }
-.name { grid-column: 2; align-self: end; min-width: 0; font-size: var(--text-nav); line-height: 1.3; color: var(--fg-2); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.tile:hover .name { color: var(--fg); }
+.name { grid-column: 2; align-self: end; min-width: 0; font-size: var(--text-nav); font-weight: 500; line-height: 1.3; color: var(--fg); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .sub { grid-column: 2; align-self: start; font-size: var(--text-sm); color: var(--fg-faint); }
-.open {
-  display: inline-block; min-width: 18px; padding: 1px 5px; border-radius: 5px; background: var(--amber-a3); color: var(--amber-11);
-  font-family: var(--font-mono); font-size: var(--text-sm); text-align: center;
-}
+/* "This needs you" is the accent (STYLE.md), not amber. */
+.open { height: 20px; padding: 0 7px; border-radius: 6px; background: var(--indigo-a3); color: var(--accent-text); font-size: var(--text-sm); font-weight: 500; line-height: 20px; white-space: nowrap; }
 .tile .open { grid-column: 3; grid-row: 1 / 3; }
-.go { grid-column: 4; grid-row: 1 / 3; width: 12px; height: 12px; fill: none; stroke: var(--fg-faint); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1), stroke 150ms; }
-.tile:hover .go { stroke: var(--fg-2); transform: translateX(2px); }
+.go { grid-column: 4; grid-row: 1 / 3; width: 12px; height: 12px; fill: none; stroke: var(--fg-faint); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transition: opacity 120ms; }
+.tile:hover .go, .tile:focus-visible .go { opacity: 1; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .meta { margin: 0 4px; font-size: var(--text-base); color: var(--fg-muted); }
-.threads { display: flex; align-items: center; gap: 6px; margin: 6px 4px 0; font-size: var(--text-base); color: var(--fg-2); }
+.threads { display: flex; align-items: center; gap: 7px; margin: 6px 4px 0; font-size: var(--text-sm); color: var(--accent-text); }
 
 /* Depth: deeper slides in from the right, shallower from the left. */
 .fwd-enter-active, .back-enter-active { transition: transform 260ms cubic-bezier(0.23, 1, 0.32, 1), opacity 200ms ease-out; }

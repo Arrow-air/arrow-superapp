@@ -8,8 +8,13 @@ body {
   font-family: var(--font-sans);
   font-size: var(--text-base);
   line-height: 1.5;
+  font-weight: var(--weight-text);
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
+
+input, textarea, select { font-weight: inherit; }
 
 a { color: var(--link); }
 
@@ -106,3 +111,7 @@ button { font: inherit; color: inherit; }
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+
+/* Inside Longshot, indigo resolves to amber (App.vue), which is too light for
+   white text: its solid buttons take dark ink instead. */
+.body[data-app-ink='amber'] :is(.primary, .btn.primary, .vbtn.primary, .cta, .new-btn) { color: #2a1d00; }

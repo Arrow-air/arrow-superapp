@@ -56,6 +56,7 @@ function reset() {
       </div>
       <p class="note">{{ note() }}</p>
       <label class="check"><input v-model="state.builder" type="checkbox" /> I'd help build what I vote for (+1 weight)</label>
+      <label class="check" data-demo-senate><input v-model="state.senate" type="checkbox" /> I'm in the Senate (the home page shows the treasury)</label>
       <button class="reset" type="button" :disabled="!touched && !wallets.links.length" @click="reset">Reset demo</button>
     </div>
   </div>

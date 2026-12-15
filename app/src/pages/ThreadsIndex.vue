@@ -2,7 +2,10 @@
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import ThreadRows from '../modules/threads/ThreadRows.vue';
-import { areaOf, byActivity, isOpen, projectThreads } from '../modules/threads/store';
+import { areaOf, byActivity, isOpen, liveComments, projectThreads, threadScore } from '../modules/threads/store';
+import type { Thread } from '../modules/threads/data';
+import Menu from '../frame/Menu.vue';
+import Icon from '../frame/Icon.vue';
 import { projectTabs, zoneLabel } from '../frame/nav';
 import { partLabel } from '../projects/parts';
 import { useWorkspace } from '../frame/useWorkspace';
@@ -19,6 +22,22 @@ const areaLabel = computed(() => tabs.value.find((t) => t.id === area.value)?.la
 type Scope = 'open' | 'settled' | 'all';
 const scope = ref<Scope>('open');
 const query = ref('');
+// Sort, for every group at once (Gavin, Dec 11). Ties fall back to activity.
+type Sort = 'activity' | 'votes' | 'replies' | 'newest';
+const sorts: { id: Sort; label: string }[] = [
+  { id: 'activity', label: 'Latest activity' },
+  { id: 'votes', label: 'Most votes' },
+  { id: 'replies', label: 'Most replies' },
+  { id: 'newest', label: 'Newest' },
+];
+const sort = ref<Sort>('activity');
+const sortLabel = computed(() => sorts.find((o) => o.id === sort.value)!.label);
+const sorters: Record<Sort, (a: Thread, b: Thread) => number> = {
+  activity: byActivity,
+  votes: (a, b) => threadScore(b) - threadScore(a) || byActivity(a, b),
+  replies: (a, b) => liveComments(b).length - liveComments(a).length || byActivity(a, b),
+  newest: (a, b) => b.raisedAt.localeCompare(a.raisedAt) || byActivity(a, b),
+};
 
 // A part picked elsewhere (?part=3410) narrows the list to threads about it,
 // with a chip to clear it (Gavin's app-frame).
@@ -35,7 +54,7 @@ const matching = computed(() =>
       const q = query.value.trim().toLowerCase();
       return !q || `${t.id} ${t.title} ${zoneLabel(t.zone)} ${t.body}`.toLowerCase().includes(q);
     })
-    .sort(byActivity),
+    .sort(sorters[sort.value]),
 );
 const visible = computed(() => matching.value.filter((t) => (scope.value === 'open' ? isOpen(t) : scope.value === 'settled' ? !isOpen(t) : true)));
 /** Threads the scope switch is hiding, so an empty list can say so instead of looking empty. */
@@ -67,6 +86,13 @@ const groups = computed(() => {
           {{ s === 'open' ? 'Open' : s === 'settled' ? 'Closed' : 'All' }}
         </button>
       </div>
+      <Menu class="sort" :items="sorts" :current="sort" align="end" @select="(id) => (sort = id as Sort)">
+        <template #trigger="{ open, toggle }">
+          <button type="button" class="tbtn" aria-haspopup="menu" :aria-expanded="open" data-sort @click="toggle()">
+            <Icon name="sort" :size="13" /><span class="sort-k">Sort:</span> {{ sortLabel }}
+          </button>
+        </template>
+      </Menu>
     </div>
     <div v-if="part" class="filter">
       <button type="button" class="chip" title="Show every thread" @click="clearPart">
@@ -106,6 +132,8 @@ const groups = computed(() => {
 }
 .chip:hover { background: var(--indigo-a4); }
 .chip svg { flex: none; width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.sort { margin-left: auto; }
+.sort-k { color: var(--fg-muted); font-weight: 400; }
 .show-all { padding: 0; border: 0; background: none; color: var(--indigo-11); font: inherit; cursor: pointer; }
 .show-all:hover { text-decoration: underline; }
 </style>

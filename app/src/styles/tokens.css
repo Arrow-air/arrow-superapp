@@ -1,6 +1,8 @@
 /* Design tokens for the frame. Every colour is a step on a Radix Colors
    dark scale (radix-ui.com/colors, v3): Slate for neutrals, Indigo for brand,
-   links and the active state, Jade for success, Sky and Amber for
+   links and the active state (Arrow blue, and DAO Voting's); each app's
+   colour is in STYLE.md (Blue, Amber, Jade, Crimson, Brown, Plum);
+   Jade for success, Sky and Amber for
    version status, Plum for the avatar, Red for
    errors. Components only read the semantic tokens at the bottom, so
    restyling happens in this file only. Dark is the default; the light theme
@@ -42,6 +44,12 @@
   --amber-1: #16120c; --amber-2: #1d180f; --amber-3: #302008; --amber-4: #3f2700;
   --amber-5: #4d3000; --amber-6: #5c3d05; --amber-7: #714f19; --amber-8: #8f6424;
   --amber-9: #ffc53d; --amber-10: #ffd60a; --amber-11: #ffca16; --amber-12: #ffe7b3;
+  --orange-1: #17120e; --orange-2: #1e160f; --orange-3: #331e0b; --orange-4: #462100;
+  --orange-5: #562800; --orange-6: #66350c; --orange-7: #7e451d; --orange-8: #a35829;
+  --orange-9: #f76b15; --orange-10: #ff801f; --orange-11: #ff801f; --orange-12: #ffe0c2;
+  --orange-a1: #ec360007; --orange-a2: #fe6d000e; --orange-a3: #fb6a0025; --orange-a4: #ff590039;
+  --orange-a5: #ff61004a; --orange-a6: #fd75045c; --orange-a7: #ff832c75; --orange-a8: #fe84389d;
+  --orange-a9: #fe6d15f7; --orange-a10: #ff801f; --orange-a11: #ffa057; --orange-a12: #ffe0c2;
   --amber-a1: #e63c0006; --amber-a2: #fd9b000d; --amber-a3: #fa820022; --amber-a4: #fc820032;
   --amber-a5: #fd8b0041; --amber-a6: #fd9b0051; --amber-a7: #ffab2567; --amber-a8: #ffae3587;
   --amber-a9: #ffc53d; --amber-a10: #ffd60a; --amber-a11: #ffca16; --amber-a12: #ffe7b3;
@@ -51,14 +59,35 @@
   --sky-a1: #0044ff0f; --sky-a2: #1171fb18; --sky-a3: #1184fc33; --sky-a4: #128fff49;
   --sky-a5: #1c9dfd5d; --sky-a6: #28a5ff72; --sky-a7: #2badfe8b; --sky-a8: #1db2fea9;
   --sky-a9: #7ce3fffe; --sky-a10: #a8eeff; --sky-a11: #7cd3ffef; --sky-a12: #c2f3ff;
+  --blue-1: #0d1520; --blue-2: #111927; --blue-3: #0d2847; --blue-4: #003362;
+  --blue-5: #004074; --blue-6: #104d87; --blue-7: #205d9e; --blue-8: #2870bd;
+  --blue-9: #0090ff; --blue-10: #3b9eff; --blue-11: #70b8ff; --blue-12: #c2e6ff;
+  --blue-a1: #004df211; --blue-a2: #1166fb18; --blue-a3: #0077ff3a; --blue-a4: #0075ff57;
+  --blue-a5: #0081fd6b; --blue-a6: #0f89fd7f; --blue-a7: #2a91fe98; --blue-a8: #3094feb9;
+  --blue-a9: #0090ff; --blue-a10: #3b9eff; --blue-a11: #70b8ff; --blue-a12: #c2e6ff;
+  --plum-a1: #f112f108; --plum-a2: #f22ff211; --plum-a3: #fd4cfd27; --plum-a4: #f646ff3a;
+  --plum-a5: #f455ff48; --plum-a6: #f66dff56; --plum-a7: #f07cfd70; --plum-a8: #ee84ff95;
+  --plum-a9: #e961feb6; --plum-a10: #ed70ffc0; --plum-a11: #f19cfef3; --plum-a12: #feddfef4;
+  --crimson-1: #191114; --crimson-2: #201318; --crimson-3: #381525; --crimson-4: #4d122f;
+  --crimson-5: #5c1839; --crimson-6: #6d2545; --crimson-7: #873356; --crimson-8: #b0436e;
+  --crimson-9: #e93d82; --crimson-10: #ee518a; --crimson-11: #ff92ad; --crimson-12: #fdd3e8;
+  --crimson-a1: #f4126709; --crimson-a2: #f22f7a11; --crimson-a3: #fe2a8b2a; --crimson-a4: #fd158741;
+  --crimson-a5: #fd278f51; --crimson-a6: #fe459763; --crimson-a7: #fd559b7f; --crimson-a8: #fe5b9bab;
+  --crimson-a9: #fe418de8; --crimson-a10: #ff5693ed; --crimson-a11: #ff92ad; --crimson-a12: #ffd5eafd;
+  --brown-1: #12110f; --brown-2: #1c1816; --brown-3: #28211d; --brown-4: #322922;
+  --brown-5: #3e3128; --brown-6: #4d3c2f; --brown-7: #614a39; --brown-8: #7c5f46;
+  --brown-9: #ad7f58; --brown-10: #b88c67; --brown-11: #dbb594; --brown-12: #f2e1ca;
+  --brown-a1: #91110002; --brown-a2: #fba67c0c; --brown-a3: #fcb58c19; --brown-a4: #fbbb8a24;
+  --brown-a5: #fcb88931; --brown-a6: #fdba8741; --brown-a7: #ffbb8856; --brown-a8: #ffbe8773;
+  --brown-a9: #feb87da8; --brown-a10: #ffc18cb3; --brown-a11: #fed1aad9; --brown-a12: #feecd4f2;
   --teal-a3: #00deab1f; --teal-a4: #00ffd52e; --teal-9: #12a594; --teal-11: #0bd8b6;
   --grass-a3: #3ff9391c; --grass-a4: #3dff4a2b; --grass-9: #46a758; --grass-11: #71d083;
 
   /* The CAD explorer (3D model): Gavin's blueprint, viewer and inspector as one. */
-  --cad-viewer: radial-gradient(ellipse at 50% 40%, #1b2a45, #0e1526 75%);
-  --cad-grid: linear-gradient(rgb(120 150 220 / 0.07) 1px, transparent 1px) 0 0 / 28px 28px, linear-gradient(90deg, rgb(120 150 220 / 0.07) 1px, transparent 1px) 0 0 / 28px 28px;
-  --cad-panel: #0c1322;
-  --cad-chip: rgb(140 170 235 / 0.08); --cad-chip-hover: rgb(140 170 235 / 0.14); --cad-chip-active: rgb(140 170 235 / 0.2);
+  --cad-viewer: radial-gradient(ellipse at 50% 40%, #1f2024, #121214 75%);
+  --cad-grid: linear-gradient(rgb(255 255 255 / 0.045) 1px, transparent 1px) 0 0 / 28px 28px, linear-gradient(90deg, rgb(255 255 255 / 0.045) 1px, transparent 1px) 0 0 / 28px 28px;
+  --cad-panel: var(--slot-bg);
+  --cad-chip: rgb(255 255 255 / 0.06); --cad-chip-hover: rgb(255 255 255 / 0.1); --cad-chip-active: rgb(255 255 255 / 0.14);
 
   /* The strip under a composer, apart from what you write. */
   --composer-bar: rgb(0 0 0 / 0.25);
@@ -68,6 +97,23 @@
   --type-proposal: var(--teal-11); --type-proposal-bg: var(--teal-a3);
   --type-idea: var(--amber-11); --type-idea-bg: var(--amber-a3);
 
+  /* Materials, folded in from Gavin's Contexting prototype (Dec 2026): engraved
+     groove dividers (a dark line over a light one), a sidebar that is a raised
+     card on a darker ground, and quiet neutral selection instead of a tint. */
+  --groove-dark: rgb(0 0 0 / 0.55);
+  --groove-light: rgb(255 255 255 / 0.06);
+  --groove-x: linear-gradient(var(--groove-dark) 0 1px, var(--groove-light) 1px 2px);   /* horizontal groove, 2px tall */
+  --groove-y: linear-gradient(90deg, var(--groove-dark) 0 1px, var(--groove-light) 1px 2px); /* vertical groove, 2px wide */
+  --side-ground: #18181b;
+  --detail-bg: #0b0b0d;           /* a record opened beside its list (Community's people) */
+  --side-card: linear-gradient(to bottom, #2a2a2f, #232327 40%, #25252a);
+  --side-card-shadow: inset 0 1px 0 rgb(255 255 255 / 0.07), 0 0 0 1px rgb(0 0 0 / 0.35), 0 -6px 18px -8px rgb(0 0 0 / 0.5);
+  --nav-hover: rgb(255 255 255 / 0.05);
+  --nav-on: color-mix(in oklab, var(--fg) 8%, transparent);
+  --raise: inset 0 0.5px 0 rgb(255 255 255 / 0.05), 0 1px 2px rgb(0 0 0 / 0.25);
+  --raise-bg: var(--slate-3);
+  --field: rgb(0 0 0 / 0.28);       /* inset fields on the side card: search */
+
   /* Surfaces */
   --bg: var(--slate-1);             /* page behind the card */
   --slot-bg: var(--slate-1);        /* the content slot */
@@ -76,7 +122,14 @@
   --surface-header: var(--slate-3); /* workspace header strip */
   --surface-sunken: var(--slate-2); /* tab group */
   --surface-hover: var(--slate-a3);
-  --thread-bg: #0b0b0b;            /* thread (discussion) pane, off the Radix scale by request */
+  --thread-bg: #1d1e21;            /* thread pane: a raised sheet over the page (Gavin, Dec 10; was #0b0b0b, darker than the page) */
+  --peek-bar-bg: color-mix(in oklab, var(--thread-bg) 94%, white);  /* the slide-out's header: a shade lighter than the sheet */
+  /* Panes: bands that group a page's cards (the home dashboard, Gavin, Dec 11), a step off the slot,
+     split by a groove: a dark line with a faint light one under it. */
+  --pane-bg: color-mix(in oklab, var(--slot-bg) 96.5%, white);
+  --groove-lo: rgb(0 0 0 / 0.6);
+  --groove-hi: rgb(255 255 255 / 0.05);
+  --tray-bg: color-mix(in oklab, var(--thread-bg) 50%, var(--bg));  /* a proposal's voting tray: between the pane and the page (Gavin, Dec 11) */
   --footer-bg: #050505;            /* status footer, near-black (off the Radix scale by request) */
   --surface-active: var(--indigo-a3); /* selected nav item */
 
@@ -104,7 +157,6 @@
     0 4px 10px var(--indigo-a4);
   --brand-fg: #ffffff;
   /* Surfaces and text on solid brand blue (the Arrow drawer). */
-  --brand-panel: #0943bf;          /* Arrow panel (off the Radix scale by request) */
   --on-brand: #ffffff;
   --on-brand-2: rgb(255 255 255 / 0.78);
   --on-brand-3: rgb(255 255 255 / 0.58);
@@ -155,19 +207,34 @@
   /* Version status dots: how current the version you're viewing is. */
   --status-upcoming: var(--sky-9);
   --status-current: var(--jade-9);
-  --status-previous: var(--amber-9);
+  --status-previous: var(--orange-9);
   --status-unmaintained: var(--red-9);
+  /* The same, as text: a version's name in the app capsule (Gavin, Dec 10). */
+  --status-upcoming-text: var(--sky-11);
+  --status-current-text: var(--jade-11);
+  --status-previous-text: var(--orange-11);
+  --status-unmaintained-text: var(--red-11);
 
   --shadow: 0 12px 32px rgb(0 0 0 / 0.5);
 
   /* Type */
-  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-sans: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* Type after Linear's (Gavin, Dec 11): text a touch heavier than regular,
+     reading text 15 on 24 with slightly tight tracking, titles large and
+     light rather than bold. */
+  --weight-text: 450;
+  --weight-title: 600;  /* titles weightier than Linear's (Gavin, Dec 11) */
+  --text-read: 0.9375rem;   /* 15px, proposals, threads, docs */
+  --leading-read: 1.6;      /* 24px at 15px */
+  --tracking-read: -0.1px;
+  --text-read-h: 1.0625rem; /* 17px, headings inside reading text */
   --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
   --text-2xs: 0.625rem;  /* 10px, units (ARROW, USDC) */
-  --text-xs: 0.625rem;   /* 10px, caps labels */
-  --text-sm: 0.6875rem;  /* 11px, mono figures, hints */
-  --text-base: 0.75rem;  /* 12px, everything else */
+  --text-xs: 0.6875rem;  /* 11px, caps labels */
+  --text-sm: 0.75rem;    /* 12px, mono figures, hints */
+  --text-base: 0.8125rem; /* 13px, everything else (one up, after Linear, Gavin Dec 11) */
   --text-md: 0.875rem;   /* 14px, drawer titles */
+  --text-lg: 0.9375rem;  /* 15px, section headings */
   --text-nav: 0.8125rem; /* 13px, sidebar items */
   --text-xl: 1.625rem;   /* 26px, headline figures */
   --tracking-caps: 0.12em;
@@ -188,17 +255,19 @@
 
   /* Frame geometry */
   --bar-height: 56px;
-  --footer-height: 32px;
+  --footer-height: 26px;
   --control-height: 36px;
+  /* Every page's heading and the line under it (Gavin, Dec 10). */
+  --page-title: 20px;
   --sidebar-width: 272px;
-  --sidebar-rail: 52px;   /* collapsed icon rail */
-  --arrow-panel-width: 320px;
+  --sidebar-rail: 76px;   /* collapsed icon rail: fits the logo capsule */
   --frame-inset: 8px;     /* gap between the window edge and the workspace card */
   --gutter: 24px;
+  --page-x: 28px;          /* a page's content inset from the pane's edge (views.css .view) */
 }
 
 @media (max-width: 767px) {
-  :root { --gutter: 16px; --frame-inset: 0px; }
+  :root { --gutter: 16px; --frame-inset: 0px; --page-x: 16px; }
 }
 
 /* Light theme: the same semantic tokens, pointed at Radix's light scales.
@@ -235,9 +304,36 @@
   --amber-1: #fefdfb; --amber-2: #fefbe9; --amber-3: #fff7c2; --amber-4: #ffee9c;
   --amber-5: #fbe577; --amber-6: #f3d673; --amber-7: #e9c162; --amber-8: #e2a336;
   --amber-9: #ffc53d; --amber-10: #ffba18; --amber-11: #ab6400; --amber-12: #4f3422;
+  --orange-1: #fefcfb; --orange-2: #fff7ed; --orange-3: #ffefd6; --orange-4: #ffdfb5;
+  --orange-5: #ffd19a; --orange-6: #ffc182; --orange-7: #f5ae73; --orange-8: #ec9455;
+  --orange-9: #f76b15; --orange-10: #ef5f00; --orange-11: #cc4e00; --orange-12: #582d1d;
+  --orange-a1: #c0400004; --orange-a2: #ff8e0012; --orange-a3: #ff9c0029; --orange-a4: #ff91014a;
+  --orange-a5: #ff8b0065; --orange-a6: #ff81007d; --orange-a7: #ed6c008c; --orange-a8: #e35f00aa;
+  --orange-a9: #f65e00ea; --orange-a10: #ef5f00; --orange-a11: #cc4e00; --orange-a12: #431200e2;
   --sky-1: #f9feff; --sky-2: #f1fafd; --sky-3: #e1f6fd; --sky-4: #d1f0fa;
   --sky-5: #bee7f5; --sky-6: #a9daed; --sky-7: #8dcae3; --sky-8: #60b3d7;
   --sky-9: #7ce2fe; --sky-10: #74daf8; --sky-11: #00749e; --sky-12: #1d3e56;
+  --blue-1: #fbfdff; --blue-2: #f4faff; --blue-3: #e6f4fe; --blue-4: #d5efff;
+  --blue-5: #c2e5ff; --blue-6: #acd8fc; --blue-7: #8ec8f6; --blue-8: #5eb1ef;
+  --blue-9: #0090ff; --blue-10: #0588f0; --blue-11: #0d74ce; --blue-12: #113264;
+  --blue-a1: #0080ff04; --blue-a2: #008cff0b; --blue-a3: #008ff519; --blue-a4: #009eff2a;
+  --blue-a5: #0093ff3d; --blue-a6: #0088f653; --blue-a7: #0083eb71; --blue-a8: #0084e6a1;
+  --blue-a9: #0090ff; --blue-a10: #0086f0fa; --blue-a11: #006dcbf2; --blue-a12: #002359ee;
+  --plum-a1: #aa00ff03; --plum-a2: #c000c008; --plum-a3: #cc00cc14; --plum-a4: #c200c921;
+  --plum-a5: #b700bd2e; --plum-a6: #a400b03d; --plum-a7: #9900a852; --plum-a8: #9000a56e;
+  --plum-a9: #89009eb5; --plum-a10: #7f0092bb; --plum-a11: #730086c1; --plum-a12: #40004be6;
+  --crimson-1: #fffcfd; --crimson-2: #fef7f9; --crimson-3: #ffe9f0; --crimson-4: #fedce7;
+  --crimson-5: #facedd; --crimson-6: #f3bed1; --crimson-7: #eaacc3; --crimson-8: #e093b2;
+  --crimson-9: #e93d82; --crimson-10: #df3478; --crimson-11: #cb1d63; --crimson-12: #621639;
+  --crimson-a1: #ff005503; --crimson-a2: #e0004008; --crimson-a3: #ff005216; --crimson-a4: #f8005123;
+  --crimson-a5: #e5004f31; --crimson-a6: #d0004b41; --crimson-a7: #bf004753; --crimson-a8: #b6004a6c;
+  --crimson-a9: #e2005bc2; --crimson-a10: #d70056cb; --crimson-a11: #c4004fe2; --crimson-a12: #530026e9;
+  --brown-1: #fefdfc; --brown-2: #fcf9f6; --brown-3: #f6eee7; --brown-4: #f0e4d9;
+  --brown-5: #ebdacb; --brown-6: #e4cdb7; --brown-7: #dcbc9f; --brown-8: #cea37e;
+  --brown-9: #ad7f58; --brown-10: #a07553; --brown-11: #815e46; --brown-12: #3e332e;
+  --brown-a1: #aa550003; --brown-a2: #aa550009; --brown-a3: #a04b0018; --brown-a4: #9b4a0026;
+  --brown-a5: #9f4d0034; --brown-a6: #a04e0048; --brown-a7: #a34e0060; --brown-a8: #9f4a0081;
+  --brown-a9: #823c00a7; --brown-a10: #723300ac; --brown-a11: #522100b9; --brown-a12: #140600d1;
   --teal-a3: #00c69d1f; --teal-a4: #00c39633; --teal-9: #12a594; --teal-11: #008573;
   --grass-a3: #07c1001f; --grass-a4: #00b20033; --grass-9: #46a758; --grass-11: #2a7e3b;
   --amber-a3: #ffbb0040; --red-a3: #f3000d14;
@@ -245,11 +341,26 @@
   /* Light-specific tuning: softer shadows and depth, a light pool behind renders. */
   --footer-bg: var(--slate-2);
   --composer-bar: rgb(0 0 0 / 0.03);
-  --cad-viewer: radial-gradient(ellipse at 50% 40%, #f8fafd, #e2e8f3 75%);
-  --cad-grid: linear-gradient(rgb(60 90 170 / 0.08) 1px, transparent 1px) 0 0 / 28px 28px, linear-gradient(90deg, rgb(60 90 170 / 0.08) 1px, transparent 1px) 0 0 / 28px 28px;
-  --cad-panel: #eef2f8;
-  --cad-chip: rgb(60 90 170 / 0.07); --cad-chip-hover: rgb(60 90 170 / 0.12); --cad-chip-active: rgb(60 90 170 / 0.18);
+  --groove-dark: var(--slate-a5);
+  --groove-light: #ffffff;
+  --side-ground: var(--slate-3);
+  --detail-bg: var(--slate-2);
+  --side-card: linear-gradient(to bottom, #fdfdfe, var(--slate-1) 50%, var(--slate-2));
+  --side-card-shadow: inset 0 1px 0 #fff, 0 0 0 1px var(--slate-a4), 0 -6px 18px -10px rgb(0 0 0 / 0.18);
+  --nav-hover: var(--slate-a3);
+  --raise: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 1px 2px rgb(0 0 0 / 0.06);
+  --raise-bg: #ffffff;
+  --field: var(--slate-a3);
+  --cad-viewer: radial-gradient(ellipse at 50% 40%, #fbfbfc, #e8e8ec 75%);
+  --cad-grid: linear-gradient(rgb(0 0 0 / 0.05) 1px, transparent 1px) 0 0 / 28px 28px, linear-gradient(90deg, rgb(0 0 0 / 0.05) 1px, transparent 1px) 0 0 / 28px 28px;
+  --cad-panel: var(--slot-bg);
+  --cad-chip: rgb(0 0 0 / 0.05); --cad-chip-hover: rgb(0 0 0 / 0.08); --cad-chip-active: rgb(0 0 0 / 0.12);
   --thread-bg: var(--slate-1);
+  --peek-bar-bg: var(--slate-2);
+  --pane-bg: var(--slate-2);
+  --groove-lo: rgb(0 0 0 / 0.08);
+  --groove-hi: rgb(255 255 255 / 0.9);
+  --tray-bg: var(--slate-3);  /* light: the pane and page are both near-white, so a step down */
   --overlay: rgb(0 0 0 / 0.28);
   --shadow: 0 12px 32px rgb(0 0 0 / 0.14);
   --thumb-bg: radial-gradient(ellipse at 50% 40%, #ffffff, var(--slate-4) 75%);
@@ -298,9 +409,36 @@
     --amber-1: #fefdfb; --amber-2: #fefbe9; --amber-3: #fff7c2; --amber-4: #ffee9c;
     --amber-5: #fbe577; --amber-6: #f3d673; --amber-7: #e9c162; --amber-8: #e2a336;
     --amber-9: #ffc53d; --amber-10: #ffba18; --amber-11: #ab6400; --amber-12: #4f3422;
+    --orange-1: #fefcfb; --orange-2: #fff7ed; --orange-3: #ffefd6; --orange-4: #ffdfb5;
+    --orange-5: #ffd19a; --orange-6: #ffc182; --orange-7: #f5ae73; --orange-8: #ec9455;
+    --orange-9: #f76b15; --orange-10: #ef5f00; --orange-11: #cc4e00; --orange-12: #582d1d;
+    --orange-a1: #c0400004; --orange-a2: #ff8e0012; --orange-a3: #ff9c0029; --orange-a4: #ff91014a;
+    --orange-a5: #ff8b0065; --orange-a6: #ff81007d; --orange-a7: #ed6c008c; --orange-a8: #e35f00aa;
+    --orange-a9: #f65e00ea; --orange-a10: #ef5f00; --orange-a11: #cc4e00; --orange-a12: #431200e2;
     --sky-1: #f9feff; --sky-2: #f1fafd; --sky-3: #e1f6fd; --sky-4: #d1f0fa;
     --sky-5: #bee7f5; --sky-6: #a9daed; --sky-7: #8dcae3; --sky-8: #60b3d7;
     --sky-9: #7ce2fe; --sky-10: #74daf8; --sky-11: #00749e; --sky-12: #1d3e56;
+    --blue-1: #fbfdff; --blue-2: #f4faff; --blue-3: #e6f4fe; --blue-4: #d5efff;
+    --blue-5: #c2e5ff; --blue-6: #acd8fc; --blue-7: #8ec8f6; --blue-8: #5eb1ef;
+    --blue-9: #0090ff; --blue-10: #0588f0; --blue-11: #0d74ce; --blue-12: #113264;
+    --blue-a1: #0080ff04; --blue-a2: #008cff0b; --blue-a3: #008ff519; --blue-a4: #009eff2a;
+    --blue-a5: #0093ff3d; --blue-a6: #0088f653; --blue-a7: #0083eb71; --blue-a8: #0084e6a1;
+    --blue-a9: #0090ff; --blue-a10: #0086f0fa; --blue-a11: #006dcbf2; --blue-a12: #002359ee;
+    --plum-a1: #aa00ff03; --plum-a2: #c000c008; --plum-a3: #cc00cc14; --plum-a4: #c200c921;
+    --plum-a5: #b700bd2e; --plum-a6: #a400b03d; --plum-a7: #9900a852; --plum-a8: #9000a56e;
+    --plum-a9: #89009eb5; --plum-a10: #7f0092bb; --plum-a11: #730086c1; --plum-a12: #40004be6;
+    --crimson-1: #fffcfd; --crimson-2: #fef7f9; --crimson-3: #ffe9f0; --crimson-4: #fedce7;
+    --crimson-5: #facedd; --crimson-6: #f3bed1; --crimson-7: #eaacc3; --crimson-8: #e093b2;
+    --crimson-9: #e93d82; --crimson-10: #df3478; --crimson-11: #cb1d63; --crimson-12: #621639;
+    --crimson-a1: #ff005503; --crimson-a2: #e0004008; --crimson-a3: #ff005216; --crimson-a4: #f8005123;
+    --crimson-a5: #e5004f31; --crimson-a6: #d0004b41; --crimson-a7: #bf004753; --crimson-a8: #b6004a6c;
+    --crimson-a9: #e2005bc2; --crimson-a10: #d70056cb; --crimson-a11: #c4004fe2; --crimson-a12: #530026e9;
+    --brown-1: #fefdfc; --brown-2: #fcf9f6; --brown-3: #f6eee7; --brown-4: #f0e4d9;
+    --brown-5: #ebdacb; --brown-6: #e4cdb7; --brown-7: #dcbc9f; --brown-8: #cea37e;
+    --brown-9: #ad7f58; --brown-10: #a07553; --brown-11: #815e46; --brown-12: #3e332e;
+    --brown-a1: #aa550003; --brown-a2: #aa550009; --brown-a3: #a04b0018; --brown-a4: #9b4a0026;
+    --brown-a5: #9f4d0034; --brown-a6: #a04e0048; --brown-a7: #a34e0060; --brown-a8: #9f4a0081;
+    --brown-a9: #823c00a7; --brown-a10: #723300ac; --brown-a11: #522100b9; --brown-a12: #140600d1;
     --teal-a3: #00c69d1f; --teal-a4: #00c39633; --teal-9: #12a594; --teal-11: #008573;
     --grass-a3: #07c1001f; --grass-a4: #00b20033; --grass-9: #46a758; --grass-11: #2a7e3b;
     --amber-a3: #ffbb0040; --red-a3: #f3000d14;
@@ -308,11 +446,26 @@
     /* Light-specific tuning: softer shadows and depth, a light pool behind renders. */
   --footer-bg: var(--slate-2);
   --composer-bar: rgb(0 0 0 / 0.03);
-  --cad-viewer: radial-gradient(ellipse at 50% 40%, #f8fafd, #e2e8f3 75%);
-  --cad-grid: linear-gradient(rgb(60 90 170 / 0.08) 1px, transparent 1px) 0 0 / 28px 28px, linear-gradient(90deg, rgb(60 90 170 / 0.08) 1px, transparent 1px) 0 0 / 28px 28px;
-  --cad-panel: #eef2f8;
-  --cad-chip: rgb(60 90 170 / 0.07); --cad-chip-hover: rgb(60 90 170 / 0.12); --cad-chip-active: rgb(60 90 170 / 0.18);
+  --groove-dark: var(--slate-a5);
+  --groove-light: #ffffff;
+  --side-ground: var(--slate-3);
+  --detail-bg: var(--slate-2);
+  --side-card: linear-gradient(to bottom, #fdfdfe, var(--slate-1) 50%, var(--slate-2));
+  --side-card-shadow: inset 0 1px 0 #fff, 0 0 0 1px var(--slate-a4), 0 -6px 18px -10px rgb(0 0 0 / 0.18);
+  --nav-hover: var(--slate-a3);
+  --raise: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 1px 2px rgb(0 0 0 / 0.06);
+  --raise-bg: #ffffff;
+  --field: var(--slate-a3);
+  --cad-viewer: radial-gradient(ellipse at 50% 40%, #fbfbfc, #e8e8ec 75%);
+  --cad-grid: linear-gradient(rgb(0 0 0 / 0.05) 1px, transparent 1px) 0 0 / 28px 28px, linear-gradient(90deg, rgb(0 0 0 / 0.05) 1px, transparent 1px) 0 0 / 28px 28px;
+  --cad-panel: var(--slot-bg);
+  --cad-chip: rgb(0 0 0 / 0.05); --cad-chip-hover: rgb(0 0 0 / 0.08); --cad-chip-active: rgb(0 0 0 / 0.12);
   --thread-bg: var(--slate-1);
+  --peek-bar-bg: var(--slate-2);
+  --pane-bg: var(--slate-2);
+  --groove-lo: rgb(0 0 0 / 0.08);
+  --groove-hi: rgb(255 255 255 / 0.9);
+  --tray-bg: var(--slate-3);  /* light: the pane and page are both near-white, so a step down */
     --overlay: rgb(0 0 0 / 0.28);
     --shadow: 0 12px 32px rgb(0 0 0 / 0.14);
     --thumb-bg: radial-gradient(ellipse at 50% 40%, #ffffff, var(--slate-4) 75%);

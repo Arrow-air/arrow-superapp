@@ -8,15 +8,17 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "vue-tsc --noEmit",
-    "data": "node scripts/build-data.mjs && node scripts/build-prs.mjs",
+    "data": "node scripts/build-data.mjs && node scripts/build-prs.mjs && node scripts/build-activity.mjs",
     "e2e": "node e2e/flow.cjs",
     "start": "serve -s dist -l ${PORT:-3000}"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^5.3.1",
     "@supabase/supabase-js": "^2.117.2",
     "@walletconnect/ethereum-provider": "2.26.1",
     "dompurify": "^3.5.1",
     "markdown-it": "^15.0.3",
+    "occt-import-js": "^0.0.23",
     "serve": "^14.2.8",
     "three": "^0.180.0",
     "viem": "^2.58.8",

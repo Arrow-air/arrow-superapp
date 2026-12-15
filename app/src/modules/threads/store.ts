@@ -68,6 +68,8 @@ export interface Release {
 
 interface Saved {
   threads: Thread[]; role: Role; builder: boolean;
+  /** Demo: one of the six Senate members (the home page shows the treasury). */
+  senate?: boolean;
   /** The next thread and decision number, per project. */
   nextThread: Record<string, number>; nextDecision: Record<string, number>;
   work: Work[]; nextWork: number;
@@ -79,6 +81,7 @@ const fresh = (): Saved => ({
   threads: remote ? [] : structuredClone(seed),
   role: 'member',
   builder: false,
+  senate: false,
   nextThread: perProject((p) => 1 + seed.filter((t) => projectOf(t) === p).length),
   nextDecision: perProject((p) => 1 + seed.filter((t) => projectOf(t) === p && t.settled).length),
   work: [],
@@ -133,7 +136,7 @@ export function resetDemo() {
   Object.assign(state, fresh());
 }
 /** True once anything differs from the seed, so the reset control can show. */
-export const touched = computed(() => JSON.stringify(state.threads) !== JSON.stringify(seed) || state.role !== 'member' || state.work.length > 0 || Object.keys(state.releases).length > 0);
+export const touched = computed(() => JSON.stringify(state.threads) !== JSON.stringify(seed) || state.role !== 'member' || !!state.senate || state.work.length > 0 || Object.keys(state.releases).length > 0);
 
 // People. In the demo, the visitor votes and everyone else is shown, never
 // scored. Live, accounts are workspace members with a role a lead sets;
@@ -253,7 +256,8 @@ export function voteThread(thread: Thread, value: 1 | -1) {
   if (i >= 0 && list[i].value === value) list.splice(i, 1);
   else if (i >= 0) list[i].value = value;
   else list.push({ memberId: 'me', value });
-  thread.activeAt = now();
+  // A vote isn't activity: it would jump the thread to the top of every
+  // list sorted by activity, from under your cursor (Gavin, Dec 11).
 }
 export const myThreadVote = (t: Thread) => t.threadVotes?.find((v) => v.memberId === 'me')?.value ?? 0;
 /** Weighted like comment votes: each vote counts its voter's weight on this thread. */

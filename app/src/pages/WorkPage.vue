@@ -27,7 +27,7 @@ const deadline = (d: string | null) => (d ? d.split(/\. | \(/)[0].replace(/\.$/,
 </script>
 
 <template>
-  <div class="view">
+  <div class="view wide">
     <div class="view-head">
       <div>
         <h1 class="view-title">Task board</h1>

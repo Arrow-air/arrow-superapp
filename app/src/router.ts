@@ -7,7 +7,8 @@ import { currentProject, findProject, findTab, findItem, firstItem, homePath, pr
 export const router = createRouter({
   history: createWebHashHistory(),
   routes: [
-    { path: '/', redirect: homePath(projects[0]) },
+    // Arrow's home: the app launcher, then Your Arrow (the logo links here).
+    { path: '/', component: () => import('./pages/HomePage.vue') },
     // Deliberately broken page, to prove a failing module can't take the frame down.
     { path: '/broken', component: () => import('./pages/Broken.vue') },
     // Where dao.arrowair.com sends people to sign in with their Arrow account.
@@ -19,14 +20,24 @@ export const router = createRouter({
     // (core and leads), each person's page, and Reach out (core and leads;
     // ?person=<id>, &invite=join). Inside the workspace frame: the params name
     // the project and tab like any other page.
-    { path: '/:project(community)/:tab(people)', component: () => import('./pages/community/PeoplePage.vue') },
+    // A person opens in a pane beside the list (Gavin, Dec 8), so the list is
+    // the parent and stays put (slotKey keeps the slot from remounting it).
+    {
+      path: '/:project(community)/:tab(people)',
+      component: () => import('./pages/community/PeoplePage.vue'),
+      meta: { slotKey: 'community-people' },
+      children: [{ path: ':person', component: () => import('./pages/community/PersonPage.vue') }],
+    },
     { path: '/:project(community)/:tab(people)/add', component: () => import('./pages/community/AddPersonPage.vue') },
-    { path: '/:project(community)/:tab(people)/:person', component: () => import('./pages/community/PersonPage.vue') },
     { path: '/:project(community)/:tab(reach-out)', component: () => import('./pages/community/ReachOutPage.vue') },
     // Arrow DAO: the proposals, a new one, and each proposal with its count and ballots.
     { path: '/:project(dao)/:tab(proposals)', component: () => import('./pages/dao/ProposalsPage.vue') },
     { path: '/:project(dao)/:tab(proposals)/new', component: () => import('./pages/dao/NewProposalPage.vue') },
     { path: '/:project(dao)/:tab(proposals)/:id', component: () => import('./pages/dao/ProposalPage.vue') },
+    // Apps not built yet: one Overview page each (projects/later/nav.ts).
+    { path: '/:project(spearhead|caribou|growth)/:tab(overview)', component: () => import('./pages/ComingSoon.vue') },
+    { path: '/:project(growth)/:tab(work)', component: () => import('./pages/growth/WorkPage.vue') },
+    { path: '/:project(dao)/:tab(leaderboard)', component: () => import('./pages/dao/LeaderboardPage.vue') },
     {
       path: '/:project/:tab/:item?',
       component: () => import('./pages/ModuleHost.vue'),

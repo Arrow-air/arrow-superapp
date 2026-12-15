@@ -194,7 +194,8 @@ export async function loadGovernance(force = false) {
 // Demo state ---------------------------------------------------------------------------------
 // v2: proposals carry their cap (Dec 6 2026); a v1 demo would count without it.
 // v3: the sample proposals are written in Markdown (Dec 7 2026).
-const DEMO_KEY = 'arrow-demo.governance.v3';
+// v4: more samples, so the list has a few of each (Dec 11 2026).
+const DEMO_KEY = 'arrow-demo.governance.v4';
 interface DemoState { proposals: Proposal[]; weights: Weight[]; ballots: Ballot[]; affiliations: Affiliation[]; next: number }
 function seed(): DemoState {
   const day = 24 * 3600_000;
@@ -211,6 +212,13 @@ function seed(): DemoState {
     mk('P-1', 'Sample: ratify moving Arrow\'s votes to app.arrowair.com', SAMPLE_P1, 'governance', BASIC, t - 3 * day, { authorId: 'maya' }),
     mk('P-2', 'Sample: fund the BMS board bounty, 5,000 USDC', 'A sample funding proposal. It pays **Costa Fabrication** (Rafael\'s shop), so anyone in that shop sits out.\n\n- Deliverable: the BMS board, assembled and tested\n- Paid on acceptance: 5,000 USDC', 'funding', BASIC, t - 12 * day, { authorId: 'diego', payeeOrgs: ['Costa Fabrication'] }),
     mk('P-3', 'Sample: busbar metal for the 14S9P', 'A sample engineering choice between two options a lead has cleared.', 'engineering', ['Copper', 'H62 brass'], t - 0.2 * day, { authorId: 'omar' }),
+    // More of each, so the list has something to scan (Gavin, Dec 11).
+    mk('P-4', 'Sample: a second PT2 build weekend in Houston, 1,800 USDC', 'A sample funding proposal: travel and cells for six builders over one weekend.', 'funding', BASIC, t - 0.5 * day, { authorId: 'maya' }),
+    mk('P-5', 'Sample: the default telemetry radio for Quiver', 'A sample engineering choice between three radios a lead has cleared.', 'engineering', ['RFD900x', 'Herelink', 'Doodle Labs Mini'], t - 0.8 * day, { authorId: 'tomasz' }),
+    mk('P-6', 'Sample: adopt the Quiver Dev Kit v1.1 part list', 'A sample engineering proposal: freeze the v1.1 BOM so kits can be quoted.', 'engineering', BASIC, t - 20 * day, { authorId: 'tomasz' }),
+    mk('P-7', 'Sample: pay for a second Longshot test rig, 3,200 USDC', 'A sample funding proposal that was voted down.', 'funding', BASIC, t - 28 * day, { authorId: 'omar' }),
+    mk('P-8', 'Sample: move the weekly call to Thursdays', 'A sample governance proposal that never reached the quorum.', 'governance', BASIC, t - 35 * day, { authorId: 'hannah' }),
+    mk('P-9', 'Sample: fund a carbon-fibre arm jig, 900 USDC', 'A sample funding proposal its author withdrew.', 'funding', BASIC, t - 14 * day, { authorId: 'jake', cancelledAt: new Date(t - 13.6 * day).toISOString(), cancelReason: "Rafael's shop already has one" }),
   ];
   const weights: Weight[] = [];
   for (const p of proposals) for (const v of SAMPLE_VOTERS) weights.push({ proposalId: p.id, address: `sample:${v.id}`, userId: v.id, l1: Math.round(v.arrow * 0.3), op: v.arrow - Math.round(v.arrow * 0.3), vesting: 0 });
@@ -218,8 +226,11 @@ function seed(): DemoState {
   const ballots = [
     vote('P-1', 'maya', 1, 'We can\'t vote anywhere else right now.'), vote('P-1', 'diego', 1), vote('P-1', 'tomasz', 1), vote('P-1', 'omar', 2, 'I\'d rather pay for Snapshot.'), vote('P-1', 'hannah', 3),
     vote('P-2', 'diego', 1, null, 5 * day), vote('P-2', 'maya', 1, null, 5 * day), vote('P-2', 'tomasz', 1, null, 6 * day), vote('P-2', 'jake', 2, null, 6 * day), vote('P-2', 'omar', 1, null, 7 * day),
+    vote('P-6', 'tomasz', 1, null, 18 * day), vote('P-6', 'maya', 1, 'Kits need a frozen list to be quoted.', 17 * day), vote('P-6', 'diego', 1, null, 16 * day), vote('P-6', 'jake', 1, null, 15 * day), vote('P-6', 'omar', 1, null, 14 * day), vote('P-6', 'aiko', 2, 'The GNSS module is still open.', 13 * day),
+    vote('P-7', 'omar', 1, null, 26 * day), vote('P-7', 'diego', 2, 'One rig is enough until PT2 flies.', 25 * day), vote('P-7', 'tomasz', 2, null, 24 * day), vote('P-7', 'maya', 1, null, 23 * day), vote('P-7', 'jake', 2, null, 22 * day), vote('P-7', 'hannah', 3, null, 21 * day),
+    vote('P-8', 'hannah', 1, null, 33 * day), vote('P-8', 'noor', 1, null, 31 * day), vote('P-8', 'aiko', 2, 'Thursdays clash with Tokyo mornings.', 30 * day), vote('P-8', 'jake', 1, null, 29 * day),
   ];
-  return { proposals, weights, ballots, affiliations: [{ userId: 'jake', org: 'Costa Fabrication' }], next: 4 };
+  return { proposals, weights, ballots, affiliations: [{ userId: 'jake', org: 'Costa Fabrication' }], next: 10 };
 }
 // The first sample shows what a proposal written in Markdown looks like.
 const SAMPLE_P1 = `A sample proposal for the demo. Snapshot stopped taking the space's proposals, so the DAO votes here, by the same rules.
@@ -387,12 +398,12 @@ export function daoSidebar(route: RouteLocationNormalizedLoaded): SideGroup[] {
   const view = String(route.query.view ?? 'all');
   const onList = route.path === '/dao/proposals';
   const count = (ph: string) => gov.proposals.filter((p) => ph === 'all' || phaseOf(p) === ph || (ph === 'closed' && phaseOf(p) === 'withdrawn')).length;
-  const item = (id: string, label: string, icon: 'vote' | 'clock' | 'check-circle' | 'list') => ({
+  const item = (id: string, label: string, icon: 'ballot' | 'clock-quarter' | 'padlock' | 'stack') => ({
     id: `view:${id}`, label, icon, to: { path: '/dao/proposals', query: (id === 'all' ? {} : { view: id }) as Record<string, string> }, active: onList && view === id,
     count: gov.phase === 'ready' ? count(id) : undefined,
   });
   return [
-    { id: 'proposals', label: 'Proposals', items: [item('all', 'All', 'list'), item('active', 'Voting now', 'vote'), item('pending', 'Opening soon', 'clock'), item('closed', 'Closed', 'check-circle')] },
+    { id: 'proposals', label: 'Proposals', items: [item('all', 'All', 'stack'), item('active', 'Voting now', 'ballot'), item('pending', 'Opening soon', 'clock-quarter'), item('closed', 'Closed', 'padlock')] },
     { id: 'make', label: 'Propose', items: [{ id: 'new', label: 'New proposal', icon: 'plus', to: '/dao/proposals/new', active: route.path === '/dao/proposals/new' }] },
   ];
 }
