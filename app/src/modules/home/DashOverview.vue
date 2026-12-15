@@ -210,7 +210,7 @@ const latestCall = computed(() => meetings.value[0]);
             </span>
             <a class="atext" :href="r.url" target="_blank" rel="noopener">{{ r.title }}</a>
             <span class="awhen">waiting {{ waitedFor(r.waited) }} · {{ r.size }}</span>
-            <ClaimButton kind="review" :ref-id="r.key" :title="`${r.repo} #${r.number}`" :project="r.project" />
+            <ClaimButton kind="review" :ref-id="r.key" :title="`${r.repo} #${r.number}`" :project="r.project" :url="r.url" />
           </div>
           <p v-if="!reviewsWaiting.length" class="sempty">Every open pull request has a reviewer.</p>
         </FrameCard>

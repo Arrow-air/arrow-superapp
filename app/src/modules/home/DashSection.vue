@@ -150,7 +150,7 @@ const weeks = computed(() => {
             </span>
             <span class="size" :data-size="r.size" :title="`${r.additions} lines added, ${r.deletions} removed, ${r.files} files`">{{ r.size }} · {{ r.files }} {{ r.files === 1 ? 'file' : 'files' }}</span>
           </a>
-          <ClaimButton kind="review" :ref-id="r.key" :title="`${r.repo} #${r.number}`" :project="r.project" />
+          <ClaimButton kind="review" :ref-id="r.key" :title="`${r.repo} #${r.number}`" :project="r.project" :url="r.url" />
         </li>
       </ul>
       <p v-if="!readyReviews.length" class="empty">Nothing waiting for review{{ mineOnly ? ' in the projects you follow' : '' }}.</p>

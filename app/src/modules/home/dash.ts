@@ -25,7 +25,7 @@ import { gov, loadGovernance, phaseOf, ballotsOf, me as govMe, arrow } from '../
 import { arrowRate, usd as usdExact } from '../../lib/prices';
 import { ZONE_TAGS } from '../registry/matching';
 import { inSenate } from '../senate';
-import { work as growthWork, loadWork } from '../growth/work';
+import { entryFor, work as growthWork, loadWork } from '../growth/work';
 import { SUPPORT, TREASURY, type SupportLane } from './samples';
 import { changelog, daysSince, STALE_DAYS, type ChangeEntry } from '../../data/changelog';
 
@@ -224,7 +224,8 @@ export const reviewQueue = computed<ReviewPr[]>(() => ((activity as { reviews?: 
   .map((r) => ({ ...r, key: `${r.repo}#${r.number}`, waited: daysSince(r.openedAt.slice(0, 10)), size: sizeOf(r.additions + r.deletions, r.files) }))
   .sort((a, b) => a.openedAt.localeCompare(b.openedAt)));
 /** Ready, not yet approved, and nobody has claimed it. */
-export const reviewsWaiting = computed(() => reviewQueue.value.filter((r) => !r.draft && r.decision !== 'APPROVED' && !claimOf('review', r.key)));
+// Nobody on it: not claimed, and not already logged on the Work board.
+export const reviewsWaiting = computed(() => reviewQueue.value.filter((r) => !r.draft && r.decision !== 'APPROVED' && !claimOf('review', r.key) && !entryFor('review', r.key)));
 /** "3 days", "5 weeks", "7 months". */
 export function waitedFor(days: number) {
   if (days < 14) return `${days} ${days === 1 ? 'day' : 'days'}`;

@@ -13,12 +13,12 @@ import AppIcon from '../../frame/AppIcon.vue';
 import Menu, { type MenuItem } from '../../frame/Menu.vue';
 import { person } from '../../modules/threads/store';
 import { remote } from '../../lib/backend';
-import { PLACES, arrowN, expect, money, nameOf, place, split as splitOf } from '../../modules/growth/workView';
+import { PLACES, arrowN, expect, money, nameOf, place, SOURCE_ICON, sourceText, split as splitOf } from '../../modules/growth/workView';
 import { findProject, projects } from '../../frame/nav';
 import {
   AIP004, ARROW_STEPS, ARROW_WIDE, KIND_HINT, KIND_LABEL, LEVELS, LEVEL_HINT, MIN_ARROW, RATE, STAGE_LABEL,
-  canRead, isSample, loadWork, log, senate, setPublic, trusted, work,
-  type Level, type Review, type WorkItem, type WorkKind, type WorkStage,
+  canRead, entryFor, isSample, loadWork, log, senate, setPublic, trusted, work,
+  type Level, type Review, type WorkItem, type WorkKind, type WorkSource, type WorkStage,
 } from '../../modules/growth/work';
 
 const props = defineProps<{ embedded?: boolean }>();
@@ -28,7 +28,11 @@ onMounted(() => {
   void loadWork();
   // "Log it" from a claim you finished (ClaimButton): upkeep, done, titled.
   if (typeof route.query.log === 'string' && trusted.value) {
-    Object.assign(draft, { kind: 'upkeep', stage: 'done', project: typeof route.query.in === 'string' ? route.query.in : ARROW_WIDE, title: typeof route.query.title === 'string' ? route.query.title : '' });
+    const q = (k: string) => (typeof route.query[k] === 'string' ? route.query[k] as string : null);
+    Object.assign(draft, { kind: 'upkeep', stage: 'done', project: q('in') ?? ARROW_WIDE, title: q('title') ?? '' });
+    // What it was logged from, so the claim links here and it isn't logged twice (Gavin, Dec 15).
+    const kind = q('log');
+    if (q('ref') && (kind === 'review' || kind === 'support' || kind === 'thread')) draft.source = { kind, ref: q('ref')!, url: q('url'), label: q('from') };
     logging.value = true;
   }
 });
@@ -56,21 +60,23 @@ const router = useRouter();
 
 // Logging something.
 const logging = ref(false);
-const blank = () => ({ title: '', body: '', project: ARROW_WIDE, kind: 'one-off' as WorkKind, stage: 'done' as WorkStage, hours: '' as string | number, suggest: null as Level | null, arrowPct: MIN_ARROW, expense: '' as string | number, expenseNote: '' });
+const blank = () => ({ title: '', body: '', project: ARROW_WIDE, kind: 'one-off' as WorkKind, stage: 'done' as WorkStage, hours: '' as string | number, suggest: null as Level | null, arrowPct: MIN_ARROW, expense: '' as string | number, expenseNote: '', source: null as WorkSource | null });
 const draft = reactive(blank());
-const canLog = computed(() => draft.title.trim().length > 3 && draft.body.trim().length > 10);
+/** Already on the board from the same thread, message or review. */
+const already = computed(() => (draft.source ? entryFor(draft.source.kind, draft.source.ref) : null));
+const canLog = computed(() => draft.title.trim().length > 3 && draft.body.trim().length > 10 && !already.value);
 const num = (v: string | number) => (v === '' || Number(v) <= 0 ? null : Number(v));
 const draftExpect = computed(() => expect({ hours: num(draft.hours), suggest: draft.suggest }));
 async function submit() {
   if (!canLog.value || work.busy) return;
   const id = await log({
     title: draft.title.trim(), body: draft.body.trim(), project: draft.project, kind: draft.kind, stage: draft.stage,
-    hours: num(draft.hours), suggest: draft.suggest, arrowPct: draft.arrowPct, expense: num(draft.expense), expenseNote: draft.expenseNote.trim(),
+    hours: num(draft.hours), suggest: draft.suggest, arrowPct: draft.arrowPct, expense: num(draft.expense), expenseNote: draft.expenseNote.trim(), source: draft.source,
   });
   if (!id) return; // the error shows above the form; the draft stays
   Object.assign(draft, blank());
   logging.value = false; tab.value = 'waiting'; where.value = 'all';
-  void router.replace({ query: { ...route.query, log: undefined, title: undefined, in: undefined, work: id } });
+  void router.replace({ query: { ...route.query, log: undefined, title: undefined, in: undefined, ref: undefined, url: undefined, from: undefined, work: id } });
 }
 const flipPublic = () => setPublic(!work.public);
 </script>
@@ -95,6 +101,12 @@ const flipPublic = () => setPublic(!work.public);
       <p v-if="work.error" class="err" role="alert" data-work-error>{{ work.error }}</p>
 
       <form v-if="logging" class="newwork" data-work-form @submit.prevent="submit">
+        <p v-if="draft.source" class="from" :class="{ dup: already }" data-work-source>
+          <Icon :name="SOURCE_ICON[draft.source.kind]" :size="13" />
+          <span v-if="already">Already logged from {{ sourceText(draft.source) }}, as <RouterLink :to="{ query: { s: 'work', work: already.id } }" data-work-dup>{{ already.id }}: {{ already.title }}</RouterLink>.</span>
+          <span v-else>From <a v-if="draft.source.url" :href="draft.source.url" target="_blank" rel="noopener">{{ sourceText(draft.source) }}</a><template v-else>{{ sourceText(draft.source) }}</template>, so the claim links to this entry.</span>
+          <button v-if="!already" type="button" class="link" data-work-unlink @click="draft.source = null">Unlink</button>
+        </p>
         <label class="fld"><span>What you did or are doing</span><input v-model="draft.title" type="text" placeholder="Answered the Discord support backlog" required /></label>
         <label class="fld"><span>The problem, and what you did about it</span><textarea v-model="draft.body" rows="4" placeholder="What wasn't working, what you did, and where the team can see it: links, a PR, a write-up." required /></label>
         <div class="fld">
@@ -220,6 +232,11 @@ const flipPublic = () => setPublic(!work.public);
 .tick { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-2); font-size: var(--text-sm); }
 .view-head .btn { flex: none; white-space: nowrap; }
 .trial { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin: -6px 0 18px; color: var(--fg-muted); font-size: var(--text-sm); }
+.from { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 9px 12px; border: 1px solid var(--slate-a4); border-radius: 8px; background: var(--slate-a2); color: var(--fg-2); font-size: var(--text-sm); }
+.from a { color: var(--link); }
+.from .link { margin-left: auto; padding: 0; border: 0; background: none; color: var(--fg-muted); font: inherit; cursor: pointer; }
+.from .link:hover { color: var(--fg); }
+.from.dup { border-color: var(--amber-a6); background: var(--amber-a2); color: var(--fg); }
 .trial .link { margin-left: 4px; padding: 0; border: 0; background: none; color: var(--link); font: inherit; cursor: pointer; }
 .err { margin: -8px 0 16px; color: var(--red-11); font-size: var(--text-base); }
 

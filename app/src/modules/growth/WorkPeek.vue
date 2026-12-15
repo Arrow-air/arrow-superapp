@@ -14,13 +14,14 @@ import {
   ARROW_WIDE, KIND_LABEL, LEVELS, LEVEL_HINT, RATE, REVIEW_LABEL, STAGE_LABEL,
   back, decline, pay, senate, talk, trusted, update, work, type Level, type WorkItem, type WorkStage,
 } from './work';
-import { arrowN, expect, money, nameOf, place, price, priceNote, split } from './workView';
+import { arrowN, expect, money, nameOf, place, price, priceNote, sourceText, split } from './workView';
 
 const props = defineProps<{ item: WorkItem; id: string }>();
 usePrices();
 const w = computed(() => props.item);
 const where = computed(() => place(w.value.project));
 const STAGES: WorkStage[] = ['planned', 'doing', 'done'];
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const num = (v: string | number) => (v === '' || Number(v) <= 0 ? null : Number(v));
 
 const edit = reactive({ text: '', stage: 'planned' as WorkStage, hours: '' as string | number, level: 2 as Level, payHours: '' as string | number, expenses: true, note: '' });
@@ -75,6 +76,7 @@ const doDecline = async () => { if (edit.note.trim() && await decline(w.value.id
         <dt>Hours</dt><dd>{{ w.hours ? `${w.hours} h` : 'Not given' }}</dd>
         <dt>Suggested level</dt><dd>{{ w.suggest ? `${w.suggest} · ${LEVEL_HINT[w.suggest]}, $${RATE[w.suggest]} an hour` : 'None' }}</dd>
         <dt>Paid in</dt><dd>{{ w.arrowPct }}% ARROW<template v-if="w.arrowPct < 100">, {{ 100 - w.arrowPct }}% USDC</template></dd>
+        <template v-if="w.source"><dt>Logged from</dt><dd data-work-from><a v-if="w.source.url" :href="w.source.url" target="_blank" rel="noopener">{{ cap(sourceText(w.source)) }}</a><template v-else>{{ cap(sourceText(w.source)) }}</template></dd></template>
         <template v-if="w.expense"><dt>Expenses</dt><dd>{{ money(w.expense) }}<span v-if="w.expenseNote" class="sub">{{ w.expenseNote }}</span></dd></template>
       </dl>
     </section>
@@ -158,6 +160,7 @@ const doDecline = async () => { if (edit.note.trim() && await decline(w.value.id
 .spec { display: grid; grid-template-columns: max-content 1fr; gap: 7px 16px; margin: 14px 0 0; font-size: var(--text-base); }
 .spec dt { color: var(--fg-muted); }
 .spec dd { margin: 0; color: var(--fg-2); }
+.spec dd a { color: var(--link); }
 .sub { display: block; margin-top: 2px; color: var(--fg-muted); font-size: var(--text-sm); }
 
 .updates { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0 0 0 12px; border-left: 2px solid var(--slate-a4); list-style: none; }

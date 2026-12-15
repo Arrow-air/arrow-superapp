@@ -19,7 +19,14 @@ alter table public.sa_growth_work
   add column if not exists paid_arrow numeric not null default 0,
   add column if not exists paid_price numeric,
   add column if not exists paid_value_usd numeric,
-  add column if not exists paid_expenses numeric not null default 0;
+  add column if not exists paid_expenses numeric not null default 0,
+  -- Where it came from (Gavin, Dec 15: "link claims to entries"): the claimed
+  -- thread, support message or pull request review it was logged from, so the
+  -- claim shows the entry and nothing is logged twice.
+  add column if not exists source_kind text,
+  add column if not exists source_ref text,
+  add column if not exists source_url text,
+  add column if not exists source_label text;
 
 alter table public.sa_growth_work drop constraint if exists sa_growth_work_kind_check;
 alter table public.sa_growth_work add constraint sa_growth_work_kind_check check (kind in ('upkeep', 'one-off', 'ongoing', 'project'));
@@ -34,6 +41,13 @@ alter table public.sa_growth_work add constraint sa_work_blend_check check (arro
 alter table public.sa_growth_work drop constraint if exists sa_work_expense_check;
 alter table public.sa_growth_work add constraint sa_work_expense_check check (expense_usd is null or (expense_usd > 0 and expense_usd <= 100000));
 create index if not exists sa_growth_work_project on public.sa_growth_work (project, updated_at);
+alter table public.sa_growth_work drop constraint if exists sa_work_source_check;
+alter table public.sa_growth_work add constraint sa_work_source_check check (
+  (source_kind is null and source_ref is null and source_url is null and source_label is null)
+  or (source_kind in ('thread', 'support', 'review') and source_ref is not null and length(source_ref) <= 200
+      and (source_url is null or (source_url ~ '^https://' and length(source_url) <= 500)) and (source_label is null or length(source_label) <= 200)));
+-- One entry per thing: a second log of the same review is refused, with the first's id.
+create unique index if not exists sa_growth_work_source on public.sa_growth_work (source_kind, source_ref) where source_ref is not null;
 
 -- AIP-004's hourly rate for a level.
 create or replace function public.sa_work_rate(p_level int) returns numeric language sql immutable set search_path = public, pg_temp as $$
@@ -42,9 +56,12 @@ $$;
 revoke execute on function public.sa_work_rate(int) from public, anon, authenticated;
 
 -- Logging work. Returns its id (G-1, G-2, …).
+-- Without the source (an earlier draft of this file), so a re-run leaves no overload behind.
+drop function if exists public.sa_work_log(text, text, text, text, text, numeric, int, int, numeric, text, text);
 create or replace function public.sa_work_log(
   p_title text, p_body text, p_project text, p_kind text, p_stage text, p_hours numeric default null,
-  p_suggest int default null, p_arrow_pct int default 10, p_expense numeric default null, p_expense_note text default null, p_key text default null
+  p_suggest int default null, p_arrow_pct int default 10, p_expense numeric default null, p_expense_note text default null, p_key text default null,
+  p_source_kind text default null, p_source_ref text default null, p_source_url text default null, p_source_label text default null
 ) returns text language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   uid uuid := public.sa_require_team();
@@ -67,18 +84,27 @@ begin
   if p_arrow_pct is null or p_arrow_pct not between 10 and 100 or p_arrow_pct % 5 <> 0 then raise exception 'The ARROW share is 10%% to 100%%, in steps of 5'; end if;
   if p_expense is not null and (p_expense <= 0 or p_expense > 100000) then raise exception 'Expenses should be an amount above zero'; end if;
   if p_expense is not null and en is null then raise exception 'Say what the expenses were for'; end if;
+  if (p_source_kind is null) <> (p_source_ref is null) then raise exception 'A source needs both its kind and what it is'; end if;
+  if p_source_kind is not null and p_source_kind not in ('thread', 'support', 'review') then raise exception 'A source is a thread, a support message or a review'; end if;
+  if p_source_url is not null and p_source_url !~ '^https://' then raise exception 'A source link starts with https://'; end if;
+  if p_source_ref is not null then
+    select id into wid from public.sa_growth_work where source_kind = p_source_kind and source_ref = p_source_ref;
+    if wid is not null then raise exception 'Already logged as %', wid; end if;
+  end if;
   if (select count(*) from public.sa_growth_work where author_id = uid and created_at > now() - interval '1 day') >= 20 then
     raise exception 'That''s 20 entries today; log the rest tomorrow';
   end if;
-  insert into public.sa_growth_work (id, author_id, title, body, project, kind, stage, hours, suggest_level, arrow_pct, expense_usd, expense_note, client_key)
-  values ('G-' || public.sa_next('growth_work'), uid, t, b, p_project, p_kind, p_stage, p_hours, p_suggest, p_arrow_pct, p_expense, en, p_key)
+  insert into public.sa_growth_work (id, author_id, title, body, project, kind, stage, hours, suggest_level, arrow_pct, expense_usd, expense_note, client_key,
+    source_kind, source_ref, source_url, source_label)
+  values ('G-' || public.sa_next('growth_work'), uid, t, b, p_project, p_kind, p_stage, p_hours, p_suggest, p_arrow_pct, p_expense, en, p_key,
+    p_source_kind, left(p_source_ref, 200), p_source_url, left(nullif(btrim(p_source_label), ''), 200))
   on conflict (author_id, client_key) where client_key is not null do nothing
   returning id into wid;
   if wid is null then select id into wid from public.sa_growth_work where author_id = uid and client_key = p_key; end if;
   return wid;
 end $$;
-revoke execute on function public.sa_work_log(text, text, text, text, text, numeric, int, int, numeric, text, text) from public, anon, authenticated;
-grant execute on function public.sa_work_log(text, text, text, text, text, numeric, int, int, numeric, text, text) to authenticated;
+revoke execute on function public.sa_work_log(text, text, text, text, text, numeric, int, int, numeric, text, text, text, text, text, text) from public, anon, authenticated;
+grant execute on function public.sa_work_log(text, text, text, text, text, numeric, int, int, numeric, text, text, text, text, text, text) to authenticated;
 
 -- The author's update: a note, a new stage, new hours, or any of them. Anything new goes back to the next review.
 create or replace function public.sa_work_update(p_id text, p_body text, p_stage text, p_hours numeric default null) returns void

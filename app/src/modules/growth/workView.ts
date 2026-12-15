@@ -1,10 +1,11 @@
 // What the Work board's list and its slide-out pane share (Gavin, Dec 14):
 // where an entry belongs, names, and the money as the board shows it.
 import { computed } from 'vue';
+import type { IconName } from '../../frame/icons';
 import { projects } from '../../frame/nav';
 import { person } from '../threads/store';
 import { arrowRate, usd as usdExact } from '../../lib/prices';
-import { ARROW_WIDE, RATE, payout, type Level } from './work';
+import { ARROW_WIDE, RATE, payout, type Level, type WorkSource } from './work';
 
 export const PLACES = [{ id: ARROW_WIDE, label: 'Arrow-wide', accent: 'indigo', icon: 'grid' }, ...projects.map((p) => ({ id: p.id, label: p.short ?? p.label.replace('Arrow ', ''), accent: p.accent, icon: p.icon }))];
 export const place = (id: string) => PLACES.find((x) => x.id === id) ?? PLACES[0];
@@ -25,3 +26,9 @@ export function expect(w: { hours: number | null; suggest: Level | null }) {
   if (w.suggest) return `≈ ${money(w.hours * RATE[w.suggest])} at level ${w.suggest}`;
   return `${money(w.hours * RATE[1])}–${money(w.hours * RATE[5])} by level`;
 }
+
+/** What an entry was logged from, in words: "the review of project-quiver #222". */
+const SOURCE_WHAT: Record<WorkSource['kind'], string> = { review: 'the review of', support: 'the support message', thread: 'the thread' };
+export const sourceText = (s: WorkSource) => `${SOURCE_WHAT[s.kind]}${s.label ? ` ${s.label}` : s.kind === 'review' ? ` ${s.ref}` : ''}`;
+/** Its icon: a branch for a review, a question for support, a comment for a thread. */
+export const SOURCE_ICON: Record<WorkSource['kind'], IconName> = { review: 'branch', support: 'question', thread: 'comment' };

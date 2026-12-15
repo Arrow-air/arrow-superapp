@@ -22,12 +22,15 @@ import { onTeam } from '../registry/community';
 import { inSenate } from '../senate';
 import { remote, sb } from '../../lib/backend';
 import { session } from '../../lib/session';
+import type { ClaimKind } from '../home/claims';
 
 export type WorkKind = 'one-off' | 'ongoing' | 'project' | 'upkeep';
 export type WorkStage = 'planned' | 'doing' | 'done';
 /** Where it stands with the Senate review. */
 export type Review = 'waiting' | 'talk' | 'declined' | 'paid';
 export type Level = 1 | 2 | 3 | 4 | 5;
+/** Where an entry came from: the claimed thread, support message or pull request review (Gavin, Dec 15). */
+export interface WorkSource { kind: ClaimKind; ref: string; url: string | null; label: string | null }
 export interface WorkUpdate { at: string; by: string; text: string; senate?: boolean }
 /** What the review paid: the level, the hours it counted, and the split. */
 export interface Paid { level: Level; hours: number; usd: number; usdc: number; arrow: number; price: number; expenses: number }
@@ -56,6 +59,8 @@ export interface WorkItem {
   paid: Paid | null;
   updates: WorkUpdate[];
   at: string;
+  /** Logged from a claim: what it was, so the claim links here and it isn't logged twice. */
+  source?: WorkSource | null;
 }
 
 /** Who logs work: core contributors and leads. */
@@ -159,6 +164,7 @@ export async function loadWork(force = false) {
         usdc: Number(r.paid_usd ?? 0), arrow: Number(r.paid_arrow ?? 0), price: Number(r.paid_price ?? 0), expenses: Number(r.paid_expenses ?? 0),
       } : null,
       updates: byWork.get(r.id) ?? [], at: day(r.created_at),
+      source: r.source_ref ? { kind: r.source_kind, ref: r.source_ref, url: r.source_url ?? null, label: r.source_label ?? null } : null,
     }));
     work.unavailable = false; work.error = ''; work.phase = 'ready';
   } catch (e) {
@@ -187,17 +193,23 @@ const nextId = () => `G-${Math.max(0, ...work.items.map((w) => Number(w.id.slice
 const find = (id: string) => work.items.find((w) => w.id === id);
 const money = (v: number) => `$${v.toLocaleString('en-US', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
 
-export type LogFields = Pick<WorkItem, 'title' | 'body' | 'project' | 'kind' | 'stage' | 'hours' | 'suggest' | 'arrowPct' | 'expense' | 'expenseNote'>;
+export type LogFields = Pick<WorkItem, 'title' | 'body' | 'project' | 'kind' | 'stage' | 'hours' | 'suggest' | 'arrowPct' | 'expense' | 'expenseNote' | 'source'>;
+/** The entry logged from this thread, message or review, if there is one. */
+export const entryFor = (kind: ClaimKind, ref: string) => work.items.find((w) => w.source?.kind === kind && w.source.ref === ref) ?? null;
 /** Returns the new entry's id, or null when it didn't save. */
 export async function log(p: LogFields): Promise<string | null> {
   if (remote) {
     const id = await live('sa_work_log', {
       p_title: p.title, p_body: p.body, p_project: p.project, p_kind: p.kind, p_stage: p.stage, p_hours: p.hours,
       p_suggest: p.suggest, p_arrow_pct: p.arrowPct, p_expense: p.expense, p_expense_note: p.expenseNote || null, p_key: crypto.randomUUID(),
+      p_source_kind: p.source?.kind ?? null, p_source_ref: p.source?.ref ?? null, p_source_url: p.source?.url ?? null, p_source_label: p.source?.label ?? null,
     });
     return typeof id === 'string' ? id : null;
   }
-  const item: WorkItem = { ...p, id: nextId(), by: 'me', backed: false, review: 'waiting', paid: null, updates: [], at: today() };
+  const dup = p.source ? entryFor(p.source.kind, p.source.ref) : null;
+  if (dup) { work.error = `Already logged as ${dup.id}`; return null; }
+  work.error = '';
+  const item: WorkItem = { ...p, source: p.source ?? null, id: nextId(), by: 'me', backed: false, review: 'waiting', paid: null, updates: [], at: today() };
   work.items.unshift(item);
   return item.id;
 }
