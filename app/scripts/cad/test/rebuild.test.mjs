@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {rebuildGate} from '../rebuild.mjs';
+import {configuredPublisher} from '../publishing.mjs';
+const sha='a'.repeat(40);
+const f={type:'import',id:2,file:'Frame.step',step:'',step_blob:'blobs/'+'b'.repeat(64)+'.step'};
+const d={format:'solidcraft/92',features:[f],params:[]};
+const str=JSON.stringify;
+const args={project:'caribou',name:'frame',base_sha:sha,document:str({...d,params:[{name:'x',expr:'2 mm'}]})};
+function fixture(){
+  const t={time:1000,count:0,extra:{},base:sha};
+  const gate=rebuildGate({token:'test',now:()=>t.time,
+    read:async method=>method==='list'?{base_sha:t.base,staleAt:t.staleAt}:{sha,document:str(d)},
+    fetchImpl:async (url,opt)=>{
+      t.count++;assert.equal(url,'https://cad-check.arrowair.com/rebuild/frame');
+      assert.equal(opt.headers.Authorization,'Bearer test');assert.equal(opt.redirect,'error');
+      assert.equal(opt.body,args.document);
+      if(t.fail)return Response.json({error:'Feature 2 failed to rebuild. Check its references in SolidCraft.'},{status:422});
+      return Response.json({version:'0.65.0',section:'frame',bodies:63,features:1,warnings:1,volume_mm3:42,
+        sha256:createHash('sha256').update(opt.body).digest('hex'),...t.extra});
+    }});
+  return {t,gate};
+}
+test('receipt binds actor, section, bytes and base for 15 minutes, ignores client verdicts',async()=>{
+  const {t,gate}=fixture();
+  assert.throws(()=>gate.receipt('a',{...args,passed:true}));
+  const r=await gate.check('a',{...args,title:'private notes',token:'never forwarded'});
+  assert.equal(gate.receipt('a',args).sha256,r.sha256);
+  assert.throws(()=>gate.receipt('b',args));
+  for(const change of [{name:'mounts-and-guides'},{base_sha:'b'.repeat(40)},{document:args.document+' '}])
+    assert.throws(()=>gate.receipt('a',{...args,...change}));
+  t.time+=900000;assert.throws(()=>gate.receipt('a',args));
+});
+test('missing checker, stale base, modified imports and moved assemblies fail closed',async()=>{
+  const {t,gate}=fixture();
+  assert.equal(configuredPublisher({CAD_PUBLISHING:'pilot'}),undefined);
+  assert.equal(configuredPublisher({CAD_PUBLISHING:'dual'}),undefined);
+  for(const change of [{project:'quiver'},{name:'other'},{document:str(d)},{document:str({...d,occurrences:[]})},
+    {document:str({...d,features:[{...f,step:'private'}]})}])
+    await assert.rejects(gate.check('a',{...args,...change}));
+  t.staleAt=42;await assert.rejects(gate.check('a',args));t.staleAt=0;
+  t.base='b'.repeat(40);await assert.rejects(gate.check('a',args));assert.equal(t.count,0);
+});
+test('rebuild failure or inconsistent report never gives approval',async()=>{
+  const {t,gate}=fixture();
+  t.fail=true;await assert.rejects(gate.check('a',args),/Feature 2/);t.fail=false;
+  for(const x of [{version:'latest'},{sha256:'bad'},{bodies:0},{bodies:-1},{features:3},{volume_mm3:null},{section:'other'}]){
+    t.extra=x;await assert.rejects(gate.check('a',args));assert.throws(()=>gate.receipt('a',args));
+  }
+});

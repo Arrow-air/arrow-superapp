@@ -12,6 +12,8 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
 const admin = { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, 'Content-Type': 'application/json' };
 const stamp = Date.now();
 const users = { lead: `sa-lead-${stamp}@test.local`, member: `sa-member-${stamp}@test.local` };
+// Display names come from the email's local part, never user metadata (20261211000000_sa_join_proven_names.sql).
+const nameOf = (email) => email.split('@')[0];
 const PASS = `pw-${stamp}-x`;
 
 async function makeUser(email, name) {
@@ -32,7 +34,7 @@ async function signIn(p, email) {
   await p.getByRole('dialog').getByLabel('Email').fill(email);
   await p.getByRole('dialog').getByLabel('Password').fill(PASS);
   await p.getByRole('dialog').getByRole('button', { name: 'Sign in', exact: true }).click();
-  await p.waitForFunction(() => document.querySelector('footer.footer')?.innerText.includes('Test '), null, { timeout: 15000 });
+  await p.waitForFunction((n) => document.querySelector('footer.footer')?.innerText.includes(n), nameOf(email), { timeout: 15000 });
 }
 
 (async () => {
@@ -53,7 +55,8 @@ async function signIn(p, email) {
   await panel.getByRole('button', { name: 'Vote up' }).first().click();
   check(await p.locator('.dlg').isVisible(), 'voting while signed out opens sign-in');
   await signIn(p, users.member);
-  check((await p.locator('footer.footer').innerText()).includes('Test Member'), 'member is signed in and shown in the footer');
+  const footer = await p.locator('footer.footer').innerText();
+  check(footer.includes(nameOf(users.member)) && !footer.includes('Test Member'), 'member is signed in and shown in the footer by their email name, not the metadata name');
 
   await panel.getByRole('button', { name: 'Vote up' }).first().click();
   await p.waitForTimeout(1500);

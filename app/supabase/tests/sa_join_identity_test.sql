@@ -70,8 +70,8 @@ reset role;
 -- The spoofer, through the API's role.
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub": "00000000-0000-4000-8000-0000000000b2", "role": "authenticated"}', true);
-select pg_temp.check('metadata claiming errrks joins as a plain member, with no GitHub login and no borrowed avatar',
-  role = 'member' and github is null and avatar_url is null and display_name = 'Not Erick') from public.sa_join();
+select pg_temp.check('metadata claiming errrks joins as a plain member under its email name, with no GitHub login and no borrowed avatar',
+  role = 'member' and github is null and avatar_url is null and display_name = 'sa-test-spoof') from public.sa_join();
 select pg_temp.expect_error($q$select * from public.sa_github('00000000-0000-4000-8000-0000000000b2')$q$, 'permission denied');
 select pg_temp.expect_error($q$update public.sa_members set role = 'lead' where user_id = auth.uid()$q$, 'permission denied');
 select pg_temp.expect_error($q$update public.sa_role_grants set github_id = null$q$, 'permission denied');
@@ -87,11 +87,11 @@ select pg_temp.check('preferred_username in another case claims nothing',
   role = 'member' and github is null and display_name = 'sa-test-spoof2') from pg_temp.join_as('00000000-0000-4000-8000-0000000000b3');
 
 -- Real GitHub accounts.
-select pg_temp.check('a GitHub user joins as a member under the login, name and avatar GitHub has',
-  role = 'member' and github = 'sa-test-gh' and display_name = 'SA Test' and avatar_url = 'https://example.invalid/b1.png')
+select pg_temp.check('a GitHub user joins as a member under the login and avatar GitHub has, named by the login',
+  role = 'member' and github = 'sa-test-gh' and display_name = 'sa-test-gh' and avatar_url = 'https://example.invalid/b1.png')
   from pg_temp.join_as('00000000-0000-4000-8000-0000000000b1');
 select pg_temp.check('a GitHub user whose metadata claims errrks keeps their own login and no role',
-  role = 'member' and github = 'sa-test-real' and avatar_url = 'https://example.invalid/b4.png' and display_name = 'Real Name')
+  role = 'member' and github = 'sa-test-real' and avatar_url = 'https://example.invalid/b4.png' and display_name = 'sa-test-real')
   from pg_temp.join_as('00000000-0000-4000-8000-0000000000b4');
 select pg_temp.check('a grant by login applies when that GitHub user first joins',
   role = 'core' and github = 'sa-test-granted') from pg_temp.join_as('00000000-0000-4000-8000-0000000000b5');
@@ -108,10 +108,21 @@ select pg_temp.check('joining again keeps the role a lead set instead of grantin
 -- Everyone already in the workspace signs in again under the new rules.
 select count(r.user_id) as rejoined from members_before b cross join lateral pg_temp.join_as(b.user_id) r \gset
 select pg_temp.check(format('all %s existing members sign in again', :rejoined), :rejoined = (select count(*) from members_before));
-select pg_temp.check('existing members keep their role, GitHub login, name and avatar',
+select pg_temp.check('existing members keep their role, GitHub login and avatar',
   not exists (
     select 1 from members_before b join public.sa_members m using (user_id)
-    where (m.role, m.github, m.display_name, m.avatar_url) is distinct from (b.role, b.github, b.display_name, b.avatar_url)));
+    where (m.role, m.github, m.avatar_url) is distinct from (b.role, b.github, b.avatar_url)));
+-- Names (20261211000000_sa_join_proven_names.sql): kept, except an email default
+-- that moves to a GitHub login or registry name, and none of these may hold a
+-- core or lead name they don't own.
+select pg_temp.check('existing members keep their name unless it was the email default and a proven one exists',
+  not exists (
+    select 1 from members_before b join public.sa_members m using (user_id)
+    where m.display_name is distinct from b.display_name
+      and not (public.sa_is_email_default(b.user_id, b.display_name)
+               and (select p.source from public.sa_proven_name(b.user_id) p) <> 'email')));
+select pg_temp.check('no member holds a core or lead name they don''t own',
+  not exists (select 1 from public.sa_members m where m.role not in ('core', 'lead') and public.sa_name_reserved(m.user_id, m.display_name)));
 select 'info changed: ' || coalesce(string_agg(format('%s %s→%s %s→%s', b.display_name, b.github, m.github, b.role, m.role), '; '), 'none')
   from members_before b join public.sa_members m using (user_id)
   where (m.role, m.github, m.display_name, m.avatar_url) is distinct from (b.role, b.github, b.display_name, b.avatar_url);

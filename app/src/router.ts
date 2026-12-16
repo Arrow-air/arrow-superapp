@@ -35,7 +35,7 @@ export const router = createRouter({
     { path: '/:project(dao)/:tab(proposals)/new', component: () => import('./pages/dao/NewProposalPage.vue') },
     { path: '/:project(dao)/:tab(proposals)/:id', component: () => import('./pages/dao/ProposalPage.vue') },
     // Apps not built yet: one Overview page each (projects/later/nav.ts).
-    { path: '/:project(spearhead|caribou|growth)/:tab(overview)', component: () => import('./pages/ComingSoon.vue') },
+    { path: '/:project(spearhead|growth)/:tab(overview)', component: () => import('./pages/ComingSoon.vue') },
     { path: '/:project(growth)/:tab(work)', component: () => import('./pages/growth/WorkPage.vue') },
     { path: '/:project(dao)/:tab(leaderboard)', component: () => import('./pages/dao/LeaderboardPage.vue') },
     {

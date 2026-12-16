@@ -17,6 +17,7 @@ const ZonePage = page$(() => import('./ZonePage.vue'));
 const ReleasePage = page$(() => import('./ReleasePage.vue'));
 const ModelPage = page$(() => import('./ModelPage.vue'));
 const views = {
+  cad: page$(() => import('../modules/cad/GithubPage.vue')),
   pcbs: page$(() => import('./PcbPage.vue')),
   grants: page$(() => import('./GrantsPage.vue')),
   summary: page$(() => import('./SummaryPage.vue')),

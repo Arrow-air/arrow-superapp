@@ -14,7 +14,8 @@ import { isZone, item, type Project, type Tab, type Version } from './navkit';
 import { longshot } from '../projects/longshot/nav';
 import { community } from '../projects/community/nav';
 import { dao } from '../projects/dao/nav';
-import { spearhead, caribou, growth } from '../projects/later/nav';
+import { caribou } from '../projects/caribou/nav';
+import { spearhead, growth } from '../projects/later/nav';
 
 export * from './navkit';
 
@@ -32,6 +33,7 @@ const quiverTabs: Tab[] = [
         items: [
           item('v1-1', 'Improvements', 'flag', 'release'),
           item('model', '3D model', 'hexagon', 'model'),
+          ...(import.meta.env.VITE_CAD_PREVIEW === '1' ? [item('cad', 'Shared CAD', 'branch', 'cad')] : []),
           item('pcbs', 'PCBs', 'chip', 'pcbs'),
           item('airframe', 'Structure & enclosure', 'airframe'),
           item('gps-rf', 'GPS & RF', 'globe'),
