@@ -13,7 +13,7 @@ import { gh, type Index, type Pull, type Review } from './GitApi';
 import { downloadDesktop, importDesktop } from './DesktopTransfer';
 import { addDraft, dropDraft, loadDraft, saveDraft } from './GitDraft';
 import { markdown, summarize } from './GitSummary';
-import { downloadJson, parseDesign, short } from './repository';
+import { cadFile, cadFolder, downloadJson, parseDesign, short } from './repository';
 import Icon from '../../frame/Icon.vue';
 
 // One local draft per project, kept in this browser (GitDraft.ts) through reloads and GitHub
@@ -57,7 +57,8 @@ const error=ref(''), busy=ref(false), name=ref(''), pr=ref('');
 let leaving=false;
 const validName=computed(()=>/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name.value) &&
   !index.value?.designs.some(d=>d.name===name.value));
-const path=(n:string)=>'cad/solidcraft/'+n+'.json';
+// Where GitHub lists the section on main, else where a new design goes.
+const path=(n:string)=>index.value?.designs.find(d=>d.name===n)?.path ?? cadFile(project,n);
 const url=(number?:number)=>({path:route.path,query:{pr:number}});
 const notice=computed(()=>{
   try { return draft.value ? markdown(summarize(draft.value.before,draft.value.document),{path:path(draft.value.name),base:draft.value.base_sha}) : ''; }
@@ -353,7 +354,7 @@ watch(()=>route.query.pr,load,{immediate:true});
         <article class="box">
           <a :href="review.url" target="_blank" rel="noopener">GitHub #{{ review.number }} ↗</a>
           <h2>{{ review.title }}</h2>
-          <code>{{ path(review.name) }} · {{ short(review.base_sha) }} → {{ short(review.head_sha) }}</code>
+          <code>{{ review.path || path(review.name) }} · {{ short(review.base_sha) }} → {{ short(review.head_sha) }}</code>
           <div class="row actions">
             <button class="primary" @click="preview(review)">{{ review.before?'Compare in 3D':'View new design' }}</button>
             <a :href="review.url" target="_blank" rel="noopener">Discuss and merge on GitHub ↗</a>
@@ -405,7 +406,7 @@ watch(()=>route.query.pr,load,{immediate:true});
       </article>
       <DesignCompare defer v-if="draft.before" :key="draftVersion" :before="draft.before" :after="draft.document"/>
       <GitChangeSummary :before="draft.before" :after="draft.document"/>
-      <PublishChoice v-if="auth?.dual && !candidate && !auth?.reviewer" :project="project" :login="auth.login" :name="draft.name" :document="draft.document"
+      <PublishChoice v-if="auth?.dual && !candidate && !auth?.reviewer" :project="project" :login="auth.login" :name="draft.name" :file="path(draft.name)" :document="draft.document"
         :existing="draft.before!==null" :base="draft.base_sha" :title="draft.title" :description="description"
         :busy="busy" :allowed="publishable" @connect="connect" @working="busy=$event" @published="publishedDraft"/>
       <article v-else-if="!caribou && auth?.personalFork && auth.login" class="box">
@@ -421,7 +422,7 @@ watch(()=>route.query.pr,load,{immediate:true});
           <h2>{{ caribou ? 'Caribou PT1.5 · CAD beta' : 'SolidCraft designs' }}</h2>
           <p v-if="caribou" class="intro">Choose <b>Edit a copy</b> to work in your browser, or <b>Download .sc</b> for SolidCraft desktop. The original stays unchanged.</p>
           <p v-if="caribou">Frame and mounts only. Fusion history is not included. Material labels are unverified. Not a manufacturing release.</p>
-          <p v-if="!index.designs.length">No designs under <code>cad/solidcraft/</code> yet. Existing build123d sources stay in place.</p>
+          <p v-if="!index.designs.length">No designs under <code>{{ cadFolder(project) }}</code> yet. Existing build123d sources stay in place.</p>
           <div class="row design" v-for="d of index.designs" :key="d.name">
             <strong class="grow">{{ caribou ? sections[d.name] || d.name : d.name }}</strong>
             <div class="row section-actions">
@@ -443,7 +444,7 @@ watch(()=>route.query.pr,load,{immediate:true});
           <h3>New design</h3>
           <label>File name<input v-model.trim="name" maxlength="80" placeholder="sample-plate"></label>
           <p v-if="name && !validName">Choose an unused name with lowercase letters, numbers and single hyphens.</p>
-          <p v-else>cad/solidcraft/{{ name || '…' }}.json · local until you publish</p>
+          <p v-else>{{ cadFile(project, name || '…') }} · local until you publish</p>
           <div class="row actions">
             <button class="primary" :disabled="!validName || busy" @click="create(true)">Try sample plate</button>
             <button :disabled="!validName || busy" @click="create(false)">Blank design</button>

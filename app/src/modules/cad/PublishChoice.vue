@@ -3,11 +3,12 @@ import { computed, ref, watch } from 'vue';
 import { session, requireSignIn } from '../../lib/session';
 import { gh, type Pull } from './GitApi';
 import ForkSteps from './ForkSteps.vue';
+import { cadFile } from './repository';
 interface Options {
   managed:'ready'|'sign-in'|'disabled'; credit:string|null; repo:string; login:string|null;
   personal:{state:'ready'|'install'|'create'|'connect'|'conflict'|'unavailable';link?:string;repo?:string}
 }
-const props=defineProps<{project:string;login:string|null;name:string;document:string;existing:boolean;
+const props=defineProps<{project:string;login:string|null;name:string;file?:string;document:string;existing:boolean;
   base:string;title:string;description:string;allowed:boolean;busy:boolean}>();
 const emit=defineEmits<{published:[pull:Pull];working:[value:boolean];connect:[]}>();
 const mode=ref<'managed'|'personal'>('managed'), opts=ref<Options>(), loading=ref(false);
@@ -18,7 +19,8 @@ const author=computed(()=>managed.value?opts.value?.credit:props.login);
 const ready=computed(()=>!!repo.value&&!!author.value&&
   (managed.value?opts.value?.managed==='ready':opts.value?.personal.state==='ready'&&props.login===opts.value?.login));
 const blocked=computed(()=>props.busy||loading.value);
-const nameOfFile=computed(()=>'cad/solidcraft/'+props.name+'.json');
+// The path GitHub listed for this section; Caribou's moved from cad/ to pt1.5/cad/.
+const nameOfFile=computed(()=>props.file || cadFile(props.project, props.name));
 let seq=0;
 async function refresh(){
   const id=++seq;

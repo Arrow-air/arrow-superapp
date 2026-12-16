@@ -196,9 +196,9 @@ const variant=fn=>{const v=structuredClone(sectionDoc);fn(v);return JSON.stringi
 const PARAM={old_text:'"params": []',new_text:'"params": [{"name": "clearance", "expr": "12 mm"}]'};
 const widened=section.replace(PARAM.old_text,PARAM.new_text);
 const caribouChange={project:'caribou',name:'frame',base_sha:a,title:'Frame clearance'};
-function caribou({base=section,head=widened,missing=false,added=false}={}) {
+function caribou({base=section,head=widened,missing=false,added=false,at=cpath,extra=[]}={}) {
   const calls=[];let branch=null;
-  const dirs=[{path:'cad',type:'tree',mode:'040000'},{path:'cad/solidcraft',type:'tree',mode:'040000'}];
+  const dirs=at.split('/').slice(0,-1).map((_,i,p)=>({path:p.slice(0,i+1).join('/'),type:'tree',mode:'040000'}));
   const fetchImpl=async (url,{method,body,redirect})=>{
     assert.equal(redirect,'error');
     const route=url.replace('https://api.github.com',''),data=body?JSON.parse(body):null;
@@ -207,16 +207,16 @@ function caribou({base=section,head=widened,missing=false,added=false}={}) {
     if(route===croot+'/git/ref/heads/main')return respond({object:{sha:a}});
     if(route===croot+'/git/commits/'+a)return respond({tree:{sha:c}});
     if(route===croot+'/git/trees/'+a+'?recursive=1')
-      return respond({sha:c,truncated:false,tree:[...dirs,...(missing?[]:[{path:cpath,type:'blob',mode:'100644',size:Buffer.byteLength(base),sha:e}])]});
+      return respond({sha:c,truncated:false,tree:[...dirs,...extra,...(missing?[]:[{path:at,type:'blob',mode:'100644',size:Buffer.byteLength(base),sha:e}])]});
     if(route===croot+'/git/blobs/'+e)return respond(base);
     if([croot,cfork].some(x=>route===x+'/git/trees/'+b+'?recursive=1'))
-      return respond({sha:f,truncated:false,tree:[...dirs,{path:cpath,type:'blob',mode:'100644',size:Buffer.byteLength(head),sha:d}]});
+      return respond({sha:f,truncated:false,tree:[...dirs,{path:at,type:'blob',mode:'100644',size:Buffer.byteLength(head),sha:d}]});
     if([croot,cfork].some(x=>route===x+'/git/blobs/'+d))return respond(head);
     const open={number:9,title:'Frame clearance',changed_files:1,head:{sha:b,ref:'cad/frame-0123456789abcdef'},base:{sha:a,ref:'main'}};
     if(route===croot+'/pulls?state=open&base=main&per_page=100')return respond([open]);
     if(route===croot+'/pulls/9')return respond(open);
     if(route===croot+'/compare/'+a+'...'+b+'?per_page=1')
-      return respond({files:[{filename:cpath,status:added?'added':'modified'}],merge_base_commit:{sha:a}});
+      return respond({files:[{filename:at,status:added?'added':'modified'}],merge_base_commit:{sha:a}});
     if(route===cfork)return respond({fork:true,private:false,parent:{full_name:crepo},full_name:'alice/project-caribou',owner:{login:'alice'}});
     if(route.startsWith(cfork+'/git/ref/heads/cad/frame-'))return branch?respond({object:{sha:b}}):respond({},404);
     if(route===cfork+'/git/blobs')return respond({sha:d},201);
@@ -388,4 +388,34 @@ test('Gateway: Caribou sign-in returns to its CAD page, browser proposals get th
     assert.equal(opened.status,200);
     assert.equal((await opened.json()).number,9);
   } finally { server.close(); }
+});
+
+// ---- Caribou after the move to pt1.5/cad/ (each prototype iteration has its own folder) ----
+const npath='pt1.5/cad/solidcraft/frame.json';
+test('Caribou: sections in pt1.5/cad/ list, read, review and change in place; older revisions read from the root',async()=>{
+  const moved=caribou({at:npath});
+  assert.deepEqual((await moved.client.call('list',{project:'caribou'})).designs,[{name:'frame',path:npath}]);
+  assert.deepEqual(await moved.client.call('read',{project:'caribou',name:'frame',sha:a}),{path:npath,sha:a,document:section});
+  const reviewed=await moved.client.call('review',{project:'caribou',number:9});
+  assert.equal(reviewed.path,npath);
+  assert.equal(reviewed.after,widened);
+  await moved.client.call('propose',{...caribouChange,document:widened});
+  assert.deepEqual(moved.writes()[1].data,{base_tree:c,tree:[{path:npath,mode:'100644',type:'blob',sha:d}]},'the section changes where it lives');
+  const older=caribou();
+  assert.deepEqual(await older.client.call('read',{project:'caribou',name:'frame',sha:a}),{path:cpath,sha:a,document:section});
+  await older.client.call('propose',{...caribouChange,document:widened});
+  assert.deepEqual(older.writes()[1].data.tree.map(x=>x.path),[cpath],'a base from before the move keeps its path');
+});
+
+test('Caribou: a section in pt1.5/cad/ hides a stale copy at the root',async()=>{
+  const stale={path:cpath,type:'blob',mode:'100644',size:3,sha:'9'.repeat(40)};
+  const both=caribou({at:npath,extra:[{path:'cad',type:'tree',mode:'040000'},{path:'cad/solidcraft',type:'tree',mode:'040000'},stale]});
+  assert.deepEqual((await both.client.call('list',{project:'caribou'})).designs,[{name:'frame',path:npath}]);
+  assert.equal((await both.client.call('read',{project:'caribou',name:'frame',sha:a})).path,npath);
+  assert.ok(!both.calls.some(x=>x.route.endsWith('/git/blobs/'+stale.sha)),'the stale copy is never read');
+});
+
+test('Caribou: a file where the pt1.5/cad folder should be is refused',async()=>{
+  const odd=caribou({at:npath,extra:[{path:'pt1.5/cad',type:'blob',mode:'100644',size:1,sha:'9'.repeat(40)}]});
+  await assert.rejects(odd.client.call('read',{project:'caribou',name:'frame',sha:a}),/not a regular Git tree/);
 });

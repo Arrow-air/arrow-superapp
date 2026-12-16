@@ -8,6 +8,14 @@ export const GITHUB_REPOS = new Map([
 ]);
 export const GITHUB_PROJECTS = [...GITHUB_REPOS.keys()];
 export const HASHED_PROJECTS = new Set(['caribou']);
+// Where each repository keeps its Shared CAD sections. New designs go in the first folder;
+// older revisions may hold a section in a later one. Caribou keeps one folder per prototype
+// iteration, so its PT1.5 sections live in pt1.5/cad/. They sat at the root before that.
+export const CAD_FOLDERS = new Map([
+  ['quiver', ['cad/solidcraft/']],
+  ['longshot', ['cad/solidcraft/']],
+  ['caribou', ['pt1.5/cad/solidcraft/', 'cad/solidcraft/']],
+]);
 export const MAX_DOCUMENT_BYTES = 8 * 1024 * 1024;
 
 export class SaCadError extends Error {
@@ -78,7 +86,7 @@ export function applyEdits(doc, edits) {
 }
 
 // ---- hash-referenced sections (Caribou) ----
-// One section per cad/solidcraft/<slug>.json: standard SolidCraft JSON whose imported geometry is
+// One section per <CAD folder>/<slug>.json: standard SolidCraft JSON whose imported geometry is
 // kept outside Git as immutable blobs named by SHA-256. An import feature keeps step "" and records
 // null and names its geometry with step_blob (and optionally records_blob). No design links and no
 // other file references anywhere. Matches scripts/cad/pack.py refs(), stricter where noted in

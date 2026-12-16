@@ -6,7 +6,7 @@ Drafts are local to this browser and origin, one per project. They are not a clo
 
 **Publish:** choose Submit through Arrow or My GitHub fork. The first uses an Arrow member identity in production, an invited GitHub identity in staging. The second requires a personal GitHub fork with the app installed on it. Both create a public branch and PR only after confirmation. Check existing PRs after interrupted submissions. Review by PR number here; maintainers merge on GitHub, not in the editor.
 
-**Storage:** [project-caribou](https://github.com/Arrow-air/project-caribou) holds the manifest and editable JSON in `cad/`. The separate editor origin fetches only two pinned, public objects, verifies the length and SHA-256 and strips the unchanged STEP from exports. GitHub accepts only edits to existing sections with unchanged import references through this workflow. Use that repository's `cad/restore.py` for local packages. No CAD bucket key, private assembly or supplier file belongs in this app.
+**Storage:** [project-caribou](https://github.com/Arrow-air/project-caribou) holds the manifest and editable JSON in `pt1.5/cad/` (at the root `cad/` before the move; the app reads both). The separate editor origin fetches only two pinned, public objects, verifies the length and SHA-256 and strips the unchanged STEP from exports. GitHub accepts only edits to existing sections with unchanged import references through this workflow. Use that repository's `pt1.5/cad/restore.py` for local packages. No CAD bucket key, private assembly or supplier file belongs in this app.
 
 ### Save and compare Caribou changes
 

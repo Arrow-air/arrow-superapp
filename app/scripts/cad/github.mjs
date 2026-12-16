@@ -5,9 +5,10 @@
 // status/discuss: PR state, checks and conversation; a comment or review only on the
 // head the person reviewed. Merging stays on GitHub under the repository's own rules.
 import { createHash } from 'node:crypto';
-import { GITHUB_PROJECTS, GITHUB_REPOS, HASHED_PROJECTS, sameGeometry, sectionRefs } from './lib.mjs';
+import { CAD_FOLDERS, GITHUB_PROJECTS, GITHUB_REPOS, HASHED_PROJECTS, sameGeometry, sectionRefs } from './lib.mjs';
 
-const folder = 'cad/solidcraft/';
+// Each upstream repository's design folders (lib.mjs CAD_FOLDERS): new designs go in the first.
+const FOLDERS = new Map(GITHUB_PROJECTS.map(p => [GITHUB_REPOS.get(p), CAD_FOLDERS.get(p)]));
 const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const limit = 8 * 1024 * 1024;
 const hash = s => createHash('sha256').update(s).digest('hex');
@@ -24,14 +25,19 @@ const when = s => typeof s === 'string' ? s.slice(0, 40) : null;
 // comment: conversation comment; review: review comment; approve/request_changes: review verdict.
 const VERDICTS = {comment: null, review: 'COMMENT', approve: 'APPROVE', request_changes: 'REQUEST_CHANGES'};
 export const DISCUSS_EVENTS = Object.keys(VERDICTS);
-function filename(name) {
+function folders(repo) { const f = FOLDERS.get(repo); check(f?.length, 'Unknown CAD repository.'); return f; }
+// Every place a design may live, preferred first. filename() is where a new one goes.
+function candidates(repo, name) {
   check(typeof name === 'string' && name.length <= 80 && slug.test(name), 'Use a lowercase design name, e.g. sample-plate.');
-  return folder + name + '.json';
+  return folders(repo).map(folder => folder + name + '.json');
 }
-function asDesign(path) {
-  if (!path?.startsWith(folder) || !path.endsWith('.json')) return;
-  const name = path.slice(folder.length, -5);
-  if (name.length <= 80 && slug.test(name)) return {name,path};
+const filename = (repo, name) => candidates(repo, name)[0];
+function asDesign(repo, path) {
+  for (const folder of folders(repo)) {
+    if (!path?.startsWith(folder) || !path.endsWith('.json')) continue;
+    const name = path.slice(folder.length, -5);
+    if (name.length <= 80 && slug.test(name)) return {name,path};
+  }
 }
 function validate(text) {
   check(typeof text === 'string' && Buffer.byteLength(text) <= limit && text.isWellFormed(), 'Use up to 8 MiB of SolidCraft JSON.');
@@ -93,20 +99,24 @@ export function githubCad({token, publication, fetchImpl = globalThis.fetch} = {
     return {tree:result.tree, treeSha:oid(result.sha)};
   }
   // refuse: set for Caribou (hash-referenced sections); the document must pass sectionRefs.
-  async function read(repo,path,sha,allowMissing=false,refuse=null) {
+  // paths: where the design may be at this revision, preferred first (candidates()).
+  async function readAt(repo,paths,sha,allowMissing=false,refuse=null) {
     const {tree:rows} = await tree(repo,sha);
+    const path = paths.find(p=>rows.some(i=>i.path===p)) ?? paths[0];
     // A new design must not turn an existing file, symlink or submodule into a directory.
-    check(!rows.some(i=> (i.path==='cad' || i.path==='cad/solidcraft') && i.type!=='tree'),
+    const dirs = path.split('/').slice(0,-1).map((_,i,parts)=>parts.slice(0,i+1).join('/'));
+    check(!rows.some(i=> dirs.includes(i.path) && i.type!=='tree'),
       'The design directory is not a regular Git tree. Review it on GitHub.');
     const entry = rows.find(i=>i.path===path);
-    if (!entry && allowMissing) return null;
+    if (!entry && allowMissing) return {path,text:null};
     check(entry || !refuse, 'No section with that name at this revision. '+existingOnly);
     check(entry && entry.type==='blob' && entry.mode==='100644', 'Not a regular SolidCraft design at that revision.');
     check(entry.size<=limit,'File is over the 8 MiB limit.');
     const text = validate(await api('/repos/'+repo+'/git/blobs/'+oid(entry.sha),{raw:true}));
     if (refuse) sectionRefs(text, refuse, 'section at '+sha.slice(0,12));
-    return text;
+    return {path,text};
   }
+  const read = async (repo,path,sha,allowMissing=false,refuse=null) => (await readAt(repo,[path],sha,allowMissing,refuse)).text;
   function pull(repo,p) {
     check(Number.isSafeInteger(p.number) && p.number>0, 'Invalid pull request.');
     return {number:p.number,title:p.title,url:'https://github.com/'+repo+'/pull/'+p.number,head_sha:oid(p.head.sha)};
@@ -116,7 +126,12 @@ export function githubCad({token, publication, fetchImpl = globalThis.fetch} = {
     const [base, prs] = await Promise.all([api(root+'/git/ref/heads/main'),api(root+'/pulls?state=open&base=main&per_page=100')]);
     const base_sha=oid(base.object.sha);
     const {tree:rows}=await tree(repo,base_sha);
-    const designs=rows.filter(i=>i.type==='blob' && i.mode==='100644').map(i=>asDesign(i.path)).filter(Boolean);
+    // A section in the preferred folder hides an older copy of the same name.
+    const designs=[];
+    for (const folder of folders(repo)) for (const i of rows) {
+      const design=i.type==='blob' && i.mode==='100644' && i.path.startsWith(folder) && asDesign(repo,i.path);
+      if (design && !designs.some(x=>x.name===design.name)) designs.push(design);
+    }
     const pulls=prs.filter(p=>p.head.ref.startsWith('cad/')).map(p=>pull(repo,p));
     return {repo,base_sha,designs,pulls};
   }
@@ -127,14 +142,14 @@ export function githubCad({token, publication, fetchImpl = globalThis.fetch} = {
     check(p.base.ref==='main' && p.changed_files===1, 'Use GitHub to review multi-file or non-main pull requests.');
     const ref=pull(repo,p);
     const compare=await api(root+'/compare/'+oid(p.base.sha)+'...'+ref.head_sha+'?per_page=1');
-    const file=compare.files?.[0], design=asDesign(file?.filename);
+    const file=compare.files?.[0], design=asDesign(repo,file?.filename);
     check(compare.files?.length===1 && design && ['added','modified'].includes(file.status),
       'This is not a single added or modified SolidCraft design. Review it on GitHub.');
     check(!hashed || file.status==='modified', 'This pull request adds a Caribou section. '+existingOnly+' Review it on GitHub.');
     const base_sha=oid(compare.merge_base_commit.sha), refuse=hashed && refusal('Review it on GitHub.');
     const [before,after]=await Promise.all([read(repo,design.path,base_sha,file.status==='added',refuse),read(repo,design.path,ref.head_sha,false,refuse)]);
     if (hashed) sameGeometry(before,after,refuse,['base','pull request']);
-    return {...ref,base_sha,name:design.name,before,after};
+    return {...ref,base_sha,name:design.name,path:design.path,before,after};
   }
   async function status(repo,n) {
     const root='/repos/'+repo, url='https://github.com/'+repo+'/pull/'+number(n);
@@ -198,7 +213,7 @@ export function githubCad({token, publication, fetchImpl = globalThis.fetch} = {
   // one public commit in GitHub's web UI (or with Git). Read that fork anonymously;
   // use the App user token only for the upstream PR. No file contents in links.
   async function handoff(repo,{name,base_sha,document,branch,confirmLogin,expected_head,title,body=''},submit){
-    const file=filename(name);
+    const file=filename(repo,name);
     oid(base_sha);validate(document);
     check(typeof branch==='string' && /^cad\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(branch) && branch.length<=110,
       'Use a branch starting with cad/, followed by lowercase letters, numbers and hyphens.');
@@ -252,7 +267,7 @@ export function githubCad({token, publication, fetchImpl = globalThis.fetch} = {
     return {...pull(repo,pr),branch};
   }
   async function propose(repo,{name,base_sha,document,title,body='',confirmLogin},hashed=false) {
-    const path=filename(name);
+    const paths=candidates(repo,name);
     oid(base_sha); validate(document);
     const refuse=refusal('Nothing was committed.');
     if (hashed) sectionRefs(document,refuse);
@@ -274,7 +289,8 @@ export function githubCad({token, publication, fetchImpl = globalThis.fetch} = {
     }
     await checkBase();
     const base=await api(root+'/git/commits/'+base_sha);
-    const existing=await read(repo,path,base_sha,true,hashed && refuse);
+    // Change a section where it lives at the base: Caribou moved folders, so older bases differ.
+    const {path,text:existing}=await readAt(repo,paths,base_sha,true,hashed && refuse);
     check(existing!==document,'This document is unchanged.');
     if (hashed) {
       // No new sections, and no publishing without a verified base: geometry references stay as on main.
@@ -359,8 +375,9 @@ export function githubCad({token, publication, fetchImpl = globalThis.fetch} = {
     switch(action) {
       case 'list':return list(repo);
       case 'read':{
-        const path=filename(args.name), sha=oid(args.sha);
-        return {path,sha,document:await read(repo,path,sha,false,hashed && refusal('Review it on GitHub.'))};
+        const sha=oid(args.sha);
+        const {path,text}=await readAt(repo,candidates(repo,args.name),sha,false,hashed && refusal('Review it on GitHub.'));
+        return {path,sha,document:text};
       }
       case 'review':return review(repo,args.number,hashed);
       case 'status':return status(repo,args.number);

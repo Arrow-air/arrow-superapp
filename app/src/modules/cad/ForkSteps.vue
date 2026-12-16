@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { gh, type Pull } from './GitApi';
-import { short } from './repository';
+import { cadFile, short } from './repository';
 const props=defineProps<{project:string;login:string;name:string;document:string;existing:boolean;
   base:string;title:string;description:string;allowed:boolean;busy:boolean}>();
 const emit=defineEmits<{published:[pull:Pull]; working:[value:boolean]}>();
 const repo=computed(()=> 'project-'+props.project);
-const file=computed(()=> 'cad/solidcraft/'+props.name+'.json');
+const file=computed(()=> cadFile(props.project, props.name));
 const fork=computed(()=> 'https://github.com/'+props.login+'/'+repo.value);
 const edit=computed(()=>fork.value+(props.existing?'/edit/main/'+file.value:'/new/main?filename='+encodeURIComponent(file.value)));
 const branch=ref('cad/'+props.name+'-'+props.base.slice(0,7)), head=ref('');

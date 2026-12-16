@@ -1,6 +1,6 @@
 // Browser side of the same-origin /api/cad/github/ gateway (scripts/cad/github-gateway.mjs).
 export interface Pull { number: number; title: string; url: string; head_sha: string }
-export interface Review extends Pull { name: string; base_sha: string; before: string | null; after: string }
+export interface Review extends Pull { name: string; path?: string; base_sha: string; before: string | null; after: string }
 export interface Index { repo: string; base_sha: string; designs: { name: string; path: string }[]; pulls: Pull[] }
 export interface Check { name: string; status: string; conclusion: string | null; url: string | null }
 export interface PullStatus {

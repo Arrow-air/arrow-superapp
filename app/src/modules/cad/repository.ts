@@ -1,4 +1,9 @@
 export const short = (id: string) => id.slice(0, 8);
+// Where a project's new designs go: the first folder in scripts/cad/lib.mjs CAD_FOLDERS.
+// Caribou keeps one folder per prototype iteration, so its PT1.5 sections live in pt1.5/cad/.
+const CAD_FOLDERS: Record<string, string> = { caribou: 'pt1.5/cad/solidcraft/' };
+export const cadFolder = (project: string) => CAD_FOLDERS[project] ?? 'cad/solidcraft/';
+export const cadFile = (project: string, name: string) => cadFolder(project) + name + '.json';
 export function downloadJson(text:string, name:string) {
   const link = document.createElement('a');
   link.download = 'solidcraft-' + name + '.json';
