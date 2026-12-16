@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
+import { computed, ref, shallowRef, onMounted, onBeforeUnmount } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
 import { downloadDesktop } from './DesktopTransfer';
-import { hasDisplay, rememberDisplay } from './CompareLoader';
+import { cachedDisplay, completeDisplay, rememberDisplay, type ModelMeshes } from './CompareLoader';
+import AssemblyView from './AssemblyView.vue';
+import type { AssemblyContext, WorkingView } from './assembly';
 import { downloadJson, parseDesign } from './repository';
 
 const props = defineProps<{
   stageOnly?: boolean;
+  assembly?: AssemblyContext;
   canCopy?: boolean;
   desktopBase?: string;
   practice?: boolean;
@@ -51,6 +54,40 @@ async function refresh() {
   params.value = inspection.params.filter((p:Parameter) => !p.model);
   status.value = inspection.bodies.length + (inspection.bodies.length === 1 ? ' body · ' : ' bodies · ') + inspection.timeline.length + (inspection.timeline.length === 1 ? ' feature' : ' features');
 }
+// Never import the reference section into the editable document. Only read
+// triangles from the existing bridge. The bridge checks ID + revision before
+// AND after meshing. A transient view is not an export or a saved draft.
+type Snapshot={revision:number;document_id:string};
+const showContext=ref(window.innerWidth>=980);
+const working=shallowRef<WorkingView|undefined>(props.assembly && {
+  name:props.assembly.name,model:cachedDisplay(origin,props.text),note:'Opening working copy…',stale:false
+});
+let refreshDue=false, refreshing=false, generation=0;
+function reference(note:string, stale=false, model?:ModelMeshes){
+  if(working.value && !disposed)
+    working.value={...working.value,model:model||working.value.model,note,stale};
+}
+function changed(){
+  if(!working.value)return;
+  generation++;
+  refreshDue=true;
+  reference('Reference behind · waiting for a finished edit',true);
+}
+async function refreshReference(info?:Snapshot) {
+  if(!working.value || refreshing || !ready.value || busy.value || disposed)return;
+  const id=++generation;
+  refreshDue=false;refreshing=true;
+  reference('Updating reference…');
+  try{
+    const rev=info || await request('revision');
+    const model=await request('display',{revision:rev.revision,document_id:rev.document_id});
+    if(id!==generation || disposed)return;
+    if(!completeDisplay(model))throw Error('Incomplete display');
+    reference('Last finished edit',false,model);
+  }catch{
+    if(id===generation)reference('Reference out of date · finish your feature and refresh',true);
+  }finally{refreshing=false;}
+}
 async function check() {
   if (disposed) return;
   try {
@@ -59,11 +96,18 @@ async function check() {
       syncing.value = false;
       if (info.revision !== revision) {
         dirty.value = true;
+        changed();
         await refresh();
         revision = info.revision;
+      }else if(refreshDue && showContext.value){
+        // Skip intermediate revisions while the user is still editing.
+        void refreshReference(info);
       }
     }
-  } catch { syncing.value = true; }
+  } catch {
+    if(!syncing.value)changed();
+    syncing.value = true;
+  }
   if (!disposed) poll = window.setTimeout(check, 1250);
 }
 const side = ref(props.text === props.pair?.before ? 'before' : 'after');
@@ -89,7 +133,7 @@ async function compare(nextSide: 'before'|'after') {
 // The model is already built here. Sample it once instead of asking two new
 // SolidCraft instances to rebuild after saving. A cache miss must not lose a draft.
 async function capture(text:string, rev:{revision:number;document_id:string}) {
-  if(!props.stageOnly || !text.includes('"step_blob"') || hasDisplay(origin,text))return;
+  if(!props.stageOnly || !text.includes('"step_blob"') || cachedDisplay(origin,text))return;
   const previous=status.value;
   status.value='Preparing 3D preview…';
   try {
@@ -123,6 +167,11 @@ async function connect(event: MessageEvent) {
     const first = await request('revision');
     revision = first.revision;
     if(!error.value) await capture(props.text,first);
+    if(working.value){
+      const model=cachedDisplay(origin,props.text);
+      if(model&&!error.value)reference('Opened working copy',false,model);
+      else reference('Working copy not verified',true);
+    }
     await refresh();
     if (props.practice && !props.text) {
       const baseline = (await request('export')).text;
@@ -214,6 +263,9 @@ onBeforeUnmount(() => {
       </div>
       <small v-if="!editable">{{ canCopy ? (dirty ? 'Edits detected · keep them in a copy' : 'Viewing · edit a copy to save changes') : 'Preview · changes are temporary' }}</small>
       <small v-else>{{ dirty ? 'Uncommitted changes' : 'Manual save' }}</small>
+      <button v-if="assembly" :aria-expanded="showContext" @click="showContext=!showContext">
+        {{showContext?'Hide assembly':'Show assembly'}}
+      </button>
       <button v-if="!editable && canCopy" class="primary" :disabled="!ready || busy" @click="emit('copy')">{{ dirty ? 'Keep my edits' : 'Edit a copy' }}</button>
       <button v-if="editable || stageOnly" :disabled="!ready || busy" @click="backup">{{ desktopBase ? 'Download .sc' : 'Download JSON' }}</button>
       <button :disabled="busy" @click="close">Close</button>
@@ -230,8 +282,12 @@ onBeforeUnmount(() => {
       </label>
       <span class="muted">Enter to apply</span>
     </div>
-    <iframe v-if="started" ref="frame" title="SolidCraft bridge" :inert="busy || !ready"
-      referrerpolicy="no-referrer" :src="origin + (production ? '/app-bridge.html' : '/bridge.html') + (sample ? '?sample' : '')" />
+    <div class="workspace">
+      <iframe v-if="started" ref="frame" title="SolidCraft bridge" :inert="busy || !ready"
+        referrerpolicy="no-referrer" :src="origin + (production ? '/app-bridge.html' : '/bridge.html') + (sample ? '?sample' : '')" />
+      <AssemblyView v-if="assembly && working" v-show="showContext" :key="assembly.sha" :sha="assembly.sha"
+        :origin="origin" :read="assembly.read" :working="working" @refresh="refreshReference()"/>
+    </div>
     <form v-if="editable" @submit.prevent="save">
       <span v-if="canCopy && mode==='edit'">Finish the sketch, then save a private draft.</span>
       <input v-if="mode === 'edit'" v-model="message" maxlength="160" aria-label="Commit message" placeholder="Describe your change" required />
@@ -254,7 +310,13 @@ header,form,.parameters {padding:10px 16px;flex-wrap:wrap}
 header > button:first-of-type,form button {margin-left:auto}
 header strong {max-width:45vw;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 small {color:var(--accent-text);font-size:12px}
-iframe {flex:1;min-height:0;width:100%;border:0}
+.workspace {display:flex;flex:1;min-height:0}
+iframe {flex:1;min-width:0;min-height:0;width:100%;border:0}
+@media(max-width:820px){
+  .workspace {flex-direction:column}
+  header,form,.parameters {gap:6px;padding:6px 8px;font-size:12px}
+  header button,form button {padding:5px 7px}
+}
 .parameters {background:var(--surface-header);padding-block:6px;max-height:21vh;overflow:auto}
 label {gap:6px}
 input,button {border:1px solid var(--border);background:var(--surface);font:inherit;color:inherit;padding:7px 12px;border-radius:8px}

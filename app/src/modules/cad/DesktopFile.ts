@@ -2,7 +2,7 @@
 // ZIP and STEP bytes are processed in a disposable worker, not in Vue, Git or IndexedDB.
 import { unzipSync, zipSync } from 'fflate';
 
-const parts = {
+export const parts = {
   frame: { hash:'c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286', bytes:8373427 },
   'mounts-and-guides': { hash:'4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106', bytes:2883878 },
 } as const;

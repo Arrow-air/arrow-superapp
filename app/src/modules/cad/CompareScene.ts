@@ -123,6 +123,60 @@ export class CompareScene {
     this.diff = diff;
   }
 
+  // Assembly layers are independent of the Before/After comparison groups.
+  // Each body is already in assembly millimetres. Do not center individual layers.
+  private layers=new Map<string,{group:THREE.Group; material:THREE.MeshLambertMaterial}>();
+  setLayer(key:string, model:ModelMeshes, color:number) {
+    let layer=this.layers.get(key);
+    if(!layer){
+      const group=new THREE.Group();
+      group.name=key;
+      layer={group,material:this.material(color)};
+      this.scene.add(group);this.layers.set(key,layer);
+    }
+    // Only the working layer is replaced after a finished edit. Keep orbit, zoom,
+    // reference geometry and the renderer intact.
+    const old=layer.group.children.map(m=>(m as THREE.Mesh).geometry);
+    layer.group.clear();
+    for(const [body,geometry] of this.geometry)if(old.includes(geometry)){
+      this.geometry.delete(body);geometry.dispose();
+    }
+    for(const b of model.bodies)if(b.visible&&b.positions)this.add(layer.group,b,layer.material);
+    this.render();
+  }
+
+  showLayer(key:string,visible:boolean,fade:boolean) {
+    const layer=this.layers.get(key);
+    if(!layer)return;
+    layer.group.visible=visible;
+    const m=layer.material;
+    if(m.transparent!==fade){
+      m.transparent=fade;m.opacity=fade?0.24:1;m.depthWrite=!fade;m.needsUpdate=true;
+    }
+    this.render();
+  }
+
+  private highlightMaterial?:THREE.MeshLambertMaterial;
+  highlight(section?:string, body?:string) {
+    for(const [key,layer] of this.layers)for(const child of layer.group.children){
+      const mesh=child as THREE.Mesh;
+      mesh.material=body && key===section && mesh.name===body
+        ? (this.highlightMaterial ??= this.material(0x43efd0)) : layer.material;
+    }
+    this.render();
+  }
+
+  pick(clientX:number,clientY:number) {
+    const rect=this.canvas.getBoundingClientRect();
+    if(!rect.width||!rect.height)return;
+    const pt=new THREE.Vector2(2*(clientX-rect.left)/rect.width-1,1-2*(clientY-rect.top)/rect.height);
+    const ray=new THREE.Raycaster();
+    ray.setFromCamera(pt,this.camera);
+    const visible=[...this.layers.values()].filter(l=>l.group.visible);
+    const hit=ray.intersectObjects(visible.map(l=>l.group),true)[0]?.object;
+    if(hit?.parent)return {section:hit.parent.name,body:hit.name};
+  }
+
   setMode(mode: CompareMode) {
     this.mode = mode;
     this.groups.before.visible = mode === 'before';
@@ -134,6 +188,7 @@ export class CompareScene {
   fit() {
     const box = new THREE.Box3();
     for (const g of [this.groups.before, this.groups.after]) if (g.children.length) box.expandByObject(g);
+    for(const {group} of this.layers.values())if(group.visible)box.expandByObject(group);
     if (box.isEmpty()) return;
     this.fitted = true;
     const center = box.getCenter(new THREE.Vector3()), radius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 1);

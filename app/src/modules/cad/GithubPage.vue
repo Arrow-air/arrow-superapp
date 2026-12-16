@@ -8,6 +8,9 @@ import { clearDisplays } from './CompareLoader';
 import DesignCompare from './DesignCompare.vue';
 import Editor from './Editor.vue';
 import QuickView from './QuickView.vue';
+import AssemblyView from './AssemblyView.vue';
+import { isSection, sections as pt15, type AssemblyContext } from './assembly';
+import { parts } from './DesktopFile';
 import GitChangeSummary from './GitChangeSummary.vue';
 import GitPullStatus from './GitPullStatus.vue';
 import { gh, type Index, type Pull, type Review } from './GitApi';
@@ -27,7 +30,7 @@ const route=useRoute();
 const project=String(route.params.project);
 const caribou = project === 'caribou';
 const candidate = ref(false);
-const sections: Record<string, string> = { frame: 'Frame', 'mounts-and-guides': 'Mounts and guides' };
+const sections:Record<string,string>=Object.fromEntries(pt15.map(s=>[s.key,s.label]));
 const pendingSha = import.meta.env.VITE_CAD_REVIEW_SHA;
 const auth=ref<{configured:boolean;login:string|null;personalFork?:boolean;dual?:boolean;pilot?:boolean;reviewer?:boolean}>();
 const index=ref<Index>();
@@ -38,6 +41,12 @@ const base=ref<Base>();
 const published=ref<Pull>();
 const frame=ref<Frame>();
 const quick=ref<{name:string;text:string;base:string}>();
+const assemblyAvailable=computed(()=>caribou && pt15.every(s=>index.value?.designs.some(d=>d.name===s.key)));
+const context=computed<AssemblyContext|undefined>(()=>{
+  const f=frame.value;
+  if(!assemblyAvailable.value || route.query.pr || !f?.base || f.practice || !isSection(f.name))return;
+  return {name:f.name,sha:f.base,read:readSection};
+});
 const editorOrigin=new URL(import.meta.env.VITE_CAD_ORIGIN || 'https://cad-editor.arrowair.com').origin;
 function fullEditor(edit:boolean){
   if(!quick.value || (edit && (draft.value || !restoredDraftChecked.value)))return;
@@ -203,7 +212,7 @@ function connect(){
   void run(async()=>{
     if(auth.value?.login){
       if (draft.value){await persist(true);if(saved.value!=='saved')throw Error('Save a copy before disconnecting.');}
-      await gh(project,'disconnect');clearDisplays();auth.value.login=null;
+      await gh(project,'disconnect');clearDisplays();sources.clear();auth.value.login=null;
       if(auth.value.personalFork)location.reload();
       return;
     }
@@ -220,10 +229,9 @@ function connect(){
 function edit(slug:string,preview:boolean) {
   void run(async()=>{
     const sha=index.value!.base_sha;
-    const {document,sha:actual}=await gh<{document:string;sha:string}>(project,'read',{name:slug,sha});
-    if(actual!==sha)throw Error('The revision changed. Refresh and try again.');
+    const document=caribou ? await readSection(slug,sha) : await readAt(slug,sha);
     parseDesign(document);
-    if(caribou&&preview){quick.value={name:slug,text:document,base:sha};return;}
+    if(caribou&&preview&&!assemblyAvailable.value){quick.value={name:slug,text:document,base:sha};return;}
     frame.value={name:slug,text:document,mode:preview?'preview':'edit',base:sha};
   });
 }
@@ -234,11 +242,29 @@ async function desktopTask(label:string,fn:()=>Promise<void>){
   catch(e){desktopError.value=e instanceof Error?e.message:'Transfer failed. Keep your original file and try again.';}
   finally{working.value=false;transfer.value='';}
 }
-async function readSection(name:string,sha:string) {
-  if(!caribou || !Object.hasOwn(sections,name))throw Error('Choose a Caribou section.');
+async function readAt(name:string,sha:string) {
   const data=await gh<{document:string;sha:string}>(project,'read',{name,sha});
   if(data.sha!==sha)throw Error('This section changed. Refresh and try again.');
   return data.document;
+}
+// Coalesce the viewer, desktop and editor reads for the same immutable source.
+// Only the two published sections are eligible. No draft text is stored here.
+const sources=new Map<string,Promise<string>>();
+async function readSection(name:string,sha:string) {
+  if(!caribou || !isSection(name) || !/^[a-f0-9]{40}$/.test(sha))throw Error('Choose a Caribou section.');
+  const key=sha+':'+name;
+  let source=sources.get(key);
+  if(!source){
+    source=readAt(name,sha).then(text=>{
+      if(JSON.parse(text)?.features?.[0]?.step_blob!=='blobs/'+parts[name].hash+'.step')
+        throw Error('Unexpected Caribou geometry. Refresh and try again.');
+      return text;
+    });
+    sources.set(key,source);
+    while(sources.size>4)sources.delete(sources.keys().next().value!);
+    source.catch(()=>{if(sources.get(key)===source)sources.delete(key);});
+  }
+  return source;
 }
 function download(name:string){
   const current=draft.value;
@@ -391,6 +417,9 @@ watch(()=>route.query.pr,load,{immediate:true});
     <p class="error" role="alert" v-if="error">{{ error }}</p>
     <p v-if="candidate" class="banner"><a href="https://github.com/Arrow-air/project-caribou/pull/76" target="_blank" rel="noopener">Baseline under review ↗</a> · Explore and draft now. This preview does not create branches or publish changes.</p>
     <p v-if="busy && !transfer" role="status">Contacting GitHub…</p>
+    <AssemblyView v-if="index && assemblyAvailable && !route.query.pr && !draft && !exercise && !published" class="overview" :key="index.base_sha" :sha="index.base_sha"
+        :candidate="candidate" :origin="editorOrigin" :read="readSection" :disabled="busy||!restoredDraftChecked"
+        @edit="edit($event,false)" @inspect="edit($event,true)" @download="download"/>
     <CadGuide v-if="!exercise && !published" :key="route.query.pr?'review':draft?'draft':'start'"
       :mode="route.query.pr?'review':draft?'draft':'start'" :draft-only="draftOnly" :can-practice="!route.query.pr && !draft"
       :ready="restoredDraftChecked && !busy" @practice="practice"/>
@@ -486,10 +515,11 @@ watch(()=>route.query.pr,load,{immediate:true});
     <div v-else-if="index" class="layout">
       <div class="content">
         <article class="box">
+          <template v-if="!assemblyAvailable">
           <code>{{ candidate ? 'Review' : 'main' }} / {{ short(index.base_sha) }}</code>
           <h2>{{ caribou ? 'Caribou PT1.5 · CAD beta' : 'SolidCraft designs' }}</h2>
           <p v-if="caribou" class="intro">Drafts are saved only in this browser when you choose <b>Review draft</b>. Choose <b>Edit a copy</b> to work in your browser, or <b>Download .sc</b> for SolidCraft desktop. The original stays unchanged.</p>
-          <p v-if="caribou">{{ index.designs.length===1 ? 'Mounts and guides only. The frame is pending source confirmation.' : 'Frame and mounts only.' }} Fusion history is not included. Material labels are unverified. Not a manufacturing release.</p>
+          <p v-if="caribou">Only published sections are shown. Fusion history is not included. Material labels are unverified. Not a manufacturing release.</p>
           <p v-if="!index.designs.length">No designs under <code>{{ cadFolder(project) }}</code> yet. Existing build123d sources stay in place.</p>
           <div class="row design" v-for="d of index.designs" :key="d.name">
             <strong class="grow">{{ caribou ? sections[d.name] || d.name : d.name }}</strong>
@@ -499,6 +529,12 @@ watch(()=>route.query.pr,load,{immediate:true});
               <button v-if="caribou" type="button" :disabled="busy || !restoredDraftChecked" :aria-label="'Download .sc · '+sections[d.name]" @click="download(d.name)">Download .sc</button>
             </div>
           </div>
+          </template>
+          <template v-else>
+            <h3>Working on Caribou PT1.5</h3>
+            <p class="intro">Select a section and choose <b>Edit a copy</b>. Only that section goes into your draft. Choose <b>Review draft</b> to save it in this browser.</p>
+            <p>Frame and mounts only. No Fusion history. Materials are unverified. Not a manufacturing release.</p>
+          </template>
           <div v-if="caribou" class="desktop">
             <div><strong>Working in SolidCraft desktop?</strong>
               <p>Open the downloaded .sc file, add a feature and save. Bring it back here to compare in 3D. No Git setup or automatic sync.</p></div>
@@ -531,11 +567,12 @@ watch(()=>route.query.pr,load,{immediate:true});
     <QuickView v-if="quick" :name="quick.name" :label="sections[quick.name] || quick.name" :text="quick.text"
       :sha="quick.base" :origin="editorOrigin" :editable="!draft && restoredDraftChecked"
       @close="quick=undefined" @open="fullEditor"/>
-    <Editor v-if="editor" v-bind="editor" stage-only :desktop-base="caribou ? frame?.base || review?.head_sha : undefined" :can-copy="canCopy" @copy="keepPreview" :save="stage" @baseline="sampleBase=$event" @inspected="review && (inspected=review.head_sha)" @close="frame=undefined"/>
+    <Editor v-if="editor" v-bind="editor" :assembly="context" stage-only :desktop-base="caribou ? frame?.base || review?.head_sha : undefined" :can-copy="canCopy" @copy="keepPreview" :save="stage" @baseline="sampleBase=$event" @inspected="review && (inspected=review.head_sha)" @close="frame=undefined"/>
   </section>
 </template>
 <style scoped src="./cad.css"></style>
 <style scoped>
+.overview {margin-bottom:16px}
 .intro,.desktop p {color:var(--fg-2);line-height:1.55}
 .desktop {display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:16px 0 0;border-top:1px solid var(--border)}
 .desktop div {flex:1 1 235px}
