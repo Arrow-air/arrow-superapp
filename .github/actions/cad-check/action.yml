@@ -51,8 +51,9 @@ runs:
         set -uo pipefail
         cd "$RUNNER_TEMP/arrow-cad-check.git"
         # verify.py and the pin come from this action's own checkout of arrow-superapp, never from the PR.
-        python3 -I "$GITHUB_ACTION_PATH/../../../app/scripts/cad/check/verify.py" ci "$BASE_SHA" "$HEAD_SHA" > report.txt 2>&1
-        status=$?
+        # Actions runs bash with -e: keep going after a failure so the report is printed and summarized.
+        status=0
+        python3 -I "$GITHUB_ACTION_PATH/../../../app/scripts/cad/check/verify.py" ci "$BASE_SHA" "$HEAD_SHA" > report.txt 2>&1 || status=$?
         cat report.txt
         {
           echo '### SolidCraft rebuild'
