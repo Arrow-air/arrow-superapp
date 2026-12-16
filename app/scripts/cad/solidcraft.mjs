@@ -83,8 +83,8 @@ function releaseParts(version) {
   return match ? match.slice(1).map(Number) : null;
 }
 
-// True when version is the pinned release or a later one. The checker and the editor are upgraded
-// before the app (README.md), so for a few minutes a day they may already run the next release.
+// True when version is the pinned release or a later one. The checker is upgraded before the app
+// (README.md, "Daily upgrades"), so for a few minutes a day it may already run the next release.
 export function pinnedOrNewer(version, current = pin) {
   const candidate = releaseParts(version);
   const pinned = releaseParts(current.version);
