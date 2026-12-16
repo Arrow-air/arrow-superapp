@@ -8,7 +8,7 @@ import { clearDisplays } from './CompareLoader';
 import DesignCompare from './DesignCompare.vue';
 import Editor from './Editor.vue';
 import AssemblyView from './AssemblyView.vue';
-import { isSection, sections as pt15, type AssemblyContext } from './assembly';
+import { isSection, sections as pt15, type AssemblyContext, type AssemblyViewSource } from './assembly';
 import { parts } from './DesktopFile';
 import GitChangeSummary from './GitChangeSummary.vue';
 import GitPullStatus from './GitPullStatus.vue';
@@ -22,7 +22,7 @@ import Icon from '../../frame/Icon.vue';
 // One local draft per project, kept in this browser (GitDraft.ts) through reloads and GitHub
 // sign-in. Publishing, comments and reviews each need an explicit, confirmed click.
 interface Draft { repo:string; name:string; before:string|null; document:string; title:string; body:string; base_sha:string; summary:boolean }
-interface Frame { solo?:boolean; practice?:boolean; name:string; text:string; mode:'create'|'edit'|'preview'; sample?:boolean; base?:string; pair?:{before:string;after:string} }
+interface Frame { viewer?:AssemblyViewSource; solo?:boolean; practice?:boolean; name:string; text:string; mode:'create'|'edit'|'preview'; sample?:boolean; base?:string; pair?:{before:string;after:string} }
 type Base = {state:'movable'|'conflict'; main:string; reason:string};
 
 const route=useRoute();
@@ -220,6 +220,12 @@ function connect(){
     location.assign(url);
   });
 }
+function openAssembly(){
+  if(!index.value || !publishedSections.value.length || busy.value || frame.value || draft.value || !restoredDraftChecked.value)return;
+  // Pin the whole published model, independent of isolation or selection in the quick view.
+  frame.value={name:'Caribou PT1.5',text:'',mode:'preview',
+    viewer:{sha:index.value.base_sha,names:publishedSections.value,read:readSection}};
+}
 function edit(slug:string,preview:boolean) {
   void run(async()=>{
     const sha=index.value!.base_sha;
@@ -301,6 +307,7 @@ function upload(event:Event){
 }
 async function stage(document:string,message:string){
   const f=frame.value!, d=draft.value;
+  if(f.viewer)throw Error('Select a section to make a draft.');
   if(f.practice){
     if(!sampleBase.value)throw Error('Reopen the sample plate.');
     if(JSON.parse(document).params.find((p:{name:string})=>p.name==='width')?.expr==='80 mm')
@@ -413,7 +420,7 @@ watch(()=>route.query.pr,load,{immediate:true});
     <AssemblyView v-if="index && publishedSections.length && !route.query.pr && !draft && !exercise && !published" class="overview"
         :key="index.base_sha+':'+publishedSections.join(',')" :names="publishedSections" :sha="index.base_sha"
         :candidate="candidate" :origin="editorOrigin" :read="readSection" :disabled="busy||!restoredDraftChecked"
-        @edit="edit($event,false)" @download="download"/>
+        @open="openAssembly" @edit="edit($event,false)" @download="download"/>
     <CadGuide v-if="!exercise && !published" :key="route.query.pr?'review':draft?'draft':'start'"
       :mode="route.query.pr?'review':draft?'draft':'start'" :draft-only="draftOnly" :can-practice="!route.query.pr && !draft"
       :ready="restoredDraftChecked && !busy" @practice="practice"/>
@@ -524,7 +531,7 @@ watch(()=>route.query.pr,load,{immediate:true});
           <p v-else-if="!publishedSections.length">No public Caribou sections are available yet.</p>
           <template v-else>
             <h3>Working on Caribou PT1.5</h3>
-            <p class="intro">Select a part or section and choose <b>Edit a copy</b>. <template v-if="publishedSections.length>1">The other section stays visible for reference. </template> Choose <b>Review draft</b> to save just your section in this browser.</p>
+            <p class="intro">Choose <b>Open in SolidCraft</b> to inspect and measure the assembly. To make a change, select a part or section here and choose <b>Edit a copy</b>. Choose <b>Review draft</b> to save that section in this browser.</p>
             <p>Only published sections are shown. No Fusion history. Materials are unverified. Not a manufacturing release.</p>
           </template>
           <div v-if="caribou" class="desktop">

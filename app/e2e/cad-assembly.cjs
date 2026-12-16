@@ -29,6 +29,11 @@ function stub(mesh){
       return;
     }
     let result={};
+    if(method==='viewAssembly'){
+      window.parentView=true;
+      window.sections=args.items.map(i=>[i.key,JSON.parse(i.text).name]);
+      source=JSON.parse(args.items[0].text);result=revision();
+    }
     if(method==='import'||method==='assembly'){
       source=JSON.parse(args.text);window.opened=source.name;
       if(method==='assembly'){window.peer=JSON.parse(args.peer).name;result=revision();}
@@ -95,23 +100,37 @@ async function run(){
     await count(card,2);
     assert.equal(await card.locator('canvas').count(),1);
     assert.equal(await button(p,'View 3D').count(),0);
-    assert.equal(await button(p,'Open SolidCraft').count(),0);
+    const open=button(card,'Open in SolidCraft'),dlg=p.getByRole('dialog',{name:'SolidCraft workspace'});
+    assert(await open.isEnabled());
+    assert.equal(await button(card,'Edit a copy').count(),0);
     const v=await card.locator('canvas').boundingBox();
     assert.ok(v.height>=175 && v.height<=300);
     await p.setViewportSize({width:390,height:844});
     await count(card,2);
     assert(await card.evaluate(el=>el.scrollWidth<=el.clientWidth));
+    assert(await open.isVisible());
+    assert.deepEqual(bridges,['reader','reader']);
+    await open.click();await dlg.getByText(/1 body ·/).waitFor();
+    const viewer=p.frames().find(f=>f.url().includes('/bridge.html'));
+    assert.deepEqual(await viewer.evaluate(()=>window.sections),names.map(k=>[k,k]));
+    assert.equal(await button(dlg,'Review draft').count(),0);
+    assert.equal(await button(dlg,'Edit a copy').count(),0);
+    assert.equal(await button(dlg,'Download .sc').count(),0);
+    await button(dlg,'Close').click();await dlg.waitFor({state:'hidden'});
     await p.setViewportSize({width:1340,height:860});
     await button(card,'Hide Frame').click();await count(card,1);
+    await open.click();await dlg.getByText(/1 body ·/).waitFor();
+    const both=p.frames().find(f=>f.url().includes('/bridge.html'));
+    assert.deepEqual(await both.evaluate(()=>window.sections),names.map(k=>[k,k]));
+    await button(dlg,'Close').click();await count(card,1);
     await button(card,'Show all').click();await count(card,2);
     await layers.first().locator('summary').click();
     await button(card,'frame part').click();
     await button(card,'Isolate').click();await count(card,1);
     await layers.nth(1).locator('.select').click();await count(card,1);
-    assert.deepEqual(bridges,['reader','reader']);
+    assert.deepEqual(bridges,['reader','reader','editor','editor']);
     assert.equal(reads.length,4);assert(reads.every(([n,s])=>names.includes(n)&&s===base));
     await button(card,'Edit a copy').click();
-    const dlg=p.getByRole('dialog',{name:'SolidCraft workspace'});
     await dlg.getByText(/1 body ·/).waitFor();
     assert.equal(await dlg.getByLabel('Assembly reference',{exact:true}).count(),0);
     assert.equal(await dlg.locator('iframe').count(),1);
@@ -135,7 +154,7 @@ async function run(){
     assert.equal(draft.name,names[1]);assert.equal(draft.before,documentFor(names[1]));
     assert.equal(draft.base_sha,base);assert.equal(JSON.parse(draft.document).features.length,2);
     assert(!draft.document.includes(hashes.frame));assert(draft.document.includes(hashes[names[1]]));
-    assert.deepEqual(bridges,['reader','reader','editor']);
+    assert.deepEqual(bridges,['reader','reader','editor','editor','editor']);
     // The other section must be read at the DRAFT base even when main has moved.
     sha=newer;reads.length=0;
     await p.reload({waitUntil:'domcontentloaded'});

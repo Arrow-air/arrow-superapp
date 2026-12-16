@@ -2,13 +2,14 @@
 import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
 import { downloadDesktop } from './DesktopTransfer';
-import { sections, type AssemblyContext } from './assembly';
+import { sections, type AssemblyContext, type AssemblyViewSource } from './assembly';
 import { hasDisplay, rememberDisplay } from './CompareLoader';
 import { downloadJson, parseDesign } from './repository';
 
 const props = defineProps<{
   stageOnly?: boolean;
   assembly?: AssemblyContext;
+  viewer?: AssemblyViewSource;
   canCopy?: boolean;
   desktopBase?: string;
   practice?: boolean;
@@ -28,6 +29,11 @@ const syncing = ref(false);
 const outside=ref<''|'assembly'|'other'>('');
 const label=sections.find(s=>s.key===props.assembly?.name)?.label;
 function active(info:{location?:'assembly'|'other'|'section'}) {
+  if(props.viewer){
+    outside.value=info.location==='assembly'?'':'other';
+    if(outside.value)status.value='Different document';
+    return !outside.value;
+  }
   outside.value=info.location==='assembly'||info.location==='other'?info.location:'';
   if(outside.value){
     status.value=outside.value==='assembly'?'Assembly · reference only':'Different document';
@@ -62,7 +68,7 @@ function request(method: string, args: unknown = {}): Promise<any> {
     const wait = window.setTimeout(() => {
       pending.delete(id);
       reject(Error('SolidCraft is still busy. Check the model before trying again.'));
-    }, method==='assembly'?360000:['import','resume','export'].includes(method)?180000:45000);
+    }, ['assembly','viewAssembly'].includes(method)?360000:['import','resume','export','downloadAssembly'].includes(method)?180000:45000);
     pending.set(id, {
       ok: r => { clearTimeout(wait); resolve(r); },
       fail: e => { clearTimeout(wait); reject(e); },
@@ -142,7 +148,13 @@ async function connect(event: MessageEvent) {
   try {
     error.value = '';
     status.value = 'Rebuilding the model…';
-    if(props.assembly){
+    if(props.viewer){
+      const {read,sha,names}=props.viewer;
+      status.value='Loading assembly…';
+      const items=await Promise.all(names.map(async key=>({key,text:await read(key,sha)})));
+      if(disposed)return;
+      await request('viewAssembly',{items});
+    }else if(props.assembly){
       const {read,sha,name}=props.assembly;
       const peer=sections.find(s=>s.key!==name)!;
       status.value='Loading '+peer.label+' for reference…';
@@ -155,6 +167,7 @@ async function connect(event: MessageEvent) {
       if (r.errors) error.value = 'Model opened with ' + r.errors + ' feature errors. Check the timeline.';
     }
     const first = await request('revision');
+    if(props.viewer && first.location!=='assembly')throw Error('The assembly is not active.');
     if(props.assembly && first.location!=='section')throw Error('The working section is not active.');
     revision = first.revision;
     if(!error.value) await capture(props.text,first);
@@ -167,12 +180,12 @@ async function connect(event: MessageEvent) {
       emit('baseline',baseline);
     }
     ready.value = true;
-    if(props.mode==='preview' && !error.value) emit('inspected');
+    if(props.mode==='preview' && !props.viewer && !error.value) emit('inspected');
     void check();
   } catch (e) {
-    status.value=props.assembly?'Assembly unavailable':'Could not open this revision';
-    error.value=props.assembly && String(e).includes('Unknown CAD operation')
-      ? 'This editor supports single sections only.' : String(e);
+    status.value=props.assembly||props.viewer?'Assembly unavailable':'Could not open this revision';
+    error.value=(props.assembly||props.viewer) && String(e).includes('Unknown CAD operation')
+      ? 'This editor does not support this assembly view yet.' : String(e);
   }
 }
 async function apply(p: Parameter, input: HTMLInputElement) {
@@ -189,6 +202,7 @@ async function backup() {
   busy.value = true;
   error.value='';
   try {
+    if(props.viewer){await request('downloadAssembly');return;}
     const doc=await request('export');
     if(props.desktopBase) {
       try { await downloadDesktop(props.name,doc.text,props.desktopBase); }
@@ -247,23 +261,26 @@ onBeforeUnmount(() => {
   <dialog ref="dialog" aria-label="SolidCraft workspace" @cancel.prevent="close">
     <header>
       <strong>{{ label || name }}</strong>
-      <span class="muted">{{ status }}</span>
+      <span class="muted" role="status">{{ status }}</span>
       <div class="switch" v-if="pair">
         <button :disabled="busy || !ready" :aria-pressed="side==='before'" @click="compare('before')">Before</button>
         <button :disabled="busy || !ready" :aria-pressed="side==='after'" @click="compare('after')">After</button>
       </div>
-      <small v-if="!editable">{{ canCopy ? (dirty ? 'Edits detected · keep them in a copy' : 'Viewing · edit a copy to save changes') : 'Preview · changes are temporary' }}</small>
+      <small v-if="viewer">{{ dirty ? 'Temporary changes · download before closing' : 'Inspect & measure · edits here are temporary' }}</small>
+      <small v-else-if="!editable">{{ canCopy ? (dirty ? 'Edits detected · keep them in a copy' : 'Viewing · edit a copy to save changes') : 'Preview · changes are temporary' }}</small>
       <small v-else-if="ready && !outside">{{ dirty ? 'Uncommitted changes' : 'Manual save' }}</small>
       <button v-if="!editable && canCopy" class="primary" :disabled="!ready || busy" @click="emit('copy')">{{ dirty ? 'Keep my edits' : 'Edit a copy' }}</button>
       <button v-if="outside==='assembly'" class="primary" :disabled="busy" @click="resume">Return to {{label}}</button>
-      <button v-if="editable || stageOnly" :disabled="!ready || busy || !!outside" @click="backup">{{ desktopBase ? 'Download .sc' : 'Download JSON' }}</button>
+      <button v-if="viewer" :disabled="!ready || busy || !!outside" @click="backup">Download assembly JSON</button>
+      <button v-else-if="editable || stageOnly" :disabled="!ready || busy || !!outside" @click="backup">{{ desktopBase ? 'Download .sc' : 'Download JSON' }}</button>
       <button :disabled="busy" @click="close">Close</button>
     </header>
     <small v-if="syncing && !error" role="status">SolidCraft is still working. Finish your sketch and wait for the model to rebuild.</small>
     <p v-if="error" role="alert">{{ error }}
       <button v-if="assembly && !ready" @click="emit('solo')">Open section only</button>
     </p>
-    <div v-if="outside" class="exercise" role="status">
+    <div v-if="viewer && outside" class="exercise" role="status">Return to the assembly to download it.</div>
+    <div v-else-if="outside" class="exercise" role="status">
       {{outside==='assembly'?'Return to '+label+' to review your changes.':'Finish the other edit and return to the assembly.'}}
       SolidCraft’s Finish Edit does not save an Arrow draft.
     </div>

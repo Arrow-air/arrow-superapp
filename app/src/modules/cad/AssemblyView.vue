@@ -8,7 +8,7 @@ const props = defineProps<{
   sha:string; origin:string; read:ReadSection; disabled?:boolean;
   names:Section[]; candidate?:boolean;
 }>();
-const emit = defineEmits<{edit:[key:Section]; download:[key:Section]}>();
+const emit = defineEmits<{open:[]; edit:[key:Section]; download:[key:Section]}>();
 const root=ref<HTMLElement>(), stage=ref<HTMLElement>(), readers=ref<HTMLElement>();
 const selected=ref<Section>(), picked=ref(''), expanded=ref(false);
 const active=computed(()=>sections.find(s=>s.key===selected.value));
@@ -95,11 +95,13 @@ async function expand(){
 }
 const fullscreen=()=>expanded.value=document.fullscreenElement===root.value;
 const canExpand=document.fullscreenEnabled;
-async function action(kind:'edit'|'download'){
+async function action(kind:'open'|'edit'|'download'){
   const key=selected.value;
-  if(!key||props.disabled||manual.value)return;
+  if(props.disabled||manual.value)return;
   if(expanded.value)await expand();
   if(signal.aborted)return;
+  if(kind==='open')return emit('open');
+  if(!key)return;
   if(kind==='edit')emit('edit',key);
   else emit('download',key);
 }
@@ -118,11 +120,20 @@ onBeforeUnmount(()=>{
 <template>
   <section ref="root" class="assembly" aria-label="Caribou assembly">
     <div class="top">
-      <strong>Caribou PT1.5</strong>
-      <span class="meta">{{candidate?'Review':'main'}} · {{sha.slice(0,8)}}</span>
-      <span class="count" role="status">{{failure?'3D unavailable':(ready===total?'':ready+'/'+total+' loaded · ')+shown+(shown===1?' body':' bodies')}}</span>
+      <div class="identity">
+        <strong>Caribou PT1.5</strong>
+        <span class="meta">{{candidate?'Review':'main'}} · {{sha.slice(0,8)}}</span>
+        <span class="count" role="status">{{failure?'3D unavailable':(ready===total?'':ready+'/'+total+' loaded · ')+shown+(shown===1?' body':' bodies')}}</span>
+      </div>
+      <button class="accent launch" :disabled="disabled||manual" aria-haspopup="dialog"
+        title="Inspect and measure the full assembly in SolidCraft" @click="action('open')">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+          <path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/>
+        </svg>
+        Open in SolidCraft
+      </button>
       <button v-if="canExpand" class="expand" :aria-label="expanded?'Exit full screen':'Full screen'"
-        :title="expanded?'Exit full screen':'Full screen'" @click="expand">
+        :title="expanded?'Exit full screen':'Expand quick preview'" @click="expand">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <path :d="expanded?'M3 8h5V3m8 0v5h5M3 16h5v5m8 0v-5h5':'M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6'"/>
         </svg>
@@ -188,6 +199,8 @@ onBeforeUnmount(()=>{
 .top,.tools,.actions,.foot,.entry,.select {display:flex;align-items:center;gap:6px}
 .top,.foot {padding:6px 12px;gap:10px;flex-wrap:wrap}
 .top {border-bottom:1px solid #363e4b}
+.identity {display:flex;align-items:center;flex-wrap:wrap;gap:2px 10px;flex:1;min-width:100px}
+.launch {display:flex;align-items:center;gap:7px;white-space:nowrap;min-height:36px}
 .foot {border-top:1px solid #363e4b;min-height:47px;color:#c5d0e0}
 strong {color:white;font-size:15px}
 .meta,.qty,.heading,small,.count,.notice {font-size:12px;color:#b7c5da}
@@ -233,10 +246,16 @@ summary,.notice {padding:6px 4px 6px 12px;color:#aebbce;font-size:12px;cursor:po
   .top,.foot {padding:5px 9px;gap:6px}
   .meta,.count,.hint {font-size:11px}
   .top strong {font-size:14px}
+  .launch {font-size:12px;padding:7px 9px;min-height:40px}
   .foot strong {font-size:13px}
   .actions button {font-size:12px;padding:6px}
   summary {padding-block:3px}
   .expand {padding:4px}
 }
-@media(max-width:425px){.meta {display:none}}
+@media(max-width:540px){
+  .meta {display:none}
+  .identity {flex-direction:column;align-items:flex-start}
+  .count {margin-left:0}
+}
+@media(max-width:380px){.launch svg {display:none}}
 </style>

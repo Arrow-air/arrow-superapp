@@ -10,3 +10,4 @@ export function isSection(name:string):name is Section {
   return sections.some(s=>s.key===name);
 }
 export type AssemblyContext={sha:string; read:ReadSection; name:Section};
+export type AssemblyViewSource={sha:string; read:ReadSection; names:Section[]};

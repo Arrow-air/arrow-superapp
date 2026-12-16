@@ -105,11 +105,12 @@ async function position(app) {
     rev.document_id===context.root?'assembly':'other'};
 }
 function assertTarget(rev) {
+  if(context?.viewer)throw Error('The assembly is not a section draft.');
   if(context && (!context.child || rev.document_id!==context.child))
     throw Error('Return to '+context.label+' before saving. The assembly is not your draft.');
 }
 async function resumeSection(app) {
-  if(!context)throw Error('No active assembly.');
+  if(!context || context.viewer)throw Error('No editable section.');
   const {root,path,component,occurrence}=context;
   const {documents,active_document_id}=await app.execute('document.list',{});
   if(active_document_id!==root)throw Error('Finish the current edit and return to the assembly first.');
@@ -143,6 +144,49 @@ async function resumeSection(app) {
     await new Promise(resolve=>setTimeout(resolve,120));
   }while(Date.now()<until);
   throw Error('The section did not finish opening. Return to the original link.');
+}
+// Inspect both sections at their original placements. No editable file paths,
+// active child, or section export state. The host only sees inspection data.
+async function viewAssembly(app,items,progress){
+  if(context || !Array.isArray(items) || !items.length || items.length>Object.keys(sections).length)
+    throw Error('Expected published sections.');
+  const seen=new Set();
+  for(const {key,text} of items){
+    if(typeof key!=='string' || !Object.hasOwn(sections,key) || seen.has(key))throw Error('Invalid section.');
+    seen.add(key);
+    validateSource(text,sections[key]);
+  }
+  context={viewer:true};
+  await app.execute('file.new',{name:'Caribou PT1.5'});
+  const {document_id}=await app.request('document.revision');
+  if(!document_id)throw Error('Missing assembly document.');
+  context.root=document_id;
+  for(const {key,text} of items){
+    const {label,hash}=sections[key];
+    progress('Building '+label+'…');
+    const design=await hydrate(text);
+    if(original?.hash!==hash)throw Error('Unexpected geometry for '+label+'.');
+    original=undefined;
+    const link=await app.execute('component.insert_design',{document:design,name:label,structure:true,translate:[0,0,0]});
+    if(!link.component||!link.occurrence)throw Error('Could not place '+label+'.');
+  }
+  await app.execute('view.fit',{});
+  const rev=await position(app);
+  if(rev.location!=='assembly')throw Error('Assembly is not active.');
+  await app.request('document.saved',{revision:rev.revision});
+  return rev;
+}
+// Keep this large, combined document inside the isolated editor. A local
+// backup is not an editable section and cannot be staged for publication.
+async function downloadAssembly(app){
+  if(!context?.viewer || (await position(app)).location!=='assembly')throw Error('Return to the assembly first.');
+  const doc=await app.request('document.export');
+  if(doc.document_id!==context.root || !doc.text)throw Error('Assembly is not active.');
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob([doc.text],{type:'application/json'}));
+  link.download='Caribou-PT1.5-assembly.json';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),60000);
 }
 async function openAssembly(app,args,progress) {
   if(context || !Object.hasOwn(sections,args.section))throw Error('Choose a public section.');
@@ -403,6 +447,12 @@ if (parent !== window && top === parent) {
       try {
         let result;
         switch (method) {
+          case 'viewAssembly':
+            result=await viewAssembly(app,args.items,loading=>port.postMessage({id,loading}));
+            break;
+          case 'downloadAssembly':
+            await downloadAssembly(app);
+            break;
           case 'assembly':
             result=await openAssembly(app,args,loading=>port.postMessage({id,loading}));
             break;

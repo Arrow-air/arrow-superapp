@@ -40,7 +40,7 @@ test('refuse arbitrary references before fetching, reject damaged public objects
 const active=()=>{
   const code=extract('const objects =','let port;');
   return runInNewContext(code+ `;({
-    sections,validateSource,position,assertTarget,resumeSection,
+    sections,validateSource,position,assertTarget,resumeSection,viewAssembly,
     setContext(c){context=c;}
   })`,{crypto:webcrypto,TextEncoder,TextDecoder,Blob});
 };
@@ -53,6 +53,20 @@ test('native assembly rejects swapped sources, extra imports and links before op
   assert.throws(()=>check(doc,sections['mounts-and-guides']),/single published import/);
   assert.throws(()=>check({...doc,features:[feature,feature]}),/single published import/);
   assert.throws(()=>check({...doc,links:{1:{file:'different.sc'}}}),/single published import/);
+});
+test('assembly viewer validates all source identities before loading and never acts as a section',async()=>{
+  const {sections,viewAssembly,position,assertTarget,setContext,resumeSection}=active();
+  const item=key=>({key,text:JSON.stringify({format:'solidcraft/92',features:[
+    {type:'import',step_blob:'blobs/'+sections[key].hash+'.step'}]})});
+  const frame=item('frame');
+  for(const items of [[],[frame,frame],[{...frame,key:'other'}]])
+    await assert.rejects(viewAssembly({},items),/published sections|Invalid section/);
+  await assert.rejects(viewAssembly({},[frame,{...frame,key:'mounts-and-guides'}]),/single published import/);
+  setContext({viewer:true,root:'root'});
+  const app={request:async()=>({document_id:'root'})};
+  assert.equal((await position(app)).location,'assembly');
+  assert.throws(()=>assertTarget({document_id:'root'}),/not a section draft/);
+  await assert.rejects(resumeSection(app),/No editable section/);
 });
 test('native assembly never exports the parent or another document after Finish Edit',async()=>{
   const {position,assertTarget,setContext,resumeSection}=active();
