@@ -23,6 +23,10 @@ Nothing here is decided. Everything is a hypothesis until it lands in `DECISIONS
 | `app/` | The app (Vue 3 + Vite on the shared Arrow Supabase). Deployed from `main`. |
 | `prototypes/` | Throwaway builds. One folder per experiment, each with its own README saying what it tests. Branches welcome. |
 
+## Checks
+
+Pull requests need green CI before they merge, and `main` requires it: the **App**, **Checker** and **SolidCraft upgrade gate** jobs in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Merges to `main` deploy app.arrowair.com. To run the same checks locally, see [Checks](app/scripts/cad/README.md#checks) in the CAD README.
+
 ## Idea template
 
 Every file in `ideas/` follows this shape so they're comparable:

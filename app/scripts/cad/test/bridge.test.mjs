@@ -4,6 +4,7 @@ import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {webcrypto} from 'node:crypto';
+import {pin} from '../solidcraft.mjs';
 
 const bridge=readFileSync(new URL('../../../cad-editor/bridge.html',import.meta.url),'utf8');
 const extract=(a,b)=>bridge.slice(bridge.indexOf(a),bridge.indexOf(b,bridge.indexOf(a)));
@@ -53,6 +54,18 @@ test('native assembly rejects swapped sources, extra imports and links before op
   assert.throws(()=>check(doc,sections['mounts-and-guides']),/single published import/);
   assert.throws(()=>check({...doc,features:[feature,feature]}),/single published import/);
   assert.throws(()=>check({...doc,links:{1:{file:'different.sc'}}}),/single published import/);
+});
+test('the editor opens published sources in the pinned format or older and explains newer ones',()=>{
+  const {validateSource,sections}=active();
+  const doc=format=>JSON.stringify({format,features:[{type:'import',step_blob:'blobs/'+sections.frame.hash+'.step'}]});
+  validateSource(doc('solidcraft/1'),sections.frame);
+  validateSource(doc('solidcraft/'+pin.format),sections.frame);
+  const newer=pin.format+1;
+  assert.throws(()=>validateSource(doc('solidcraft/'+newer),sections.frame),{message:
+    `Frame was saved by a newer SolidCraft (format ${newer}). This editor runs SolidCraft ${pin.version} (format ${pin.format}) `+
+    'and updates daily. Try again after the next update.'});
+  for(const format of ['solidcraft/092','freecad/1',undefined])
+    assert.throws(()=>validateSource(doc(format),sections.frame),/single published import for Frame/);
 });
 test('assembly viewer validates all source identities before loading and never acts as a section',async()=>{
   const {sections,viewAssembly,position,assertTarget,setContext,resumeSection}=active();

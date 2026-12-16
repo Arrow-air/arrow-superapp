@@ -1,0 +1,116 @@
+# Required checks for main: App, Checker and SolidCraft upgrade gate. No path filters, so every
+# job reports on every pull request. How to run each locally: app/scripts/cad/README.md, "Checks".
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces its older run; every push to main runs to the end.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  app:
+    name: App
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm run test:cad
+      - name: SolidCraft pin matches the files that repeat it
+        run: node scripts/cad/solidcraft-pin.mjs --check
+      # Google Chrome is preinstalled on ubuntu-24.04 runners; the suites launch channel 'chrome'.
+      - run: npm run test:cad:browser
+
+  checker:
+    name: Checker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out Caribou's published CAD sections (main)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Arrow-air/project-caribou
+          ref: main
+          path: project-caribou
+          persist-credentials: false
+          filter: blob:none
+          sparse-checkout: |
+            pt1.5/cad/solidcraft
+            cad/solidcraft
+      - name: Install the pinned SolidCraft CLI and the public STEP objects
+        run: python3 app/scripts/cad/check/verify.py install "$RUNNER_TEMP/store"
+      - name: Rebuild Caribou's sections with the checker
+        env:
+          CAD_STORE: ${{ runner.temp }}/store
+          CARIBOU_ROOT: ${{ github.workspace }}/project-caribou
+        run: python3 -B app/scripts/cad/check/test_verify.py
+      - name: Upgrade gate and format policy unit tests
+        run: python3 -I app/scripts/cad/check/test_gate.py
+
+  upgrade-gate:
+    name: SolidCraft upgrade gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the SolidCraft pin with the base
+        id: pin
+        env:
+          # The pull request's base, or the previous main for a push (all zeros for a new branch).
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          PIN: app/scripts/cad/solidcraft.json
+        run: |
+          set -euo pipefail
+          version() { python3 -I -c 'import json, sys; print(json.load(sys.stdin)["version"])'; }
+          new=$(version < "$PIN")
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = 0000000000000000000000000000000000000000 ]; then
+            echo "No base commit to compare with. SolidCraft is $new."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git fetch --quiet --no-tags --depth=1 origin "$BASE_SHA"
+          if ! git cat-file -e "$BASE_SHA:$PIN" 2>/dev/null; then
+            echo "The base has no SolidCraft pin yet. SolidCraft is $new."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git show "$BASE_SHA:$PIN" > "$RUNNER_TEMP/base-solidcraft.json"
+          old=$(version < "$RUNNER_TEMP/base-solidcraft.json")
+          if [ "$old" = "$new" ]; then
+            echo "SolidCraft stays at $new. Nothing to rebuild."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "SolidCraft changes from $old to $new. Rebuilding every published design with both."
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Rebuild every published design with both releases
+        if: steps.pin.outputs.changed == 'true'
+        run: >-
+          python3 -I app/scripts/cad/check/gate.py compare
+          --old-pin "$RUNNER_TEMP/base-solidcraft.json"
+          --new-pin app/scripts/cad/solidcraft.json
+          --work "$RUNNER_TEMP/gate"
+          --markdown "$RUNNER_TEMP/gate.md"

@@ -29,7 +29,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        self.send(200, {"version": verify.VERSION}) if self.path == "/healthz" else self.send(404, {})
+        self.send(200, {"version": verify.VERSION, "format": verify.FORMAT}) if self.path == "/healthz" else self.send(404, {})
 
     def do_POST(self):
         section = self.path.removeprefix("/rebuild/")

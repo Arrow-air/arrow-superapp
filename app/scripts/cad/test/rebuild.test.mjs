@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {rebuildGate} from '../rebuild.mjs';
 import {configuredPublisher} from '../publishing.mjs';
+import {pin} from '../solidcraft.mjs';
 const sha='a'.repeat(40);
 const f={type:'import',id:2,file:'Frame.step',step:'',step_blob:'blobs/'+'b'.repeat(64)+'.step'};
 const d={format:'solidcraft/92',features:[f],params:[]};
@@ -17,7 +18,7 @@ function fixture(){
       assert.equal(opt.headers.Authorization,'Bearer test');assert.equal(opt.redirect,'error');
       assert.equal(opt.body,args.document);
       if(t.fail)return Response.json({error:'Feature 2 failed to rebuild. Check its references in SolidCraft.'},{status:422});
-      return Response.json({version:'0.65.0',section:'frame',bodies:63,features:1,warnings:1,volume_mm3:42,
+      return Response.json({version:pin.version,section:'frame',bodies:63,features:1,warnings:1,volume_mm3:42,
         sha256:createHash('sha256').update(opt.body).digest('hex'),...t.extra});
     }});
   return {t,gate};
@@ -45,7 +46,10 @@ test('missing checker, stale base, modified imports and moved assemblies fail cl
 test('rebuild failure or inconsistent report never gives approval',async()=>{
   const {t,gate}=fixture();
   t.fail=true;await assert.rejects(gate.check('a',args),/Feature 2/);t.fail=false;
-  for(const x of [{version:'latest'},{sha256:'bad'},{bodies:0},{bodies:-1},{features:3},{volume_mm3:null},{section:'other'}]){
+  const [major,minor]=pin.version.split('.').map(Number);
+  // The checker may already run the next release during a daily upgrade, never an older one.
+  t.extra={version:`${major}.${minor+1}.0`};assert.equal((await gate.check('upgrading',args)).version,`${major}.${minor+1}.0`);
+  for(const x of [{version:'latest'},{version:'0.0.0'},{version:undefined},{sha256:'bad'},{bodies:0},{bodies:-1},{features:3},{volume_mm3:null},{section:'other'}]){
     t.extra=x;await assert.rejects(gate.check('a',args));assert.throws(()=>gate.receipt('a',args));
   }
 });
