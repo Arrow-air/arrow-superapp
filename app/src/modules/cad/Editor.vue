@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, onMounted, onBeforeUnmount } from 'vue';
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
 import { downloadDesktop } from './DesktopTransfer';
-import { cachedDisplay, completeDisplay, rememberDisplay, type ModelMeshes } from './CompareLoader';
-import AssemblyView from './AssemblyView.vue';
-import type { AssemblyContext, WorkingView } from './assembly';
+import { sections, type AssemblyContext } from './assembly';
+import { hasDisplay, rememberDisplay } from './CompareLoader';
 import { downloadJson, parseDesign } from './repository';
 
 const props = defineProps<{
@@ -17,7 +16,7 @@ const props = defineProps<{
   name: string; text: string; mode: 'preview' | 'edit' | 'create'; sample?: boolean;
   save: (text: string, message: string) => Promise<void>;
 }>();
-const emit = defineEmits<{ copy: []; close: []; baseline: [text: string]; inspected: [] }>();
+const emit = defineEmits<{ solo: []; copy: []; close: []; baseline: [text: string]; inspected: [] }>();
 const production = location.origin === 'https://app.arrowair.com';
 const origin = new URL(import.meta.env.VITE_CAD_ORIGIN || 'https://cad-editor.arrowair.com').origin;
 const dialog = ref<HTMLDialogElement>();
@@ -26,6 +25,28 @@ const status = ref('Starting SolidCraft · large first download');
 const error = ref('');
 const message = ref('');
 const syncing = ref(false);
+const outside=ref<''|'assembly'|'other'>('');
+const label=sections.find(s=>s.key===props.assembly?.name)?.label;
+function active(info:{location?:'assembly'|'other'|'section'}) {
+  outside.value=info.location==='assembly'||info.location==='other'?info.location:'';
+  if(outside.value){
+    status.value=outside.value==='assembly'?'Assembly · reference only':'Different document';
+    if(error.value.includes('No finished changes yet.'))error.value='';
+  }
+  return !outside.value;
+}
+async function resume(){
+  if(busy.value||outside.value!=='assembly')return;
+  busy.value=true;error.value='';
+  try{
+    const info=await request('resume');
+    if(!active(info))throw Error('Finish the current edit first.');
+    revision=info.revision;
+    dirty.value=!!info.changed;
+    await refresh();
+  }catch(e){error.value=String(e);}
+  finally{busy.value=false;}
+}
 const ready = ref(false), busy = ref(false), dirty = ref(false);
 const started = ref(false);
 interface Parameter {name: string; expression: string; model: boolean}
@@ -41,7 +62,7 @@ function request(method: string, args: unknown = {}): Promise<any> {
     const wait = window.setTimeout(() => {
       pending.delete(id);
       reject(Error('SolidCraft is still busy. Check the model before trying again.'));
-    }, method==='import' || method==='export' ? 180000 : 45000);
+    }, method==='assembly'?360000:['import','resume','export'].includes(method)?180000:45000);
     pending.set(id, {
       ok: r => { clearTimeout(wait); resolve(r); },
       fail: e => { clearTimeout(wait); reject(e); },
@@ -54,60 +75,20 @@ async function refresh() {
   params.value = inspection.params.filter((p:Parameter) => !p.model);
   status.value = inspection.bodies.length + (inspection.bodies.length === 1 ? ' body · ' : ' bodies · ') + inspection.timeline.length + (inspection.timeline.length === 1 ? ' feature' : ' features');
 }
-// Never import the reference section into the editable document. Only read
-// triangles from the existing bridge. The bridge checks ID + revision before
-// AND after meshing. A transient view is not an export or a saved draft.
-type Snapshot={revision:number;document_id:string};
-const showContext=ref(window.innerWidth>=980);
-const working=shallowRef<WorkingView|undefined>(props.assembly && {
-  name:props.assembly.name,model:cachedDisplay(origin,props.text),note:'Opening working copy…',stale:false
-});
-let refreshDue=false, refreshing=false, generation=0;
-function reference(note:string, stale=false, model?:ModelMeshes){
-  if(working.value && !disposed)
-    working.value={...working.value,model:model||working.value.model,note,stale};
-}
-function changed(){
-  if(!working.value)return;
-  generation++;
-  refreshDue=true;
-  reference('Reference behind · waiting for a finished edit',true);
-}
-async function refreshReference(info?:Snapshot) {
-  if(!working.value || refreshing || !ready.value || busy.value || disposed)return;
-  const id=++generation;
-  refreshDue=false;refreshing=true;
-  reference('Updating reference…');
-  try{
-    const rev=info || await request('revision');
-    const model=await request('display',{revision:rev.revision,document_id:rev.document_id});
-    if(id!==generation || disposed)return;
-    if(!completeDisplay(model))throw Error('Incomplete display');
-    reference('Last finished edit',false,model);
-  }catch{
-    if(id===generation)reference('Reference out of date · finish your feature and refresh',true);
-  }finally{refreshing=false;}
-}
 async function check() {
   if (disposed) return;
   try {
     if (!busy.value && ready.value) {
       const info = await request('revision');
       syncing.value = false;
-      if (info.revision !== revision) {
+      if (!busy.value && active(info) && info.revision !== revision) {
         dirty.value = true;
-        changed();
+        if(error.value.includes('No finished changes yet.'))error.value='';
         await refresh();
         revision = info.revision;
-      }else if(refreshDue && showContext.value){
-        // Skip intermediate revisions while the user is still editing.
-        void refreshReference(info);
       }
     }
-  } catch {
-    if(!syncing.value)changed();
-    syncing.value = true;
-  }
+  } catch { syncing.value = true; }
   if (!disposed) poll = window.setTimeout(check, 1250);
 }
 const side = ref(props.text === props.pair?.before ? 'before' : 'after');
@@ -133,7 +114,7 @@ async function compare(nextSide: 'before'|'after') {
 // The model is already built here. Sample it once instead of asking two new
 // SolidCraft instances to rebuild after saving. A cache miss must not lose a draft.
 async function capture(text:string, rev:{revision:number;document_id:string}) {
-  if(!props.stageOnly || !text.includes('"step_blob"') || cachedDisplay(origin,text))return;
+  if(!props.stageOnly || !text.includes('"step_blob"') || hasDisplay(origin,text))return;
   const previous=status.value;
   status.value='Preparing 3D preview…';
   try {
@@ -153,6 +134,7 @@ async function connect(event: MessageEvent) {
   port.onmessage = ({data}) => {
     const receipt = pending.get(data.id);
     if (!receipt) return;
+    if(data.loading){status.value=String(data.loading);return;}
     pending.delete(data.id);
     if (data.error) receipt.fail(Error(data.error));
     else receipt.ok(data.result);
@@ -160,18 +142,22 @@ async function connect(event: MessageEvent) {
   try {
     error.value = '';
     status.value = 'Rebuilding the model…';
-    if (props.text) {
+    if(props.assembly){
+      const {read,sha,name}=props.assembly;
+      const peer=sections.find(s=>s.key!==name)!;
+      status.value='Loading '+peer.label+' for reference…';
+      const source=await read(peer.key,sha);
+      if(disposed)return;
+      const r=await request('assembly',{section:name,text:props.text,peer:source});
+      if(r.location!=='section')throw Error('The assembly did not open the selected section.');
+    }else if (props.text) {
       const r = await request('import', {text:props.text, name:documentTitle(props.text)});
       if (r.errors) error.value = 'Model opened with ' + r.errors + ' feature errors. Check the timeline.';
     }
     const first = await request('revision');
+    if(props.assembly && first.location!=='section')throw Error('The working section is not active.');
     revision = first.revision;
     if(!error.value) await capture(props.text,first);
-    if(working.value){
-      const model=cachedDisplay(origin,props.text);
-      if(model&&!error.value)reference('Opened working copy',false,model);
-      else reference('Working copy not verified',true);
-    }
     await refresh();
     if (props.practice && !props.text) {
       const baseline = (await request('export')).text;
@@ -183,7 +169,11 @@ async function connect(event: MessageEvent) {
     ready.value = true;
     if(props.mode==='preview' && !error.value) emit('inspected');
     void check();
-  } catch (e) { status.value = 'Could not open this revision'; error.value = String(e); }
+  } catch (e) {
+    status.value=props.assembly?'Assembly unavailable':'Could not open this revision';
+    error.value=props.assembly && String(e).includes('Unknown CAD operation')
+      ? 'This editor supports single sections only.' : String(e);
+  }
 }
 async function apply(p: Parameter, input: HTMLInputElement) {
   if (p.expression === input.value || busy.value) return;
@@ -209,13 +199,14 @@ async function backup() {
   finally { busy.value = false; }
 }
 async function save() {
-  if (!ready.value || busy.value || props.mode === 'preview') return;
+  if (!ready.value || busy.value || outside.value || props.mode === 'preview') return;
   busy.value = true; error.value = '';
   try {
     const doc = await request('export');
     parseDesign(doc.text);
-    if ((props.mode === 'edit' && !doc.dirty && !dirty.value && doc.revision === revision) ||
-        (props.desktopBase && doc.text===props.text))
+    const unchanged=props.assembly ? doc.changed!==true :
+      props.mode==='edit' && !doc.dirty && !dirty.value && doc.revision===revision;
+    if (unchanged || (props.desktopBase && doc.text===props.text))
       throw Error('No finished changes yet. Finish your sketch or feature first.');
     if(doc.errors)throw Error('Resolve the feature errors before reviewing this design.');
     await capture(doc.text,doc);
@@ -255,45 +246,46 @@ onBeforeUnmount(() => {
 <template>
   <dialog ref="dialog" aria-label="SolidCraft workspace" @cancel.prevent="close">
     <header>
-      <strong>{{ name }}</strong>
+      <strong>{{ label || name }}</strong>
       <span class="muted">{{ status }}</span>
       <div class="switch" v-if="pair">
         <button :disabled="busy || !ready" :aria-pressed="side==='before'" @click="compare('before')">Before</button>
         <button :disabled="busy || !ready" :aria-pressed="side==='after'" @click="compare('after')">After</button>
       </div>
       <small v-if="!editable">{{ canCopy ? (dirty ? 'Edits detected · keep them in a copy' : 'Viewing · edit a copy to save changes') : 'Preview · changes are temporary' }}</small>
-      <small v-else>{{ dirty ? 'Uncommitted changes' : 'Manual save' }}</small>
-      <button v-if="assembly" :aria-expanded="showContext" @click="showContext=!showContext">
-        {{showContext?'Hide assembly':'Show assembly'}}
-      </button>
+      <small v-else-if="ready && !outside">{{ dirty ? 'Uncommitted changes' : 'Manual save' }}</small>
       <button v-if="!editable && canCopy" class="primary" :disabled="!ready || busy" @click="emit('copy')">{{ dirty ? 'Keep my edits' : 'Edit a copy' }}</button>
-      <button v-if="editable || stageOnly" :disabled="!ready || busy" @click="backup">{{ desktopBase ? 'Download .sc' : 'Download JSON' }}</button>
+      <button v-if="outside==='assembly'" class="primary" :disabled="busy" @click="resume">Return to {{label}}</button>
+      <button v-if="editable || stageOnly" :disabled="!ready || busy || !!outside" @click="backup">{{ desktopBase ? 'Download .sc' : 'Download JSON' }}</button>
       <button :disabled="busy" @click="close">Close</button>
     </header>
     <small v-if="syncing && !error" role="status">SolidCraft is still working. Finish your sketch and wait for the model to rebuild.</small>
-    <p v-if="error" role="alert">{{ error }}</p>
+    <p v-if="error" role="alert">{{ error }}
+      <button v-if="assembly && !ready" @click="emit('solo')">Open section only</button>
+    </p>
+    <div v-if="outside" class="exercise" role="status">
+      {{outside==='assembly'?'Return to '+label+' to review your changes.':'Finish the other edit and return to the assembly.'}}
+      SolidCraft’s Finish Edit does not save an Arrow draft.
+    </div>
     <div v-if="practice" class="exercise">
       <b>Practice · 1 of 2</b> Set <strong>width</strong> to <strong>96 mm</strong>, press Enter and choose <strong>Review draft</strong>. The starting width is 80 mm.
     </div>
-    <div v-if="editable && ready && params.length" class="parameters">
+    <div v-if="editable && ready && !outside && params.length" class="parameters">
       <label v-for="p in params.slice(0, 8)" :key="p.name">{{ p.name }}
         <input :value="p.expression" :disabled="busy" @keydown.enter="($event.target as HTMLInputElement).blur()"
           @change="apply(p, $event.target as HTMLInputElement)" />
       </label>
       <span class="muted">Enter to apply</span>
     </div>
-    <div class="workspace">
-      <iframe v-if="started" ref="frame" title="SolidCraft bridge" :inert="busy || !ready"
-        referrerpolicy="no-referrer" :src="origin + (production ? '/app-bridge.html' : '/bridge.html') + (sample ? '?sample' : '')" />
-      <AssemblyView v-if="assembly && working" v-show="showContext" :key="assembly.sha" :sha="assembly.sha"
-        :origin="origin" :read="assembly.read" :working="working" @refresh="refreshReference()"/>
-    </div>
+    <iframe v-if="started" ref="frame" title="SolidCraft bridge" :inert="busy || !ready"
+      referrerpolicy="no-referrer" :src="origin + (production ? '/app-bridge.html' : '/bridge.html') + (sample ? '?sample' : '')" />
     <form v-if="editable" @submit.prevent="save">
-      <span v-if="canCopy && mode==='edit'">Finish the sketch, then save a private draft.</span>
+      <span v-if="assembly">Draft: {{label}} only.</span>
+      <span v-else-if="canCopy && mode==='edit'">Finish the sketch, then save a private draft.</span>
       <input v-if="mode === 'edit'" v-model="message" maxlength="160" aria-label="Commit message" placeholder="Describe your change" required />
       <span v-else-if="stageOnly">Local draft · nothing is sent to GitHub yet.</span>
       <span v-else>New public design · only publish files you can share.</span>
-      <button class="primary" :disabled="busy || !ready || (mode === 'edit' && !message.trim())">
+      <button class="primary" :disabled="busy || !ready || !!outside || (mode === 'edit' && !message.trim())">
         {{ stageOnly ? 'Review draft' : mode === 'edit' ? 'Commit to branch' : 'Publish design' }}
       </button>
     </form>
@@ -310,13 +302,7 @@ header,form,.parameters {padding:10px 16px;flex-wrap:wrap}
 header > button:first-of-type,form button {margin-left:auto}
 header strong {max-width:45vw;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 small {color:var(--accent-text);font-size:12px}
-.workspace {display:flex;flex:1;min-height:0}
-iframe {flex:1;min-width:0;min-height:0;width:100%;border:0}
-@media(max-width:820px){
-  .workspace {flex-direction:column}
-  header,form,.parameters {gap:6px;padding:6px 8px;font-size:12px}
-  header button,form button {padding:5px 7px}
-}
+iframe {flex:1;min-height:0;width:100%;border:0}
 .parameters {background:var(--surface-header);padding-block:6px;max-height:21vh;overflow:auto}
 label {gap:6px}
 input,button {border:1px solid var(--border);background:var(--surface);font:inherit;color:inherit;padding:7px 12px;border-radius:8px}

@@ -36,3 +36,40 @@ test('refuse arbitrary references before fetching, reject damaged public objects
   await assert.rejects(verify(new Uint8Array(20),hash),/size/);
   await assert.rejects(verify(new Uint8Array(2883878),hash),/checksum/);
 });
+
+const active=()=>{
+  const code=extract('const objects =','let port;');
+  return runInNewContext(code+ `;({
+    sections,validateSource,position,assertTarget,resumeSection,
+    setContext(c){context=c;}
+  })`,{crypto:webcrypto,TextEncoder,TextDecoder,Blob});
+};
+test('native assembly rejects swapped sources, extra imports and links before opening a file',()=>{
+  const {validateSource,sections}=active();
+  const feature={type:'import',step_blob:'blobs/'+sections.frame.hash+'.step'};
+  const doc={format:'solidcraft/92',features:[feature]};
+  const check=(d,section=sections.frame)=>validateSource(JSON.stringify(d),section);
+  check(doc);
+  assert.throws(()=>check(doc,sections['mounts-and-guides']),/single published import/);
+  assert.throws(()=>check({...doc,features:[feature,feature]}),/single published import/);
+  assert.throws(()=>check({...doc,links:{1:{file:'different.sc'}}}),/single published import/);
+});
+test('native assembly never exports the parent or another document after Finish Edit',async()=>{
+  const {position,assertTarget,setContext,resumeSection}=active();
+  const ctx={child:'edit',root:'root',label:'Frame',path:'Frame-test.sc',component:2,occurrence:4};
+  setContext(ctx);
+  let document_id='edit';
+  const app={request:async()=>({document_id}),execute:async c=>{
+    if(c==='component.edit_in_place'){document_id='wrong';return {};}
+    return {active_document_id:document_id,documents:[{active:true,document_id,path:'another.sc'}]};
+  }};
+  assert.equal((await position(app)).location,'section');
+  assertTarget(await position(app));
+  document_id='root';
+  assert.equal((await position(app)).location,'assembly');
+  assert.throws(()=>assertTarget({document_id}),/Return to Frame/);
+  await assert.rejects(resumeSection(app),/original link/);
+  assert.equal((await position(app)).location,'other');
+  assert.throws(()=>assertTarget({document_id}),/Return to Frame/);
+  assert.equal(ctx.child,'edit');
+});

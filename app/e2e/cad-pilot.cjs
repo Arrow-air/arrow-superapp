@@ -27,6 +27,8 @@ async function run(){
         if(!url.pathname.startsWith('/api/cad/github/'))return r.continue();
         const data=q.postDataJSON();
         switch(url.pathname.split('/').pop()){
+          case 'read':return r.fulfill({json:{sha:base_sha,document:JSON.stringify({format:'solidcraft/92',params:[],
+              features:[{type:'import',step_blob:'blobs/c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286.step'}]})}});
           case 'list':return r.fulfill({json:{repo,base_sha,pulls:[],designs:[{name,path:'cad/solidcraft/frame.json'}]}});
           case 'session':return r.fulfill({json:{configured:true,dual:true,pilot:true,login:mode==='managed'?null:'dev'}});
           case 'publish-options':return r.fulfill({json:{managed:mode==='managed'?'ready':'restricted',pilot:true,

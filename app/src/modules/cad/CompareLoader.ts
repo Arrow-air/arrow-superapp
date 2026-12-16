@@ -21,15 +21,10 @@ function keyFor(origin:string,text:string) { return origin+'\0'+text; }
 export function hasDisplay(origin:string,text:string) {
   return recent.has(keyFor(origin,text));
 }
-export function cachedDisplay(origin:string,text:string) {
-  return recent.get(keyFor(origin,text));
-}
-export function completeDisplay(model:ModelMeshes) {
-  return Number.isSafeInteger(model?.count) && model.count>=1 && model.count<=4096 &&
-    Array.isArray(model.bodies) && model.count===model.bodies.length && model.bodies.every(b=>valid(b)&&!b.error);
-}
 export function rememberDisplay(origin:string,text:string,model:ModelMeshes) {
-  if (!text.includes('"step_blob"') || !completeDisplay(model))return;
+  if (!text.includes('"step_blob"') || !Number.isSafeInteger(model?.count) ||
+      model.count<1 || model.count>4096 || !Array.isArray(model.bodies) ||
+      model.count!==model.bodies.length || model.bodies.some(b=>!valid(b)||b.error)) return;
   const key=keyFor(origin,text);
   recent.delete(key);
   recent.set(key,model);

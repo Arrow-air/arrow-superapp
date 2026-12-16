@@ -7,7 +7,6 @@ import CadGuide from './CadGuide.vue';
 import { clearDisplays } from './CompareLoader';
 import DesignCompare from './DesignCompare.vue';
 import Editor from './Editor.vue';
-import QuickView from './QuickView.vue';
 import AssemblyView from './AssemblyView.vue';
 import { isSection, sections as pt15, type AssemblyContext } from './assembly';
 import { parts } from './DesktopFile';
@@ -23,7 +22,7 @@ import Icon from '../../frame/Icon.vue';
 // One local draft per project, kept in this browser (GitDraft.ts) through reloads and GitHub
 // sign-in. Publishing, comments and reviews each need an explicit, confirmed click.
 interface Draft { repo:string; name:string; before:string|null; document:string; title:string; body:string; base_sha:string; summary:boolean }
-interface Frame { practice?:boolean; name:string; text:string; mode:'create'|'edit'|'preview'; sample?:boolean; base?:string; pair?:{before:string;after:string} }
+interface Frame { solo?:boolean; practice?:boolean; name:string; text:string; mode:'create'|'edit'|'preview'; sample?:boolean; base?:string; pair?:{before:string;after:string} }
 type Base = {state:'movable'|'conflict'; main:string; reason:string};
 
 const route=useRoute();
@@ -40,19 +39,14 @@ const saved=ref<'saved'|'memory'|''>(''), savedAt=ref(0), restored=ref(false);
 const base=ref<Base>();
 const published=ref<Pull>();
 const frame=ref<Frame>();
-const quick=ref<{name:string;text:string;base:string}>();
-const assemblyAvailable=computed(()=>caribou && pt15.every(s=>index.value?.designs.some(d=>d.name===s.key)));
+const publishedSections=computed(()=>caribou
+  ? pt15.filter(s=>index.value?.designs.some(d=>d.name===s.key)).map(s=>s.key) : []);
 const context=computed<AssemblyContext|undefined>(()=>{
   const f=frame.value;
-  if(!assemblyAvailable.value || route.query.pr || !f?.base || f.practice || !isSection(f.name))return;
+  if(publishedSections.value.length!==pt15.length || route.query.pr || !f?.base || f.solo || f.practice || !isSection(f.name))return;
   return {name:f.name,sha:f.base,read:readSection};
 });
 const editorOrigin=new URL(import.meta.env.VITE_CAD_ORIGIN || 'https://cad-editor.arrowair.com').origin;
-function fullEditor(edit:boolean){
-  if(!quick.value || (edit && (draft.value || !restoredDraftChecked.value)))return;
-  frame.value={...quick.value,mode:edit?'edit':'preview'};
-  quick.value=undefined;
-}
 const inspected=ref('');
 const exercise=ref<{before:string;after:string}>(), sampleBase=ref('');
 const exerciseVersion=ref(0), draftVersion=ref(0);
@@ -90,7 +84,7 @@ const description=computed(()=>!draft.value ? '' : draft.value.summary && notice
   (draft.value.body.trim() ? draft.value.body.trim()+'\n\n' : '')+notice.value : draft.value.body);
 const editor=computed(()=>{
   if(!frame.value)return;
-  const {base:_,...props}=frame.value;
+  const {base:_,solo:__,...props}=frame.value;
   return props;
 });
 const publishable=computed(()=>!!index.value && !draftOnly.value && !auth.value?.reviewer && !conflict.value && saved.value==='saved' && !!draft.value && (!!auth.value?.login||!!auth.value?.dual) && !base.value && !!draft.value.title &&
@@ -231,7 +225,6 @@ function edit(slug:string,preview:boolean) {
     const sha=index.value!.base_sha;
     const document=caribou ? await readSection(slug,sha) : await readAt(slug,sha);
     parseDesign(document);
-    if(caribou&&preview&&!assemblyAvailable.value){quick.value={name:slug,text:document,base:sha};return;}
     frame.value={name:slug,text:document,mode:preview?'preview':'edit',base:sha};
   });
 }
@@ -417,9 +410,10 @@ watch(()=>route.query.pr,load,{immediate:true});
     <p class="error" role="alert" v-if="error">{{ error }}</p>
     <p v-if="candidate" class="banner"><a href="https://github.com/Arrow-air/project-caribou/pull/76" target="_blank" rel="noopener">Baseline under review ↗</a> · Explore and draft now. This preview does not create branches or publish changes.</p>
     <p v-if="busy && !transfer" role="status">Contacting GitHub…</p>
-    <AssemblyView v-if="index && assemblyAvailable && !route.query.pr && !draft && !exercise && !published" class="overview" :key="index.base_sha" :sha="index.base_sha"
+    <AssemblyView v-if="index && publishedSections.length && !route.query.pr && !draft && !exercise && !published" class="overview"
+        :key="index.base_sha+':'+publishedSections.join(',')" :names="publishedSections" :sha="index.base_sha"
         :candidate="candidate" :origin="editorOrigin" :read="readSection" :disabled="busy||!restoredDraftChecked"
-        @edit="edit($event,false)" @inspect="edit($event,true)" @download="download"/>
+        @edit="edit($event,false)" @download="download"/>
     <CadGuide v-if="!exercise && !published" :key="route.query.pr?'review':draft?'draft':'start'"
       :mode="route.query.pr?'review':draft?'draft':'start'" :draft-only="draftOnly" :can-practice="!route.query.pr && !draft"
       :ready="restoredDraftChecked && !busy" @practice="practice"/>
@@ -515,25 +509,23 @@ watch(()=>route.query.pr,load,{immediate:true});
     <div v-else-if="index" class="layout">
       <div class="content">
         <article class="box">
-          <template v-if="!assemblyAvailable">
-          <code>{{ candidate ? 'Review' : 'main' }} / {{ short(index.base_sha) }}</code>
-          <h2>{{ caribou ? 'Caribou PT1.5 · CAD beta' : 'SolidCraft designs' }}</h2>
-          <p v-if="caribou" class="intro">Drafts are saved only in this browser when you choose <b>Review draft</b>. Choose <b>Edit a copy</b> to work in your browser, or <b>Download .sc</b> for SolidCraft desktop. The original stays unchanged.</p>
-          <p v-if="caribou">Only published sections are shown. Fusion history is not included. Material labels are unverified. Not a manufacturing release.</p>
-          <p v-if="!index.designs.length">No designs under <code>{{ cadFolder(project) }}</code> yet. Existing build123d sources stay in place.</p>
-          <div class="row design" v-for="d of index.designs" :key="d.name">
-            <strong class="grow">{{ caribou ? sections[d.name] || d.name : d.name }}</strong>
-            <div class="row section-actions">
-              <button :disabled="busy || !restoredDraftChecked" @click="edit(d.name,true)">View 3D</button>
-              <button :disabled="busy || !restoredDraftChecked" @click="edit(d.name,false)">Edit a copy</button>
-              <button v-if="caribou" type="button" :disabled="busy || !restoredDraftChecked" :aria-label="'Download .sc · '+sections[d.name]" @click="download(d.name)">Download .sc</button>
+          <template v-if="!caribou">
+            <code>main / {{ short(index.base_sha) }}</code>
+            <h2>SolidCraft designs</h2>
+            <p v-if="!index.designs.length">No designs under <code>{{ cadFolder(project) }}</code> yet. Existing build123d sources stay in place.</p>
+            <div class="row design" v-for="d of index.designs" :key="d.name">
+              <strong class="grow">{{d.name}}</strong>
+              <div class="row section-actions">
+                <button :disabled="busy || !restoredDraftChecked" @click="edit(d.name,true)">View 3D</button>
+                <button :disabled="busy || !restoredDraftChecked" @click="edit(d.name,false)">Edit a copy</button>
+              </div>
             </div>
-          </div>
           </template>
+          <p v-else-if="!publishedSections.length">No public Caribou sections are available yet.</p>
           <template v-else>
             <h3>Working on Caribou PT1.5</h3>
-            <p class="intro">Select a section and choose <b>Edit a copy</b>. Only that section goes into your draft. Choose <b>Review draft</b> to save it in this browser.</p>
-            <p>Frame and mounts only. No Fusion history. Materials are unverified. Not a manufacturing release.</p>
+            <p class="intro">Select a part or section and choose <b>Edit a copy</b>. <template v-if="publishedSections.length>1">The other section stays visible for reference. </template> Choose <b>Review draft</b> to save just your section in this browser.</p>
+            <p>Only published sections are shown. No Fusion history. Materials are unverified. Not a manufacturing release.</p>
           </template>
           <div v-if="caribou" class="desktop">
             <div><strong>Working in SolidCraft desktop?</strong>
@@ -564,10 +556,8 @@ watch(()=>route.query.pr,load,{immediate:true});
         <RouterLink v-if="Number(pr)>0" :to="url(Number(pr))">Open #{{ pr }} →</RouterLink>
       </aside>
     </div>
-    <QuickView v-if="quick" :name="quick.name" :label="sections[quick.name] || quick.name" :text="quick.text"
-      :sha="quick.base" :origin="editorOrigin" :editable="!draft && restoredDraftChecked"
-      @close="quick=undefined" @open="fullEditor"/>
-    <Editor v-if="editor" v-bind="editor" :assembly="context" stage-only :desktop-base="caribou ? frame?.base || review?.head_sha : undefined" :can-copy="canCopy" @copy="keepPreview" :save="stage" @baseline="sampleBase=$event" @inspected="review && (inspected=review.head_sha)" @close="frame=undefined"/>
+    <Editor v-if="editor" :key="frame?.solo?'solo':'standard'" v-bind="editor" :assembly="context"
+      @solo="frame && (frame.solo=true)" stage-only :desktop-base="caribou ? frame?.base || review?.head_sha : undefined" :can-copy="canCopy" @copy="keepPreview" :save="stage" @baseline="sampleBase=$event" @inspected="review && (inspected=review.head_sha)" @close="frame=undefined"/>
   </section>
 </template>
 <style scoped src="./cad.css"></style>

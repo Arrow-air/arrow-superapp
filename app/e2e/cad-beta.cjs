@@ -27,6 +27,8 @@ async function run(){
       const {number}=q.postDataJSON();
       switch(u.pathname.split('/').pop()){
         case 'session':return r.fulfill({json:{configured:false,login:null}});
+        case 'read':return r.fulfill({json:{sha:base_sha,document:JSON.stringify({format:'solidcraft/92',params:[],
+              features:[{type:'import',step_blob:'blobs/c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286.step'}]})}});
         case 'list':return r.fulfill({json:{repo,base_sha,designs:[{name,path:'pt1.5/cad/solidcraft/frame.json'}],pulls:[]}});
         case 'review':
           if(number===71)await delayed;
@@ -42,6 +44,7 @@ async function run(){
       p.on('pageerror',e=>issues.push(e.message));
       await p.goto(site+'/#'+route,{waitUntil:'domcontentloaded'});
       await p.waitForSelector('.design, .compose');
+      assert.equal(await button(p,'View 3D').count(),0);
       return p;
     }
     const a=await open();

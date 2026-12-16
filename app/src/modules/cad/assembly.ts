@@ -1,5 +1,3 @@
-import type { ModelMeshes } from './CompareLoader';
-
 // Only these public PT1.5 sections share this reference frame. Never infer
 // additional sections from arbitrary paths, forks or private import names.
 export const sections=[
@@ -12,4 +10,3 @@ export function isSection(name:string):name is Section {
   return sections.some(s=>s.key===name);
 }
 export type AssemblyContext={sha:string; read:ReadSection; name:Section};
-export type WorkingView = {name:Section; model?:ModelMeshes; note:string; stale:boolean};
