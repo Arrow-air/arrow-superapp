@@ -28,6 +28,15 @@ const message = ref('');
 const syncing = ref(false);
 const outside=ref<''|'assembly'|'other'>('');
 const label=sections.find(s=>s.key===props.assembly?.name)?.label;
+// Caribou sections start by importing a hashed STEP file, and SolidCraft marks
+// that first timeline step with a tolerance warning from the original export.
+function importsStep(text:string) {
+  try {
+    const first=JSON.parse(text)?.features?.[0];
+    return first?.type==='import' && /^blobs\/[0-9a-f]{64}\.step$/.test(first.step_blob);
+  } catch { return false; }
+}
+const stepNote=ref(!props.practice && importsStep(props.text));
 function active(info:{location?:'assembly'|'other'|'section'}) {
   if(props.viewer){
     outside.value=info.location==='assembly'?'':'other';
@@ -63,6 +72,7 @@ async function startEditor(){
     status.value='Checking airframe revision…';
     try{
       items=await Promise.all(names.map(async key=>({key,text:await read(key,sha)})));
+      stepNote.value=items.some(i=>importsStep(i.text));
       airframe.value=await airframeCache(items);
     }catch(e){
       if(!disposed){status.value='Assembly unavailable';error.value=String(e);}
@@ -313,6 +323,7 @@ onBeforeUnmount(() => {
       {{outside==='assembly'?'Return to '+label+' to review your changes.':'Finish the other edit and return to the assembly.'}}
       SolidCraft’s Finish Edit does not save an Arrow draft.
     </div>
+    <div v-else-if="stepNote" class="exercise quiet">The ⚠ on the first timeline step is SolidCraft noting tolerances in the original STEP export. It doesn't change the model.</div>
     <div v-if="practice" class="exercise">
       <b>Practice · 1 of 2</b> Set <strong>width</strong> to <strong>96 mm</strong>, press Enter and choose <strong>Review draft</strong>. The starting width is 80 mm.
     </div>
@@ -323,8 +334,9 @@ onBeforeUnmount(() => {
       </label>
       <span class="muted">Enter to apply</span>
     </div>
+    <!-- SolidCraft reads 3D mice through the Gamepad API and detects pens through WebHID. -->
     <iframe v-if="started" :key="airframe" ref="frame" title="SolidCraft bridge" :inert="busy || !ready"
-      referrerpolicy="no-referrer" :src="origin + (production ? '/app-bridge.html' : '/bridge.html') + (airframe ? '?airframe='+airframe : sample ? '?sample' : '')" />
+      allow="hid; gamepad" referrerpolicy="no-referrer" :src="origin + (production ? '/app-bridge.html' : '/bridge.html') + (airframe ? '?airframe='+airframe : sample ? '?sample' : '')" />
     <form v-if="editable" @submit.prevent="save">
       <span v-if="assembly">Draft: {{label}} only.</span>
       <span v-else-if="canCopy && mode==='edit'">Finish the sketch, then save a private draft.</span>
@@ -339,6 +351,7 @@ onBeforeUnmount(() => {
 </template>
 <style scoped>
 .exercise{padding:9px 14px;color:var(--fg);background:var(--indigo-a3);font-size:13px;line-height:1.45}.exercise b{margin-right:10px;color:var(--accent-text)}
+.exercise.quiet {padding-block:6px;color:var(--fg-2);background:var(--surface-header);font-size:12px}
 dialog { position:fixed; inset:0; height:100dvh; width:100vw; margin:0; max-width:none; max-height:none; padding:0; border:none; color:var(--fg); background:var(--surface); }
 dialog[open] {display:flex;flex-direction:column}
 header,form,.parameters,label {display:flex;align-items:center;gap:12px}

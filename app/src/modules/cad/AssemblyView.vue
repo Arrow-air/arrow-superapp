@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { CompareScene } from './CompareScene';
 import { publicDisplay, readMeshes, type ModelMeshes } from './CompareLoader';
 import { isSection, sections, type ReadSection, type Section } from './assembly';
+import { posterFor } from './posters';
 
 const props = defineProps<{
   sha:string; origin:string; read:ReadSection; disabled?:boolean;
@@ -12,12 +13,24 @@ const emit = defineEmits<{open:[]; edit:[key:Section]; download:[key:Section]}>(
 const root=ref<HTMLElement>(), stage=ref<HTMLElement>(), readers=ref<HTMLElement>();
 const selected=ref<Section>(), picked=ref(''), expanded=ref(false);
 const active=computed(()=>sections.find(s=>s.key===selected.value));
-const layers=ref(sections.filter(s=>props.names.includes(s.key)).map(s=>({...s, visible:true, names:[] as string[], note:'Loading…', loading:true})));
+const layers=ref(sections.filter(s=>props.names.includes(s.key)).map(s=>({...s, visible:true, names:[] as string[], note:'Loading…', loading:true, bytes:0})));
 const shown=computed(()=>layers.value.reduce((n,l)=>n+(l.visible?l.names.length:0),0));
 const total=layers.value.length;
 const ready=computed(()=>layers.value.filter(l=>!l.note).length);
 const isolated=computed(()=>layers.value.filter(l=>l.visible).length===1);
 const failure=ref(''), manual=ref(false);
+// A still picture of this exact revision while the 3D loads (posters.ts), until
+// someone changes what is shown.
+const poster=ref(''), touched=ref(false);
+const posterShown=computed(()=>
+  !!poster.value && !touched.value && !failure.value && layers.value.some(l=>l.loading));
+// What is loading now, with its download size once the revision is matched.
+const megabytes=(bytes:number)=>(bytes/1e6).toFixed(1)+' MB';
+const progress=computed(()=>{
+  const l=layers.value.find(l=>l.loading);
+  if(!l)return '';
+  return 'Loading '+l.label.toLowerCase()+(l.bytes ? ' · '+megabytes(l.bytes) : '…');
+});
 const controller=new AbortController(), signal=controller.signal;
 let scene:CompareScene|undefined, down:{x:number;y:number;id:number}|undefined;
 type Layer = typeof layers.value[number];
@@ -31,6 +44,7 @@ function select(key:Section,name=''){
   if(isolated.value && !layer.visible)for(const l of layers.value)l.visible=false;
   layer.visible=true;
   selected.value=key; picked.value=name;
+  touched.value=true;
   paint();
 }
 function reset(){
@@ -41,11 +55,13 @@ function reset(){
 function isolate(){
   if(!selected.value)return;
   for(const l of layers.value)l.visible=l.key===selected.value;
+  touched.value=true;
   paint();
 }
 function toggle(layer:Layer){
   layer.visible=!layer.visible;
   if(!layer.visible && selected.value===layer.key){selected.value=undefined;picked.value='';}
+  touched.value=true;
   paint();
 }
 function start(e:PointerEvent){
@@ -71,21 +87,50 @@ function install(l:Layer,model:ModelMeshes){
   paint();
   if(first)scene.fit();
 }
-async function load(l:Layer,build=false){
+async function load(l:Layer,build=false,source?:Promise<string>){
   // Never rebuild a missing preview in SolidCraft without a user action.
   if(!scene||signal.aborted)return;
-  l.loading=true;l.note='Loading…';
+  l.loading=true;l.note='Loading…';l.bytes=0;
   if(build)manual.value=true;
   try{
-    const text=await props.read(l.key,props.sha);
+    const text=await (source||props.read(l.key,props.sha));
     if(signal.aborted)return;
+    const sized=(bytes:number)=>{
+      l.bytes=bytes;
+      l.note='Loading · '+megabytes(bytes);
+    };
     const model=build ? await readMeshes({origin:props.origin,part:l.key,base:props.sha,draft:'',
       expected:0,label:l.label,document:text,host:readers.value!,signal,progress:t=>l.note=t})
-      : await publicDisplay(props.origin,text,signal,l.key);
+      : await publicDisplay(props.origin,text,signal,l.key,sized);
     if(model)install(l,model);
     else l.note='No verified preview';
   }catch{l.note='Preview unavailable';}
   finally{l.loading=false;if(build)manual.value=false;}
+}
+
+// The first view. Start reading every section's source (small JSON) at once,
+// then load the frame's display before the sections that attach to it, so
+// nothing appears floating in empty space. Retry and Build preview are not held.
+async function firstView(){
+  const sources=new Map(layers.value.map(l=>[l.key,props.read(l.key,props.sha)]));
+  // Each section reports its own failure when its turn comes.
+  for(const source of sources.values())source.catch(()=>{});
+  void findPoster(sources);
+  const frame=layers.value.find(l=>l.key==='frame');
+  const rest=layers.value.filter(l=>l!==frame);
+  if(frame){
+    for(const l of rest)l.note='Waiting for the frame';
+    await load(frame,false,sources.get(frame.key));
+  }
+  await Promise.all(rest.map(l=>load(l,false,sources.get(l.key))));
+}
+async function findPoster(sources:Map<Section,Promise<string>>){
+  try{
+    const items=await Promise.all([...sources].map(async([key,text])=>({key,text:await text})));
+    const url=await posterFor(items);
+    // Too late once the 3D has started to appear: never cover it again.
+    if(url && !signal.aborted && !layers.value.some(l=>l.names.length))poster.value=url;
+  }catch{ /* The picture is optional; the 3D view loads either way. */ }
 }
 async function expand(){
   try{
@@ -109,7 +154,7 @@ onMounted(()=>{
   try{scene=new CompareScene(stage.value!);}
   catch{failure.value='3D needs WebGL. You can still select a section.';return;}
   document.addEventListener('fullscreenchange',fullscreen);
-  for(const layer of layers.value)void load(layer);
+  void firstView();
 });
 onBeforeUnmount(()=>{
   controller.abort();scene?.dispose();
@@ -179,7 +224,10 @@ onBeforeUnmount(()=>{
       <div class="viewport">
         <div ref="stage" class="stage" aria-label="Drag to orbit, scroll to zoom, select a part to highlight it"
           @pointerdown="start" @pointerup="pick" @pointercancel="down=undefined"></div>
-        <span class="overlay" v-if="failure||!shown">{{failure||(ready===total?'All parts hidden':layers.some(l=>l.loading)?'Loading assembly…':'No visible preview')}}</span>
+        <img v-if="posterShown" class="poster" :src="poster" draggable="false" @error="poster=''"
+          alt="Caribou PT1.5 at this revision, a still image while the 3D view loads">
+        <span v-if="posterShown" class="hint">Still image · {{progress}}</span>
+        <span v-else-if="failure||!shown" class="overlay">{{failure||(ready===total?'All parts hidden':progress||'No visible preview')}}</span>
         <span v-else class="hint">{{picked||'Drag to orbit · Scroll to zoom'}}</span>
       </div>
     </div>
@@ -233,6 +281,7 @@ summary,.notice {padding:6px 4px 6px 12px;color:#aebbce;font-size:12px;cursor:po
 .stage :deep(canvas) {display:block;width:100%;height:100%}
 .overlay,.hint {position:absolute;pointer-events:none;left:50%;transform:translateX(-50%);width:max-content;max-width:96%;text-align:center;background:#141922d9;padding:3px 8px;border-radius:6px}
 .overlay {top:40%}
+.poster {position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#262b34;user-select:none}
 .hint {bottom:4px;font-size:12px;color:#d6e0ef;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .readers {position:absolute;left:-9000px;width:1px;height:1px;pointer-events:none;overflow:hidden}
 .assembly:fullscreen {border:none;border-radius:0;width:100vw;height:100dvh;overflow:auto}

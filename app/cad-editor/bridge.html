@@ -3,7 +3,8 @@
 <meta name="referrer" content="no-referrer">
 <title>Arrow · SolidCraft</title>
 <style>body{margin:0}iframe{display:block;width:100vw;height:100vh;border:0}</style>
-<iframe title="SolidCraft" allow="fullscreen"></iframe>
+<!-- SolidCraft reads 3D mice through the Gamepad API and detects pens through WebHID. -->
+<iframe title="SolidCraft" allow="fullscreen; hid; gamepad"></iframe>
 <script type="module">
 // Serve only on the isolated CAD origin. The inner frame is the stock app;
 // no Arrow accounts, credentials, storage keys or general command proxy here.

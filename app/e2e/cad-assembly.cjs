@@ -2,7 +2,21 @@
 // stub the two cross-origin bridge protocols, never load a CAD engine or use an account.
 const {chromium}=require('playwright-core');
 const {createServer}=require('node:http');
+const {readFileSync}=require('node:fs');
 const assert=require('node:assert/strict');
+const realBridge=readFileSync(__dirname+'/../cad-editor/bridge.html','utf8');
+const stepNote='The ⚠ on the first timeline step is SolidCraft noting tolerances in the original STEP export. '+
+  "It doesn't change the model.";
+// Polls a condition in this process (route handlers run here, not in the page).
+async function until(ok){
+  for(let i=0;i<200 && !ok();i++)await new Promise(r=>setTimeout(r,25));
+  assert(ok());
+}
+// Whether a frame may use WebHID (SolidCraft's pen detection) and the Gamepad API (its 3D mouse).
+const inputs=f=>f.evaluate(async()=>[
+  await navigator.hid.getDevices().then(()=>'hid',e=>e.name),
+  (()=>{try{navigator.getGamepads();return 'gamepad';}catch(e){return e.name;}})(),
+]);
 const hashes={
   frame:'c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286',
   'mounts-and-guides':'4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106'
@@ -59,9 +73,10 @@ async function run(){
     const p=await browser.newPage({viewport:{width:1340,height:860}});
     p.setDefaultTimeout(11000);
     const errors=[],reads=[],bridges=[];
-    let sha=base, bad=true, offline=false;
+    let sha=base, bad=true, offline=false, real=false, releaseFrame;
+    const frameHeld=new Promise(r=>releaseFrame=r);
     p.on('pageerror',e=>errors.push(e.message));
-    await p.route('**/*',r=>{
+    await p.route('**/*',async r=>{
       const req=r.request(),u=new URL(req.url());
       if(u.origin===site && u.pathname.startsWith('/api/cad/github/')){
         const a=u.pathname.split('/').pop(),q=req.postDataJSON();
@@ -70,12 +85,19 @@ async function run(){
           designs:names.map(name=>({name,path:'pt1.5/cad/solidcraft/'+name+'.json'}))}});
         if(a==='read'){
           reads.push([q.name,q.sha]);
+          // The first frame read waits until the test has seen the loading order.
+          if(q.name==='frame')await frameHeld;
           if(offline && q.name===names[0])return r.fulfill({status:503,json:{error:'Reference unavailable'}});
           return r.fulfill({json:{sha:bad&&q.name==='frame'?newer:q.sha,document:documentFor(bad?'frame':q.name)}});
         }
         errors.push(a);return r.abort();
       }
       if(u.origin===site)return r.continue();
+      if(u.hostname==='cad-editor.arrowair.com' && u.pathname==='/bridge.html' && real)
+        return r.fulfill({contentType:'text/html',body:realBridge});
+      // SolidCraft's own page inside the real bridge: an empty stand-in.
+      if(u.hostname==='cad-editor.arrowair.com' && u.pathname==='/' && u.searchParams.get('embed')==='editor')
+        return r.fulfill({contentType:'text/html',body:'<!doctype html><title>SolidCraft</title>'});
       if(u.hostname==='cad-editor.arrowair.com' && u.pathname==='/bridge.html'){
         const mesh=u.searchParams.get('mesh')==='inline';
         bridges.push(mesh?'reader':'editor');
@@ -86,10 +108,33 @@ async function run(){
     });
     await p.goto(site+'/#/caribou/overview/cad',{waitUntil:'domcontentloaded'});
     const card=p.getByLabel('Caribou assembly',{exact:true}), layers=card.locator('.layer');
+    // Frame first: both sources are read at once, the other section waits for the
+    // frame, and the view says what is loading. No picture for an unknown revision.
+    await card.locator('.overlay').filter({hasText:/^Loading frame…$/}).waitFor();
+    await until(()=>reads.length===2);
+    assert.deepEqual(reads.map(([n])=>n).sort(),[...names].sort());
+    await layers.nth(1).getByText('Waiting for the frame',{exact:true}).waitFor();
+    assert.equal(await card.locator('.poster').count(),0);
+    releaseFrame();
     await card.getByText('Preview unavailable',{exact:false}).last().waitFor();
     await button(card,'Retry').nth(1).waitFor();
     assert.equal(await card.getByText(/Preview unavailable/).count(),2);
     assert.deepEqual(bridges,[]);
+    // 3D mice and pens: the real bridge passes hid and gamepad on to SolidCraft's frame.
+    // The practice plate imports no STEP file, so it has no tolerance note.
+    real=true;
+    await button(p,'Practice on a sample plate →').click();
+    const practice=p.getByRole('dialog',{name:'SolidCraft workspace'});
+    await practice.waitFor();
+    assert.equal(await practice.locator('iframe').getAttribute('allow'),'hid; gamepad');
+    await until(()=>p.frames().some(f=>f.url().includes('embed=editor')));
+    for(const f of p.frames().filter(f=>f.url().includes('cad-editor.arrowair.com')))
+      assert.deepEqual(await inputs(f),['hid','gamepad'],f.url());
+    const bridge=p.frames().find(f=>f.url().includes('/bridge.html?sample'));
+    assert.equal(await bridge.evaluate(()=>document.querySelector('iframe').getAttribute('allow')),'fullscreen; hid; gamepad');
+    assert.equal(await practice.getByText(stepNote).count(),0);
+    await button(practice,'Close').click();await practice.waitFor({state:'hidden'});
+    real=false;
     bad=false;
     for(let i=0;i<2;i++){
       const l=layers.nth(i);
@@ -111,8 +156,10 @@ async function run(){
     assert(await open.isVisible());
     assert.deepEqual(bridges,['reader','reader']);
     await open.click();await dlg.getByText(/1 body ·/).waitFor();
+    await dlg.getByText(stepNote,{exact:true}).waitFor();
     const viewer=p.frames().find(f=>f.url().includes('/bridge.html'));
     assert.deepEqual(await viewer.evaluate(()=>window.sections),names.map(k=>[k,k]));
+    assert.deepEqual(await inputs(viewer),['hid','gamepad']);
     assert.equal(await button(dlg,'Review draft').count(),0);
     assert.equal(await button(dlg,'Edit a copy').count(),0);
     assert.equal(await button(dlg,'Download .sc').count(),0);
@@ -132,6 +179,7 @@ async function run(){
     assert.equal(reads.length,4);assert(reads.every(([n,s])=>names.includes(n)&&s===base));
     await button(card,'Edit a copy').click();
     await dlg.getByText(/1 body ·/).waitFor();
+    await dlg.getByText(stepNote,{exact:true}).waitFor();
     assert.equal(await dlg.getByLabel('Assembly reference',{exact:true}).count(),0);
     assert.equal(await dlg.locator('iframe').count(),1);
     const f=p.frames().find(f=>f.url().includes('/bridge.html'));
@@ -172,7 +220,8 @@ async function run(){
     assert.equal(await solo.evaluate(()=>window.opened),names[1]);
     assert.equal(await solo.evaluate(()=>window.peer),undefined);
     assert.deepEqual(errors,[]);
-    console.log('PASS inline assembly: no extra viewer, wrong revisions, manual build, Finish Edit, isolated save, pinned draft reference');
+    console.log('PASS inline assembly: frame first, no extra viewer, wrong revisions, manual build, Finish Edit, isolated save, '+
+      'pinned draft reference, STEP note, hid and gamepad delegated');
   }finally{await browser.close();web.closeAllConnections();web.close();}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});
