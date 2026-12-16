@@ -255,10 +255,16 @@ def ci(base, head):
         root = Path(td)
         install(root)
         for name in SECTIONS:
-            raw = snapshot(head, name)
-            before = snapshot(base, name, allow_missing=name == "landing-gear")
+            # The landing gear is published separately; until it is on main, PRs without it are fine.
+            optional = name == "landing-gear"
+            raw = snapshot(head, name, allow_missing=optional)
+            before = snapshot(base, name, allow_missing=optional)
+            if raw is None:
+                ensure(before is None, "A published section was removed.")
+                print(json.dumps({"section": name, "skipped": "not published at base or head"}), flush=True)
+                continue
             if before is None:
-                ensure(name == "landing-gear" and sha(raw) == GEAR_BASELINE, "Unreviewed section baseline.")
+                ensure(optional and sha(raw) == GEAR_BASELINE, "Unreviewed section baseline.")
             report = rebuild(root, name, raw, before)
             print(json.dumps(report), flush=True)
     print("Rebuild only. Fit, tolerances, materials and engineering acceptance require human review.")
