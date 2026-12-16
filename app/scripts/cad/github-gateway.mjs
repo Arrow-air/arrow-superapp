@@ -22,7 +22,7 @@ const ROUTES=['verify-fork','list','read','review','status',...WRITES];
 const back=(project,path)=>typeof path==='string' && path.length<=200 &&
   new RegExp('^/'+project+'/overview/cad(\\?[A-Za-z0-9&=._-]{1,160})?$').test(path) ? path : '/'+project+'/overview/cad';
 
-export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch,allowedUsers,personalFork=false,publish,projects=GITHUB_PROJECTS,reviewers,reader}) {
+export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch,allowedUsers,personalFork=false,publish,projects=GITHUB_PROJECTS,reviewers,reader,pilot=false}) {
   const configured=!!(clientId && secret);
   if(!origin || new URL(origin).origin!==origin || configured && !origin.startsWith('https://'))
     throw Error('Configure the precise public origin (HTTPS required for sign-in).');
@@ -101,7 +101,8 @@ export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch
         if(route!=='disconnect' && (args?.project!=='caribou' || !['list','read','review','status'].includes(route)))
           return json(res,403,{error:'Reviewer access is limited to reading Caribou and editing local drafts.'});
       }
-      if(publish && ['publish-options','publish'].includes(route)){
+      if(pilot && route==='discuss')return json(res,403,{error:'Discuss this proposal on GitHub during the pilot.'});
+      if(publish && ['publish-options','publish','check'].includes(route)){
         try {
           const result=await publish({route,args,current,auth:req.headers.authorization});
           return json(res,200,result);
@@ -113,7 +114,7 @@ export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch
           (args?.project==='caribou' && ['verify-fork','submit-fork'].includes(route)))
         return json(res,403,{error:'Use the in-app publication flow for this project.'});
       if(!personalFork && ['verify-fork','submit-fork'].includes(route))return json(res,404,{error:'Unknown operation'});
-      if(route==='session')return json(res,200,{configured,login:current?.login||null,...(personalFork?{personalFork:true}:{}),...(publish?{dual:true}:{})});
+      if(route==='session')return json(res,200,{configured,login:current?.login||null,...(personalFork?{personalFork:true}:{}),...(publish?{dual:true}:{}),...(pilot?{pilot:true}:{})});
       if(route==='disconnect'){
         session(res,sid,null,0);
         return json(res,200,{ok:true});

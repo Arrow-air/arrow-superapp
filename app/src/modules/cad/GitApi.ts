@@ -19,7 +19,7 @@ export interface Posted { event: Verdict; head_sha: string; url: string; moved: 
 
 export async function gh<T>(project: string, action: string, args: Record<string, unknown> = {}): Promise<T> {
   const headers:Record<string,string>={'Content-Type':'application/json'};
-  if(action==='publish-options'||(action==='publish'&&args.mode==='managed')){
+  if(action==='publish-options'||((action==='publish'||action==='check')&&args.mode==='managed')){
     const {sb}=await import('../../lib/backend');
     const token=(await sb?.auth.getSession())?.data.session?.access_token;
     if(token)headers.Authorization='Bearer '+token;
