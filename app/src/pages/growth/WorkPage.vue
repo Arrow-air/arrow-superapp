@@ -235,9 +235,11 @@ const flipPublic = () => setPublic(!work.public);
 .tick { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-2); font-size: var(--text-sm); }
 .view-head .btn { flex: none; white-space: nowrap; }
 .trial { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin: -6px 0 18px; color: var(--fg-muted); font-size: var(--text-sm); }
-.from { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 9px 12px; border: 1px solid var(--slate-a4); border-radius: 8px; background: var(--slate-a2); color: var(--fg-2); font-size: var(--text-sm); }
+.from { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 9px 12px; border: 1px solid var(--slate-a4); border-radius: 8px; background: var(--slate-a2); color: var(--fg-2); font-size: var(--text-sm); }
+.from > :first-child { flex: none; margin-top: 3px; }
+.from > span { flex: 1; min-width: 0; }
 .from a { color: var(--link); }
-.from .link { margin-left: auto; padding: 0; border: 0; background: none; color: var(--fg-muted); font: inherit; cursor: pointer; }
+.from .link { flex: none; padding: 0; border: 0; background: none; color: var(--fg-muted); font: inherit; cursor: pointer; }
 .from .link:hover { color: var(--fg); }
 .from.dup { border-color: var(--amber-a6); background: var(--amber-a2); color: var(--fg); }
 .trial .link { margin-left: 4px; padding: 0; border: 0; background: none; color: var(--link); font: inherit; cursor: pointer; }

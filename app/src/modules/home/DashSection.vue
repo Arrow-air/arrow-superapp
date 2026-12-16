@@ -283,6 +283,14 @@ const weeks = computed(() => {
 /* A row with "I'll take this" beside its link. */
 .rows li.claimable { display: flex; align-items: center; gap: 8px; padding-right: 14px; }
 .rows li.claimable > .row { flex: 1; min-width: 0; }
+/* A phone: the title takes the width, then the size, then the claim, all in line past the icon. */
+@media (max-width: 640px) {
+  .rows li.claimable { flex-wrap: wrap; padding: 0 0 12px; }
+  .rows li.claimable > .row { flex: 1 1 100%; flex-wrap: wrap; row-gap: 4px; padding-bottom: 6px; }
+  .rows li.claimable > .row > .rt { flex-basis: calc(100% - 44px); }
+  .rows li.claimable > .row > .size { margin-left: 44px; }
+  .rows li.claimable > :last-child { margin-left: 58px; }
+}
 .ptab { background: color-mix(in oklab, var(--c) 85%, transparent); color: #fff; }
 .size { flex: none; color: var(--fg-muted); font-size: var(--text-sm); white-space: nowrap; }
 .size[data-size='Small'] { color: var(--jade-11); }
