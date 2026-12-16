@@ -18,7 +18,16 @@ export function engine(runtime) {
   const total=lengths.reduce((a,b)=>a+b,0);
   console.log('Engine:',data.length,'bytes →',total,'bytes in',pieces.length,'pieces');
   const startup = `
-    const label = document.querySelector('#solidcraft_loading span');
+    // Progress text for the chunked download. SolidCraft's loading screen changes between releases
+    // (0.65: #solidcraft_loading span; 0.66: #solidcraft_progress bar and #solidcraft_progress_text),
+    // so use its text element when there is one and our own otherwise: the download never needs it.
+    document.querySelector('#solidcraft_progress')?.setAttribute('hidden', '');
+    let label = document.querySelector('#solidcraft_loading span') || document.querySelector('#solidcraft_progress_text');
+    if (!label) {
+      label = document.createElement('div');
+      label.style.cssText = 'position:fixed;left:50%;top:55%;transform:translateX(-50%);text-align:center';
+      document.body.append(label);
+    }
     label.className = '';
     label.style.font = '14px system-ui';
     const bar = document.createElement('progress');
