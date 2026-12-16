@@ -91,11 +91,21 @@ const sections={
   'landing-gear':{label:'Landing gear',hash:'83b2e96486040ffd8e614f7e18fb79b7eedbb3fd4af8d57b7194c065bbc40d2f'}
 };
 let context;
+// The SolidCraft release this editor runs. scripts/cad/solidcraft-pin.mjs keeps this line
+// equal to scripts/cad/solidcraft.json; the editor opens that format and every older one.
+const solidcraft={version:'0.65.0',format:92};
+function openableFormat(doc,label) {
+  const number=typeof doc?.format==='string' ? /^solidcraft\/([1-9][0-9]{0,8})$/.exec(doc.format)?.[1] : undefined;
+  if(number && Number(number)>solidcraft.format)
+    throw Error(label+' was saved by a newer SolidCraft (format '+number+'). This editor runs SolidCraft '+
+      solidcraft.version+' (format '+solidcraft.format+') and updates daily. Try again after the next update.');
+  return !!number;
+}
 function validateSource(text,section) {
   if(typeof text!=='string'||new Blob([text]).size>8388608)throw Error('Invalid assembly source.');
   const doc=JSON.parse(text);
   const first=doc?.features?.[0];
-  if(doc?.format!=='solidcraft/92' || !Array.isArray(doc.features) || first?.type!=='import' ||
+  if(!openableFormat(doc,section.label) || !Array.isArray(doc.features) || first?.type!=='import' ||
      first.step_blob!=='blobs/'+section.hash+'.step' || doc.features.some((f,i)=>i && f.type==='import') ||
      Object.keys(doc.links||{}).length)
     throw Error('Expected a single published import for '+section.label+'.');

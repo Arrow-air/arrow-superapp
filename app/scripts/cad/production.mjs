@@ -5,6 +5,24 @@ import serve from 'serve-handler';
 import {readFileSync} from 'node:fs';
 import {githubGateway} from './github-gateway.mjs';
 import {configuredPublisher} from './publishing.mjs';
+import {pin} from './solidcraft.mjs';
+
+// The SolidCraft release this deployment accepts designs from. The daily upgrade reads it to
+// confirm a new app build is live, so it is never cached and never rate limited.
+export function sendVersion(req,res){
+  if(!['GET','HEAD'].includes(req.method)){
+    res.writeHead(405,{Allow:'GET, HEAD'});
+    return res.end();
+  }
+  const body=JSON.stringify({solidcraft:pin.version,format:pin.format});
+  res.writeHead(200,{
+    'Content-Type':'application/json',
+    'Content-Length':Buffer.byteLength(body),
+    'Cache-Control':'no-store',
+    'X-Content-Type-Options':'nosniff',
+  });
+  res.end(req.method==='HEAD'?undefined:body);
+}
 
 // Production never spends the host's anonymous GitHub quota or forwards
 // browser credentials to the reader. Only the isolated service holds an app key.
@@ -40,6 +58,7 @@ export function production(env) {
   let minute=0, calls=0;
   return async (req,res)=>{
     try {
+      if (req.url.split('?')[0]==='/api/cad/version') return sendVersion(req,res);
       if (req.url.startsWith('/api/cad/')) {
         const now=Math.floor(Date.now()/60000);
         if(minute!==now){minute=now;calls=0;}

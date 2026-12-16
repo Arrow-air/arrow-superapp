@@ -15,7 +15,40 @@ import tempfile
 import urllib.request
 import zipfile
 
-VERSION = "0.65.0"
+HERE = Path(__file__).resolve().parent
+CLI_PLATFORMS = ("linux-x86_64", "linux-aarch64", "macos-aarch64")
+CLI_FILES = ("solidcraft-cli", "NOTICE", "LICENSE-MIT", "LICENSE-APACHE", "THIRD-PARTY-LICENSES.txt")
+
+
+def ensure(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def load_pin(path=None):
+    """The SolidCraft release Arrow runs (solidcraft.json): version, newest format, CLI digests.
+
+    The deployed checker keeps solidcraft.json next to this file; in the repository it is one
+    folder up, in app/scripts/cad/.
+    """
+    if path is None:
+        path = next((p for p in (HERE / "solidcraft.json", HERE.parent / "solidcraft.json") if p.is_file()), None)
+        ensure(path is not None, f"solidcraft.json not found next to {HERE / 'verify.py'} or one folder up")
+    pin = json.loads(Path(path).read_text("utf-8"))
+    ensure(isinstance(pin, dict) and isinstance(pin.get("version"), str)
+           and re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", pin["version"]),
+           f"{path}: version must be a stable release number such as 0.65.0")
+    ensure(type(pin.get("format")) is int and pin["format"] >= 1, f"{path}: format must be a whole number, 1 or more")
+    cli = pin.get("cli")
+    ensure(isinstance(cli, dict) and sorted(cli) == sorted(CLI_PLATFORMS)
+           and all(isinstance(digest, str) and re.fullmatch("[0-9a-f]{64}", digest) for digest in cli.values()),
+           f"{path}: cli needs the archive SHA-256 for each of {', '.join(CLI_PLATFORMS)}")
+    return pin
+
+
+PIN = load_pin()
+VERSION = PIN["version"]
+FORMAT = PIN["format"]  # newest solidcraft/N the pinned release saves; every older format opens too
 MAX = 2 * 1024**2
 STORE = "https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-public-v1/sha256/"
 SECTIONS = {
@@ -26,46 +59,73 @@ SECTIONS = {
 # Only this exact, reviewed source may introduce the third section. Once it
 # exists, every PR must compare against the actual base, as for the other two.
 GEAR_BASELINE = "8ad0e7f832d3c2632974f7d7cd8238835d851a85f0ad886bf9170fd53d9fac2a"
-ARCHIVES = {
-    "x86_64": "abd7690ea9cd1671af403e697f42891189dad7faa8f4b9b0d418243ec17dd8fb",
-    "aarch64": "9bf3b74eaedd19c92c71233380f94105ca33e30d91c9d4dbe67ebce000a7b456",
-}
+# Linux CLI archive digests by machine (platform.machine()), for the checker and CI.
+ARCHIVES = {key.removeprefix("linux-"): digest for key, digest in PIN["cli"].items() if key.startswith("linux-")}
 FOLDERS = ("pt1.5/cad/solidcraft/", "cad/solidcraft/")
-
-
-def ensure(condition, message):
-    if not condition:
-        raise ValueError(message)
 
 
 def sha(source):
     return hashlib.sha256(source).hexdigest()
 
 
-def install(root):
-    # No URL, executable, digest or object name comes from a contributor.
+def check_format(value, label):
+    """N for a "solidcraft/N" design the pinned SolidCraft can open; ValueError otherwise."""
+    match = re.fullmatch(r"solidcraft/([1-9][0-9]{0,8})", value) if isinstance(value, str) else None
+    ensure(match, "Unsupported design format.")
+    number = int(match[1])
+    ensure(number <= FORMAT,
+           f"{label} was saved by a newer SolidCraft (format {number}). Arrow runs SolidCraft {VERSION} "
+           f"(format {FORMAT}) and updates daily. Try again after the next update, or make the change in the browser editor.")
+    return number
+
+
+def cli_platform():
+    """This machine's key in the pin's "cli" table, such as "linux-x86_64"."""
+    system = {"Linux": "linux", "Darwin": "macos"}.get(platform.system(), platform.system().lower())
+    machine = platform.machine().lower()
+    return system + "-" + {"amd64": "x86_64", "arm64": "aarch64"}.get(machine, machine)
+
+
+def install_cli(root, pin=None):
+    """Download a pinned SolidCraft CLI for this machine into root, checked against the release digest."""
+    pin = pin or PIN
     root.mkdir(parents=True, exist_ok=True)
-    arch = platform.machine()
-    expected = ARCHIVES[arch]
-    folder = f"solidcraft-cli-{VERSION}-linux-{arch}"
-    url = f"https://github.com/tangency-labs/solidcraft/releases/download/v{VERSION}/{folder}.tar.gz"
+    key = cli_platform()
+    ensure(key in pin["cli"], f"No pinned SolidCraft CLI for {key}")
+    version = pin["version"]
+    folder = f"solidcraft-cli-{version}-{key}"
+    archive_name = folder + (".zip" if key.startswith("macos-") else ".tar.gz")
+    url = f"https://github.com/tangency-labs/solidcraft/releases/download/v{version}/{archive_name}"
     with tempfile.TemporaryFile() as archive, urllib.request.urlopen(url, timeout=100) as response:
         shutil.copyfileobj(response, archive)
         archive.seek(0)
-        ensure(hashlib.file_digest(archive, "sha256").hexdigest() == expected, "CLI checksum failed")
+        ensure(hashlib.file_digest(archive, "sha256").hexdigest() == pin["cli"][key], "CLI checksum failed")
         archive.seek(0)
-        with tarfile.open(fileobj=archive, mode="r:gz") as tar:
-            for name in ("solidcraft-cli", "NOTICE", "LICENSE-MIT", "LICENSE-APACHE", "THIRD-PARTY-LICENSES.txt"):
-                with tar.extractfile(folder + "/" + name) as src, (root / name).open("wb") as out:
+        if archive_name.endswith(".zip"):
+            bundle = zipfile.ZipFile(archive)
+            member = bundle.open
+        else:
+            bundle = tarfile.open(fileobj=archive, mode="r:gz")
+            member = bundle.extractfile
+        with bundle:
+            for name in CLI_FILES:
+                with member(folder + "/" + name) as src, (root / name).open("wb") as out:
                     shutil.copyfileobj(src, out)
-    (root / "solidcraft-cli").chmod(0o755)
+    cli = root / "solidcraft-cli"
+    cli.chmod(0o755)
+    output = subprocess.check_output([cli, "--version"], text=True).strip()
+    ensure(output == "solidcraft-cli " + version, "Wrong CLI version")
+    return cli
+
+
+def install(root):
+    # No URL, executable, digest or object name comes from a contributor.
+    install_cli(root)
     for digest, size in SECTIONS.values():
         with urllib.request.urlopen(STORE + digest, timeout=60) as r:
             data = r.read(size + 1)
         ensure(len(data) == size and sha(data) == digest, "STEP checksum failed")
         (root / digest).write_bytes(data)
-    version = subprocess.check_output([root / "solidcraft-cli", "--version"], text=True).strip()
-    ensure(version == "solidcraft-cli " + VERSION, "Wrong CLI version")
 
 
 def unique(pairs):
@@ -77,7 +137,8 @@ def unique(pairs):
 def parse(section, raw):
     ensure(section in SECTIONS and 0 < len(raw) <= MAX, "Choose a supported section up to 2 MiB.")
     doc = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
-    ensure(doc.get("format") == "solidcraft/92" and doc.get("units") == "mm", "Unsupported design format.")
+    check_format(doc.get("format"), section + ".json")
+    ensure(doc.get("units") == "mm", "Unsupported design format.")
     items = doc["features"]
     ensure(isinstance(items, list) and 1 <= len(items) <= 512 and isinstance(doc.get("params"), list),
            "Missing or excessive features.")
@@ -207,6 +268,10 @@ if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "install":
         install(Path(sys.argv[2]).resolve())
     elif len(sys.argv) == 4 and sys.argv[1] == "ci":
-        ci(*sys.argv[2:])
+        try:
+            ci(*sys.argv[2:])
+        except ValueError as error:
+            # Our own messages (ensure) and JSON errors: say what to fix, without a traceback.
+            raise SystemExit(f"CAD check failed: {error}")
     else:
         raise SystemExit("verify.py install DIRECTORY | ci BASE HEAD")

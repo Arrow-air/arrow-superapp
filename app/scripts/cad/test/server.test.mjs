@@ -21,3 +21,29 @@ test('production: missing relay fails closed; single-project, same-origin, no pu
     assert.equal((await post('discuss')).status,403);
   }finally{server.close()}
 });
+
+test('production: /api/cad/version names the pinned SolidCraft, uncached and outside the gateway limit',async()=>{
+  const {pin}=await import('../solidcraft.mjs');
+  const server=createServer(production({})).listen(0,'127.0.0.1');
+  try{
+    await once(server,'listening');
+    const site='http://127.0.0.1:'+server.address().port;
+    const res=await fetch(site+'/api/cad/version');
+    assert.equal(res.status,200);
+    assert.equal(res.headers.get('content-type'),'application/json');
+    assert.equal(res.headers.get('cache-control'),'no-store');
+    assert.deepEqual(await res.json(),{solidcraft:pin.version,format:pin.format});
+    assert.equal((await fetch(site+'/api/cad/version?after=deploy')).status,200);
+    const head=await fetch(site+'/api/cad/version',{method:'HEAD'});
+    assert.equal(head.status,200);
+    assert.equal(await head.text(),'');
+    const post=await fetch(site+'/api/cad/version',{method:'POST'});
+    assert.equal(post.status,405);
+    assert.equal(post.headers.get('allow'),'GET, HEAD');
+    // Polling the version never uses up the gateway's 300 requests a minute.
+    for(let i=0;i<305;i++)await (await fetch(site+'/api/cad/version')).arrayBuffer();
+    const session=await fetch(site+'/api/cad/github/session',{method:'POST',
+      headers:{'content-type':'application/json',origin:'https://app.arrowair.com'},body:JSON.stringify({project:'caribou'})});
+    assert.equal(session.status,200);
+  }finally{server.close()}
+});

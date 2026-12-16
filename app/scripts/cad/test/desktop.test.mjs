@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { zipSync, strToU8 } from 'fflate';
 import { desktopChange, desktopPackage, openDesktop } from '../../../src/modules/cad/DesktopFile.ts';
+import { pin } from '../solidcraft.mjs';
 
 const hash='4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106';
 const path='blobs/'+hash+'.step', section='mounts-and-guides';
@@ -12,6 +13,17 @@ const change=doc=>desktopChange(section,JSON.stringify(base),JSON.stringify(doc)
 test('desktop: save as adds a feature without changing the original reference or section name',()=>{
   assert.deepEqual(JSON.parse(change(input)),{...input,name:base.name});
   assert.throws(()=>change({...base,name:'Save As'}),/No new features/);
+});
+test('desktop: designs from the pinned SolidCraft or an older one open; a newer one names both releases',()=>{
+  for(const format of ['solidcraft/1','solidcraft/'+pin.format])
+    assert.equal(JSON.parse(change({...input,format})).format,format);
+  const newer=pin.format+1;
+  assert.throws(()=>change({...input,format:'solidcraft/'+newer}),{message:
+    `This file was saved by a newer SolidCraft (format ${newer}). Arrow runs SolidCraft ${pin.version} (format ${pin.format}) `+
+    'and updates daily. Try again after the next update, or make the change in the browser editor.'});
+  for(const format of ['solidcraft/092','freecad/1',undefined])
+    assert.throws(()=>change({...input,format}),{message:
+      `This file needs a design saved by SolidCraft ${pin.version} or older. Try the browser editor instead.`});
 });
 test('desktop: independent copies, changed placements and rewritten history are not additive edits',()=>{
   for(const patch of [{occurrences:[]},{body_components:{guide:8}},{features:[{...base.features[0],file:'wrong.step'},input.features[1]]}])

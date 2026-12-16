@@ -6,6 +6,7 @@ import {createHash} from 'node:crypto';
 import {githubCad} from '../github.mjs';
 import {GITHUB_TOOLS, githubClient} from '../github-tools.mjs';
 import {githubGateway} from '../github-gateway.mjs';
+import {pin} from '../solidcraft.mjs';
 
 const repo='Arrow-air/project-quiver',root='/repos/'+repo,fork='/repos/alice/project-quiver';
 const a='a'.repeat(40), b='b'.repeat(40), c='c'.repeat(40), d='d'.repeat(40), e='e'.repeat(40), f='f'.repeat(40);
@@ -300,7 +301,8 @@ test('Caribou: inline geometry, links, paths and stray references are refused be
     [v=>{v.features[2].note=STEP;},/features\[2\]\.note: geometry references belong only in an import feature/],
     [v=>{v.features[2].mesh_blob=ref('6','stl');},/only supported on import features/],
     [v=>{v.features[2].file='part.step';},/only supported on import features/],
-    [v=>{v.format='solidcraft/93';},/format solidcraft\/92/],
+    [v=>{v.format='solidcraft/'+(pin.format+1);},new RegExp('saved by a newer SolidCraft \\(format '+(pin.format+1)+'\\)\\. Arrow runs SolidCraft '+pin.version.replaceAll('.','\\.'))],
+    [v=>{v.format='solidcraft/092';},/must be SolidCraft JSON \(format solidcraft\/1 to solidcraft\/\d+\)/],
   ]) {
     const {client,calls}=caribou();
     await assert.rejects(client.call('propose',{...caribouChange,document:variant(fn)}),re);

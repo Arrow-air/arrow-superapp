@@ -1,5 +1,6 @@
 // Shared GitHub and CAD agent document validation. No credentials in documents.
 import { createHash } from 'node:crypto';
+import { checkFormat, formatNumber, supportedFormats } from './solidcraft.mjs';
 
 export const GITHUB_REPOS = new Map([
   ['quiver', 'Arrow-air/project-quiver'],
@@ -91,7 +92,7 @@ export function applyEdits(doc, edits) {
 // null and names its geometry with step_blob (and optionally records_blob). No design links and no
 // other file references anywhere. Matches scripts/cad/pack.py refs(), stricter where noted in
 // README.md. Returns the set of geometry references and each import's geometry identity.
-const SECTION_FORMAT = 'solidcraft/92';
+// Any format the pinned SolidCraft can open is accepted (solidcraft.mjs).
 const BLOB_REF = { step_blob: /^blobs\/[0-9a-f]{64}\.step$/, records_blob: /^blobs\/[0-9a-f]{64}\.records$/ };
 const IMPORT_KEYS = new Set(['type', 'id', 'name', 'suppressed', 'file', 'step', 'step_blob', 'records', 'records_blob',
   'body_names', 'component', 'components', 'made_component', 'skip', 'link_faces']);
@@ -107,9 +108,10 @@ export function sectionRefs(doc, make = bad, label = 'document') {
   const fail = (where, msg) => make(`${label}${where ? ` ${where.slice(0, 120)}` : ''}: ${msg}`);
   let d;
   try { d = typeof doc === 'string' ? JSON.parse(doc) : doc; } catch { throw fail('', 'is not valid JSON'); }
-  if (!d || typeof d !== 'object' || Array.isArray(d) || d.format !== SECTION_FORMAT || !Array.isArray(d.features) || !Array.isArray(d.params)) {
-    throw fail('', `must be SolidCraft JSON (format ${SECTION_FORMAT}) with features and params arrays`);
+  if (!d || typeof d !== 'object' || Array.isArray(d) || formatNumber(d.format) === null || !Array.isArray(d.features) || !Array.isArray(d.params)) {
+    throw fail('', `must be SolidCraft JSON (format ${supportedFormats()}) with features and params arrays`);
   }
+  checkFormat(d.format, label, make); // saved by a newer SolidCraft than Arrow runs: name both releases
   const refs = new Set();
   const imports = new Map();
   // Everything outside an import's own reference fields: no references, links or file names.

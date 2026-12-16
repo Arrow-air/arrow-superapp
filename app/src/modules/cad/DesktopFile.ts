@@ -1,6 +1,7 @@
 // Only the reviewed Caribou imports. A file never chooses a URL, repository or write path.
 // ZIP and STEP bytes are processed in a disposable worker, not in Vue, Git or IndexedDB.
 import { unzipSync, zipSync } from 'fflate';
+import solidcraft from '../../../scripts/cad/solidcraft.json' with { type: 'json' };
 
 export const parts = {
   frame: { hash:'c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286', bytes:8373427 },
@@ -23,6 +24,17 @@ const stable = (value:unknown) => JSON.stringify(value,(_k,v)=> v && typeof v===
   ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])) : v);
 function requireFile(ok:unknown, message:string):asserts ok { if(!ok)throw Error(message); }
 
+// Arrow runs one SolidCraft release (scripts/cad/solidcraft.json). Designs saved by it or an
+// older release open here; a newer format waits for Arrow's daily upgrade.
+const notSolidcraft = `This file needs a design saved by SolidCraft ${solidcraft.version} or older. Try the browser editor instead.`;
+function checkFormat(format:unknown) {
+  const number = typeof format === 'string' ? /^solidcraft\/([1-9][0-9]{0,8})$/.exec(format)?.[1] : undefined;
+  requireFile(number, notSolidcraft);
+  requireFile(Number(number) <= solidcraft.format,
+    `This file was saved by a newer SolidCraft (format ${number}). Arrow runs SolidCraft ${solidcraft.version} ` +
+    `(format ${solidcraft.format}) and updates daily. Try again after the next update, or make the change in the browser editor.`);
+}
+
 function design(text:string, key:Part) {
   requireFile(enc.encode(text).length<=MAX, 'This design exceeds 8 MiB of editing data. Try a smaller edit.');
   const doc = JSON.parse(text, (k,v)=>{
@@ -32,8 +44,8 @@ function design(text:string, key:Part) {
     if(typeof v==='string' && (v.includes('\0') || (v.startsWith('blobs/') && k!=='step_blob')))throw Error(unsupported);
     return v;
   });
-  requireFile(doc?.format==='solidcraft/92' && Array.isArray(doc.features) && Array.isArray(doc.params),
-    'This file needs the SolidCraft format used by the preview (0.65.0). Try the browser editor instead.');
+  checkFormat(doc?.format);
+  requireFile(Array.isArray(doc.features) && Array.isArray(doc.params), notSolidcraft);
   const ids = new Set<number>();
   for(const f of doc.features) {
     requireFile(f && typeof f.type==='string' && Number.isSafeInteger(f.id) && !ids.has(f.id), damaged);

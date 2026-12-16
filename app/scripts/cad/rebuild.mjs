@@ -3,6 +3,7 @@
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {sameGeometry} from './lib.mjs';
+import {pinnedOrNewer} from './solidcraft.mjs';
 const digest=s=>createHash('sha256').update(s).digest('hex');
 const fail=(message,status=422)=>{throw Object.assign(Error(message),{status})};
 
@@ -52,7 +53,8 @@ export function rebuildGate({token,read,fetchImpl=fetch,now=Date.now}) {
       }
       if(!res.ok)fail('Geometry checker unavailable. Nothing was published.',503);
       const r=await res.json().catch(()=>null);
-      if(!r||r.version!=='0.65.0'||r.section!==name||r.sha256!==digest(document)||
+      // The checker runs the pinned SolidCraft, or the next one while a daily upgrade rolls out.
+      if(!r||!pinnedOrNewer(r.version)||r.section!==name||r.sha256!==digest(document)||
          r.features!==b.features.length||!Number.isSafeInteger(r.bodies)||r.bodies<1||r.bodies>512||
          !(Number.isFinite(r.volume_mm3)&&r.volume_mm3>0)||!Number.isSafeInteger(r.warnings)||r.warnings<0)
         fail('The check result did not match your draft. Nothing was published.',502);

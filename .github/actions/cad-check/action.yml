@@ -1,0 +1,63 @@
+name: Arrow CAD check
+description: >-
+  Rebuild a pull request's published CAD sections with the SolidCraft release Arrow runs
+  (app/scripts/cad/solidcraft.json), without checking out or running the pull request's code.
+  Use it from a pull_request workflow; see README.md next to this file.
+
+inputs:
+  base-sha:
+    description: The pull request's base commit.
+    default: ${{ github.event.pull_request.base.sha }}
+  head-sha:
+    description: The pull request's head commit.
+    default: ${{ github.event.pull_request.head.sha }}
+  pull-request:
+    description: The pull request number (its head is fetched from refs/pull/<number>/head).
+    default: ${{ github.event.pull_request.number }}
+
+runs:
+  using: composite
+  steps:
+    - name: Fetch exact revisions without checking out or running PR code
+      shell: bash
+      env:
+        BASE_SHA: ${{ inputs.base-sha }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+        PR: ${{ inputs.pull-request }}
+        REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}.git
+      run: |
+        set -euo pipefail
+        if [ -z "$BASE_SHA" ] || [ -z "$HEAD_SHA" ] || [ -z "$PR" ]; then
+          echo "::error::Arrow CAD check needs a pull_request event (or base-sha, head-sha and pull-request inputs)."
+          exit 1
+        fi
+        # A bare, blobless clone: commits and trees now, file contents only when verify.py reads them.
+        geometry="$RUNNER_TEMP/arrow-cad-check.git"
+        rm -rf "$geometry"
+        git init --bare --quiet "$geometry"
+        cd "$geometry"
+        git remote add origin "$REPOSITORY_URL"
+        git config remote.origin.promisor true
+        git config remote.origin.partialclonefilter blob:none
+        git fetch --filter=blob:none --no-tags --depth=1 origin "$BASE_SHA" "refs/pull/$PR/head:refs/heads/proposal"
+        test "$(git rev-parse refs/heads/proposal)" = "$HEAD_SHA"
+
+    - name: Rebuild with Arrow's pinned SolidCraft
+      shell: bash
+      env:
+        BASE_SHA: ${{ inputs.base-sha }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+      run: |
+        set -uo pipefail
+        cd "$RUNNER_TEMP/arrow-cad-check.git"
+        # verify.py and the pin come from this action's own checkout of arrow-superapp, never from the PR.
+        python3 -I "$GITHUB_ACTION_PATH/../../../app/scripts/cad/check/verify.py" ci "$BASE_SHA" "$HEAD_SHA" > report.txt 2>&1
+        status=$?
+        cat report.txt
+        {
+          echo '### SolidCraft rebuild'
+          echo '~~~'
+          cat report.txt
+          echo '~~~'
+        } >> "$GITHUB_STEP_SUMMARY"
+        exit "$status"
