@@ -14,13 +14,18 @@ import GitChangeSummary from './GitChangeSummary.vue';
 import GitPullStatus from './GitPullStatus.vue';
 import { gh, type Index, type Pull, type Review } from './GitApi';
 import { downloadDesktop, importDesktop } from './DesktopTransfer';
-import { DraftConflict, addDraft, dropDraft, loadDraft, saveDraft } from './GitDraft';
+import { DraftConflict, draftToReopen, rememberOpen, rememberedOpen, type Clash, type Content, type Listed, type Where } from './GitDraft';
+import { useDrafts } from './useDrafts';
+import DraftList from './DraftList.vue';
 import { markdown, summarize } from './GitSummary';
 import { cadFile, cadFolder, downloadJson, parseDesign, short } from './repository';
+import { remote } from '../../lib/backend';
+import { requireSignIn } from '../../lib/session';
 import Icon from '../../frame/Icon.vue';
 
-// One local draft per project, kept in this browser (GitDraft.ts) through reloads and GitHub
-// sign-in. Publishing, comments and reviews each need an explicit, confirmed click.
+// Drafts, one per section: privately on the person's Arrow account while signed in, else in this
+// browser (GitDraft.ts, useDrafts.ts), through reloads and GitHub sign-in. Publishing, comments
+// and reviews each need an explicit, confirmed click.
 interface Draft { repo:string; name:string; before:string|null; document:string; title:string; body:string; base_sha:string; summary:boolean }
 interface Frame { viewer?:AssemblyViewSource; solo?:boolean; practice?:boolean; name:string; text:string; mode:'create'|'edit'|'preview'; sample?:boolean; base?:string; pair?:{before:string;after:string} }
 type Base = {state:'movable'|'conflict'; main:string; reason:string};
@@ -36,6 +41,10 @@ const index=ref<Index>();
 const review=ref<Review>();
 const draft=ref<Draft>();
 const saved=ref<'saved'|'memory'|''>(''), savedAt=ref(0), restored=ref(false);
+// Where the open draft is kept; storeNote says why it's in this browser, or why it isn't saved.
+const book=useDrafts(project), drafts=book.desk;
+const where=computed<Where>(()=>drafts.open?.where ?? (book.state.user ? 'account' : 'browser'));
+const storeNote=ref('');
 const base=ref<Base>();
 const published=ref<Pull>();
 const frame=ref<Frame>();
@@ -70,11 +79,10 @@ const busy=computed(()=>working.value || loading.value);
 const gearUnpublished=computed(()=>draft.value?.name==='landing-gear' && !index.value?.designs.some(d=>d.name==='landing-gear'));
 const draftOnly=computed(()=>gearUnpublished.value || !!index.value?.staleAt || candidate.value || !!auth.value?.reviewer || !(auth.value?.configured || auth.value?.dual));
 const conflict=ref(false);
-let revision:string|null=null;
 let loadId=0;
 let leaving=false;
 const validName=computed(()=>/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name.value) &&
-  !index.value?.designs.some(d=>d.name===name.value));
+  !index.value?.designs.some(d=>d.name===name.value) && !book.state.listed.some(d=>d.name===name.value));
 // Where GitHub lists the section on main, else where a new design goes.
 const path=(n:string)=>index.value?.designs.find(d=>d.name===n)?.path ?? cadFile(project,n);
 const url=(number?:number)=>({path:route.path,query:{pr:number}});
@@ -106,40 +114,43 @@ function stale(){
   saved.value='memory';
 }
 async function checkOtherTab(){
-  const expected=revision;
-  if(!draft.value || !expected || saved.value!=='saved'||working.value)return;
+  const open=drafts.open;
+  if(!draft.value || !open || saved.value!=='saved'||working.value)return;
   try {
-    const current=await loadDraft(project);
-    if(expected===revision && saved.value==='saved' && !working.value && current?.revision!==expected)stale();
+    const current=await drafts.current();
+    if(open===drafts.open && saved.value==='saved' && !working.value && !current)stale();
   }catch { /* A failed check cannot authorize a write. */ }
 }
 function reopenSaved(){
-  if(!confirm('Reopen the draft saved in this browser? Unsaved changes in this tab will be lost. Download this copy first.'))return;
+  if(!confirm('Reopen the saved draft? Unsaved changes in this tab will be lost. Download this copy first.'))return;
   leaving=true;location.reload();
 }
+const snapshotOf=(d:Draft):Content=>({project,repo:d.repo,name:d.name,base_sha:d.base_sha,before:d.before,
+  document:d.document,title:d.title,body:d.body,summary:d.summary});
 async function persist(check=false){
   clearTimeout(timer);timer=0;
   const d=draft.value;
   if(!d || conflict.value)return;
   const ticket=++generation;
-  const snapshot={project,repo:d.repo,name:d.name,base_sha:d.base_sha,before:d.before,
-    document:d.document,title:d.title,body:d.body,summary:d.summary};
-  let ok=false;
+  const snapshot=snapshotOf(d);
+  let ok=false, at=0, note='';
   writes=writes.then(async()=>{
     if(conflict.value)return;
     try {
-      revision=await saveDraft(snapshot,revision);
-      ok=true;
-      if(check && (await loadDraft(project))?.revision!==revision)throw new DraftConflict();
+      const result=await drafts.save(snapshot);
+      ok=true;at=result.saved_at;note=result.note;
+      if(check && !(await drafts.current()))throw new DraftConflict();
     }catch(e){
       ok=false;
       if(e instanceof DraftConflict)stale();
+      else note=e instanceof Error?e.message:'';
     }
   });
   await writes;
   if(ticket!==generation || draft.value!==d)return;
   saved.value=ok?'saved':'memory';
-  if(ok)savedAt.value=Date.now();
+  storeNote.value=note;
+  if(ok){savedAt.value=at||Date.now();rememberOpen(project,{where:where.value,name:d.name});}
 }
 watch(()=>draft.value && [draft.value,draft.value.title,draft.value.body,draft.value.summary],(now,old)=>{
   if(!now||!old||now[0]!==old[0]||conflict.value)return;
@@ -229,6 +240,16 @@ function openAssembly(){
     viewer:{sha:index.value.base_sha,names:publishedSections.value,read:readSection}};
 }
 function edit(slug:string,preview:boolean) {
+  // A section with a saved draft already: carry on with that draft rather than start a second one.
+  const mine=preview ? undefined : book.state.listed.find(d=>d.name===slug);
+  if(mine){
+    void run(async()=>{
+      if(!(await openStored(mine))){await book.refresh();throw Error(gone);}
+      frame.value={mode:'create',text:draft.value!.document,name:slug,base:draft.value!.base_sha};
+      void checkBase().catch(()=>{});
+    });
+    return;
+  }
   void run(async()=>{
     const sha=index.value!.base_sha;
     const document=caribou ? await readSection(slug,sha) : await readAt(slug,sha);
@@ -287,12 +308,15 @@ function bringBack(event:Event){
       return readSection(name,listed.base_sha);
     });
     if(index.value!==listed || draft.value || route.query.pr)throw Error('The page changed. Choose your file again.');
+    if(book.state.listed.some(x=>x.name===result.name))
+      throw Error('You already have a '+sections[result.name]+' draft. Open it from Your drafts, or discard it, then import again.');
     const d={...result,repo:listed.repo,base_sha:listed.base_sha,title:'Update '+sections[result.name],body:'',summary:true};
     await writes;
-    revision=await addDraft({project,...d});
-    draftVersion.value++;saved.value='saved';savedAt.value=Date.now();restored.value=false;
-    draft.value=d;
-    desktopHint.value='Desktop changes saved in this browser. Compare them below. Nothing has been published.';
+    const added=await drafts.add({project,...d});
+    draftVersion.value++;saved.value='saved';savedAt.value=added.saved_at;storeNote.value=added.note;restored.value=false;
+    draft.value=d;rememberOpen(project,{where:added.where,name:d.name});void book.refresh();
+    desktopHint.value='Desktop changes saved '+(added.where==='account'?'to your account':'in this browser')+
+      '. Compare them below. Nothing has been published.';
     await nextTick();draftStatus.value?.focus();
   });
 }
@@ -325,8 +349,9 @@ async function stage(document:string,message:string){
     title:message||d?.title||(caribou?'Update '+sections[f.name]:'Add '+f.name),body:d?.body||'',summary:d?.summary??true};
   if(caribou && !d){
     await writes;
-    revision=await addDraft({project,...next});
-    saved.value='saved';savedAt.value=Date.now();
+    const added=await drafts.add({project,...next});
+    saved.value='saved';savedAt.value=added.saved_at;storeNote.value=added.note;
+    rememberOpen(project,{where:added.where,name:next.name});void book.refresh();
   }
   draftVersion.value++;
   draft.value=next;
@@ -342,10 +367,10 @@ async function publishedDraft(pr:Pull){
   clearTimeout(timer);generation++;await writes;
   published.value=pr;
   // Keep display data for the newly opened PR only in this tab, keyed by exact text.
-  draft.value=undefined;name.value='';saved.value='';
-  try { if(revision)await dropDraft(project,revision); }
-  catch { error.value='PR opened. The browser draft changed or could not be cleared. Reopen the library to check it.'; }
-  revision=null;
+  draft.value=undefined;name.value='';saved.value='';storeNote.value='';
+  try { await drafts.drop(); }
+  catch { error.value='PR opened. The saved draft changed or could not be cleared. Reopen the library to check it.'; }
+  drafts.close();rememberOpen(project,null);void book.refresh();
 }
 function publish(){
   if(auth.value?.personalFork||auth.value?.dual)return;
@@ -359,21 +384,107 @@ function publish(){
   });
 }
 async function discard(){
-  if(busy.value || conflict.value || !confirm('Discard this local draft? Download it first if you need a copy.'))return;
+  if(busy.value || conflict.value || !confirm('Discard this draft? Download it first if you need a copy.'))return;
   working.value=true;
   clearTimeout(timer);timer=0;generation++;
   try{
     await writes;
     if(conflict.value)return;
-    if(revision)await dropDraft(project,revision);
-    revision=null;
-    clearDisplays();draft.value=undefined;saved.value='';base.value=undefined;desktopHint.value='';desktopError.value='';
+    await drafts.drop();
+    clearDisplays();draft.value=undefined;saved.value='';base.value=undefined;desktopHint.value='';desktopError.value='';storeNote.value='';
+    rememberOpen(project,null);void book.refresh();
   }catch(e){
     if(e instanceof DraftConflict)stale();
-    else error.value='Could not clear browser storage. Your draft is still here.';
+    else error.value='Could not discard the saved draft. Your draft is still here.';
   }finally{working.value=false;}
 }
-// A saved draft stays in this browser; only an unsaved one needs a warning.
+
+// ---- Your drafts (DraftList.vue): one per section, opened one at a time ----
+async function openStored(item:Listed){
+  const d=await drafts.load(item).catch(()=>null);
+  if(!d)return false;
+  draft.value={repo:d.repo,name:d.name,before:d.before,document:d.document,title:d.title,body:d.body,base_sha:d.base_sha,summary:d.summary};
+  saved.value='saved';savedAt.value=d.saved_at;restored.value=true;conflict.value=false;storeNote.value='';
+  draftVersion.value++;compare.value=false;base.value=undefined;
+  rememberOpen(project,{where:d.where,name:d.name});
+  return true;
+}
+// Saves the open draft, then closes it. False when it isn't saved and the person keeps it open.
+async function leaveDraft(){
+  if(!draft.value)return true;
+  if(saved.value!=='saved')await persist();
+  if(saved.value!=='saved' && !confirm('Leave this unsaved draft? Download it first if you need a copy.'))return false;
+  clearTimeout(timer);timer=0;generation++;await writes;
+  drafts.close();clearDisplays();
+  draft.value=undefined;saved.value='';base.value=undefined;conflict.value=false;storeNote.value='';desktopHint.value='';desktopError.value='';
+  return true;
+}
+const gone='That draft changed or was discarded in another tab or on another device. Check Your drafts.';
+function closeDraft(){
+  void run(async()=>{if(await leaveDraft()){rememberOpen(project,null);await book.refresh();}});
+}
+function openListed(item:Listed){
+  void run(async()=>{
+    if(!(await leaveDraft()))return;
+    if(!(await openStored(item))){await book.refresh();throw Error(gone);}
+    await checkBase().catch(()=>{});
+  });
+}
+function discardListed(item:Listed){
+  if(busy.value || !confirm('Discard your '+(sections[item.name]||item.name)+' draft? Open it first to download a copy.'))return;
+  void run(async()=>{
+    try{await drafts.discard(item);}
+    catch(e){throw e instanceof DraftConflict?Error(gone):e;}
+    finally{await book.refresh();}
+  });
+}
+// Moving or settling a clash starts from the open draft's latest text, with no save in flight.
+async function settle(){if(saved.value!=='saved')await persist();clearTimeout(timer);timer=0;generation++;await writes;}
+function moveDrafts(){
+  void run(async()=>{
+    await settle();
+    await book.move();
+    if(draft.value && drafts.open)rememberOpen(project,{where:drafts.open.where,name:draft.value.name});
+  });
+}
+function keepClash(clash:Clash,keep:Where){
+  void run(async()=>{
+    await settle();
+    // Both copies as they are now: the choice is between the copies, whatever changed in them since.
+    await book.refresh();
+    const now=book.state.clashes.find(c=>c.name===clash.name);
+    if(!now)return;
+    const wasOpen=!!draft.value && drafts.open?.key===now.browser.key;
+    try{await book.keep(now,keep);}
+    catch(e){await book.refresh();throw e instanceof DraftConflict?Error('One of the two drafts changed meanwhile. Check them and choose again.'):e;}
+    // The open copy was discarded or replaced: open the one kept, now on the account.
+    if(wasOpen && !drafts.open){
+      clearDisplays();draft.value=undefined;saved.value='';
+      const kept=book.state.listed.find(d=>d.where==='account' && d.name===now.name);
+      if(kept && await openStored(kept))await checkBase().catch(()=>{});
+    }else if(draft.value && drafts.open)rememberOpen(project,{where:drafts.open.where,name:draft.value.name});
+  });
+}
+function retryAccount(){void run(()=>book.refresh());}
+// Signed out, or another account signed in: an open account draft closes, and the list shows only
+// what whoever is signed in now may see. Changes not yet on the account stay open, in this browser.
+watch(()=>book.state.user,async()=>{
+  if(draft.value && drafts.open?.where==='account'){
+    clearTimeout(timer);timer=0;generation++;await writes;
+    if(draft.value && saved.value!=='saved'){
+      try{
+        const kept=await drafts.rescue(snapshotOf(draft.value));
+        conflict.value=false;saved.value='saved';savedAt.value=kept.saved_at;storeNote.value=kept.note;
+        rememberOpen(project,{where:'browser',name:draft.value.name});
+      }catch(e){error.value=e instanceof Error?e.message:String(e);}
+    }else{
+      drafts.close();clearDisplays();
+      draft.value=undefined;saved.value='';base.value=undefined;conflict.value=false;storeNote.value='';
+    }
+  }
+  await book.refresh();
+});
+// A saved draft stays saved (on the account or in this browser); only an unsaved one needs a warning.
 const unsaved=()=>!!draft.value && saved.value!=='saved' && !leaving;
 function warn(e:BeforeUnloadEvent){if(unsaved()){e.preventDefault();e.returnValue=true;}}
 onBeforeRouteUpdate(()=>!working.value);
@@ -381,14 +492,13 @@ onBeforeRouteLeave(()=>!working.value && (!unsaved() || confirm('Leave and lose 
 onMounted(async()=>{
   window.addEventListener('beforeunload',warn);
   window.addEventListener('focus',checkOtherTab);
-  const d=await loadDraft(project).catch(()=>{error.value='Browser storage unavailable. Download a copy before closing.';return null;});
+  // Reopens the draft this tab had open (reload, GitHub sign-in), else the only one.
+  await book.ready();
+  if(book.state.browserError && !book.state.user)error.value='Browser storage unavailable. Download a copy before closing.';
+  const reopen=draftToReopen(book.state.listed,rememberedOpen(project));
+  const opened=!!reopen && !draft.value && await openStored(reopen);
   restoredDraftChecked.value=true;
-  if(d && !draft.value){
-    revision=d.revision!;
-    draft.value={repo:d.repo,name:d.name,before:d.before,document:d.document,title:d.title,body:d.body,base_sha:d.base_sha,summary:d.summary};
-    saved.value='saved';savedAt.value=d.saved_at;restored.value=true;
-    await checkBase().catch(()=>{});
-  }
+  if(opened)await checkBase().catch(()=>{});
 });
 onBeforeUnmount(()=>{
   loadId++;window.removeEventListener('focus',checkOtherTab);
@@ -409,12 +519,12 @@ watch(()=>route.query.pr,load,{immediate:true});
         <span v-if="auth.login">@{{ auth.login }}</span>
         <!-- With a draft open, Propose this change offers Connect GitHub as a step of its GitHub path. -->
         <button v-if="auth.configured && !draftOnly && (auth.login || !(auth.dual && draft))" :disabled="busy" @click="connect">{{ auth.login?'Disconnect':'Connect GitHub' }}</button>
-        <span class="state" v-if="draftOnly">Local drafts · GitHub read only</span>
+        <span class="state" v-if="draftOnly">Drafts only · GitHub read only</span>
         <button :disabled="busy" @click="load">Refresh</button>
       </div>
     </header>
-    <p v-if="auth?.pilot" class="banner">Publishing pilot · Anyone can edit and save a local copy. Invited contributors can check geometry and propose changes.</p>
-    <p v-if="auth?.reviewer" class="banner">Team preview · Drafts stay in this browser. Download a copy to share it.</p>
+    <p v-if="auth?.pilot" class="banner">Publishing pilot · Anyone can edit and save a draft. Invited contributors can check geometry and propose changes.</p>
+    <p v-if="auth?.reviewer" class="banner">Team preview · Drafts are private to you. Download a copy to share it.</p>
     <p class="banner" v-if="auth?.personalFork">Private CAD preview · Practice is local. Public PRs and comments go to real GitHub repositories.</p>
     <p v-if="index?.staleAt && !route.query.pr" class="banner" role="status">GitHub is unavailable. Showing the last verified snapshot from {{ new Date(index.staleAt).toLocaleString() }}. Refresh before sharing.</p>
     <p class="error" role="alert" v-if="error">{{ error }}</p>
@@ -427,6 +537,11 @@ watch(()=>route.query.pr,load,{immediate:true});
     <CadGuide v-if="!exercise && !published" :key="route.query.pr?'review':draft?'draft':'start'"
       :mode="route.query.pr?'review':draft?'draft':'start'" :draft-only="draftOnly" :can-practice="!route.query.pr && !draft"
       :ready="restoredDraftChecked && !busy" @practice="practice"/>
+    <DraftList v-if="restoredDraftChecked && !exercise && !published && !route.query.pr" :compact="!!draft" :drafts="book.state.listed"
+      :open="draft && drafts.open ? {key:drafts.open.key,where:drafts.open.where,name:draft.name,title:draft.title,saved_at:savedAt} : null"
+      :labels="sections" :signed-in="!!book.state.user" :can-sign-in="remote && !book.state.user" :account-error="book.state.accountError"
+      :browser-error="book.state.browserError" :clashes="book.state.clashes" :moved="book.state.moved" :busy="busy"
+      @open="openListed" @discard="discardListed" @move="moveDrafts" @keep="keepClash" @retry="retryAccount" @sign-in="requireSignIn"/>
     <div v-if="exercise" class="stack">
       <article class="box">
         <span class="state">Practice · 2 of 2</span><h2>Compare the two plates</h2>
@@ -450,7 +565,7 @@ watch(()=>route.query.pr,load,{immediate:true});
       </div>
     </article>
     <template v-else-if="route.query.pr">
-      <p v-if="draft" class="banner">Your local draft <strong>{{ draft.name }}</strong> is {{ saved==='saved'?'saved in this browser':'open in this tab' }}.
+      <p v-if="draft" class="banner">Your draft <strong>{{ draft.name }}</strong> is {{ saved!=='saved'?'open in this tab':where==='account'?'saved to your account':'saved in this browser' }}.
         <RouterLink :to="url()">Resume draft →</RouterLink></p>
       <div v-if="review && review.number===Number(route.query.pr)" class="stack">
         <article class="box">
@@ -472,11 +587,12 @@ watch(()=>route.query.pr,load,{immediate:true});
     </template>
     <div v-else-if="draft" class="stack">
       <article class="box">
-        <div class="row"><span class="state">Local draft · not published</span>
-          <small v-if="saved==='saved'">{{ restored?'Restored · ':'' }}Saved in this browser{{ savedAt?' '+new Date(savedAt).toLocaleTimeString():'' }}</small>
+        <div class="row"><span class="state">{{ where==='account'?'Private draft':'Local draft' }} · not published</span>
+          <small v-if="saved==='saved'">{{ restored?'Restored · ':'' }}{{ where==='account'?'Saved to your account':'Saved in this browser' }}{{ savedAt?' '+new Date(savedAt).toLocaleTimeString():'' }}</small>
           <small v-else-if="!saved">Saving…</small>
-          <small v-else-if="conflict" class="warn" role="alert">Another tab changed or removed the saved draft. This copy is not saved. Download it before reopening. <button type="button" @click="reopenSaved">Reopen saved draft</button></small>
-          <small v-else-if="saved==='memory'" class="warn">Not saved: this browser blocks local storage. Download a copy.</small></div>
+          <small v-else-if="conflict" class="warn" role="alert">Another tab {{ where==='account'?'or device ':'' }}changed or removed the saved draft. This copy is not saved. Download it before reopening. <button type="button" @click="reopenSaved">Reopen saved draft</button></small>
+          <small v-else-if="saved==='memory'" class="warn">{{ storeNote || 'Not saved: this browser blocks local storage. Download a copy.' }}</small>
+          <small v-if="saved==='saved' && storeNote" class="warn" role="status">{{ storeNote }}</small></div>
         <h2 ref="draftStatus" tabindex="-1">{{ sections[draft.name] || draft.name }}</h2>
         <p v-if="transfer || desktopHint" role="status">{{ transfer || desktopHint }}</p>
         <p v-if="desktopError" class="error" role="alert">{{ desktopError }}</p>
@@ -491,8 +607,9 @@ watch(()=>route.query.pr,load,{immediate:true});
           <label class="check"><input type="checkbox" :disabled="busy" v-model="draft.summary"> Add the engineering change summary to the description</label>
           <details v-if="draft.summary && notice"><summary>Preview the generated summary</summary><pre>{{ notice }}</pre></details>
           <p v-if="description.length>20000" class="warn">The description is over 20,000 characters. Shorten it or leave out the summary.</p>
-          <p v-if="draftOnly">Saved drafts stay in this browser. Download a copy to share or move to another computer. Publishing is off; no branch or PR has been created.</p>
-          <p v-else-if="!auth?.login && !auth?.dual">Publishing needs a connected GitHub account. Your draft stays in this browser while you sign in.</p>
+          <p v-if="draftOnly">{{ where==='account' ? 'Saved drafts stay private on your Arrow account. Download a copy to share.' :
+            'Saved drafts stay in this browser. Download a copy to share or move to another computer.' }} Publishing is off; no branch or PR has been created.</p>
+          <p v-else-if="!auth?.login && !auth?.dual">Publishing needs a connected GitHub account. Your draft stays {{ where==='account'?'on your Arrow account':'in this browser' }} while you sign in.</p>
           <p v-else-if="!auth?.personalFork && !auth?.dual">This will create a public branch on your fork and propose the change to Arrow. It won’t merge anything.
             <a :href="'https://github.com/'+draft.repo+'/fork'" target="_blank" rel="noopener">Set up your fork on GitHub ↗</a>
           </p>
@@ -502,6 +619,7 @@ watch(()=>route.query.pr,load,{immediate:true});
             <button type="button" @click="downloadJson(draft.document,draft.name)">Download JSON</button>
             <button v-if="!draftOnly && auth?.login && !auth.personalFork && !auth.dual" class="primary" :disabled="busy || !publishable">Open public PR</button>
             <button v-else-if="!draftOnly && auth?.configured && !auth.login && !auth.dual" type="button" class="primary" :disabled="busy" @click="connect">Connect GitHub to publish</button>
+            <button type="button" :disabled="busy" @click="closeDraft">Close draft</button>
             <button type="button" :disabled="busy || conflict" @click="discard">Discard</button>
           </div>
         </form>

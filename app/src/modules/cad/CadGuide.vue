@@ -15,7 +15,7 @@ const entries = computed(()=>({
   start: props.draftOnly ? [
     ['Choose a section','Select a part or section. Choose Edit a copy in the browser or Download .sc for SolidCraft desktop.'],
     ['Save privately','Finish your sketch, describe your edit and choose Review draft. From desktop use Import desktop changes.'],
-    ['Share your file','Drafts stay in this browser. Download the draft .sc to send to a maintainer. Publishing is off here.']
+    ['Share your file','Drafts are private to you. Download the draft .sc to send to a maintainer. Publishing is off here.']
   ] : [
     ['Make a copy','Select a part or design, then choose Edit a copy. The original stays unchanged.'],
     ['Review your edit','Choose Review draft. Check the dimensions and explain what changed and why.'],
@@ -23,7 +23,7 @@ const entries = computed(()=>({
   ],
   draft: props.draftOnly ? [
     ['Check your edit','Review the summary. Use the 3D comparison to see where the shapes changed.'],
-    ['Keep working','Choose Keep editing to continue in this browser. There is one local draft per project.'],
+    ['Keep working','Choose Keep editing to continue. You keep one draft per section.'],
     ['Share a copy','Download draft .sc and send it to a maintainer. Saving here did not create a branch or pull request.']
   ] : [
     ['Check your draft','Check the model and the list of changes. Keep editing if anything looks wrong.'],
