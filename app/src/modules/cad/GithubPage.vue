@@ -531,7 +531,7 @@ watch(()=>route.query.pr,load,{immediate:true});
           <p v-else-if="!publishedSections.length">No public Caribou sections are available yet.</p>
           <template v-else>
             <h3>Working on Caribou PT1.5</h3>
-            <p class="intro">Choose <b>Open in SolidCraft</b> to inspect and measure the assembly. To make a change, select a part or section here and choose <b>Edit a copy</b>. Choose <b>Review draft</b> to save that section in this browser.</p>
+            <p class="intro">Choose <b>Open in SolidCraft</b> for the whole airframe. Download your edits to keep them. For a draft or pull request, select a section here, choose <b>Edit a copy</b>, then <b>Review draft</b>.</p>
             <p>Only published sections are shown. No Fusion history. Materials are unverified. Not a manufacturing release.</p>
           </template>
           <div v-if="caribou" class="desktop">

@@ -2,7 +2,7 @@
 import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
 import { downloadDesktop } from './DesktopTransfer';
-import { sections, type AssemblyContext, type AssemblyViewSource } from './assembly';
+import { airframeCache, sections, type AssemblyContext, type AssemblyViewSource } from './assembly';
 import { hasDisplay, rememberDisplay } from './CompareLoader';
 import { downloadJson, parseDesign } from './repository';
 
@@ -55,6 +55,34 @@ async function resume(){
 }
 const ready = ref(false), busy = ref(false), dirty = ref(false);
 const started = ref(false);
+const airframe = ref(''), internal = ref(false);
+let items:{key:string;text:string}[]=[];
+async function startEditor(){
+  if(props.viewer){
+    const {read,sha,names}=props.viewer;
+    status.value='Checking airframe revision…';
+    try{
+      items=await Promise.all(names.map(async key=>({key,text:await read(key,sha)})));
+      airframe.value=await airframeCache(items);
+    }catch(e){
+      if(!disposed){status.value='Assembly unavailable';error.value=String(e);}
+      return;
+    }
+  }
+  if(!disposed)startFrame();
+}
+function startFrame(){
+  status.value='Starting SolidCraft · large first download';
+  started.value=true;
+  startup=window.setTimeout(()=>{status.value='Still loading · leave this window open while the download progresses';},60000);
+}
+function fallback(){
+  if(!airframe.value || ready.value)return;
+  clearTimeout(startup);
+  port?.close();port=undefined;
+  airframe.value='';error.value='';
+  startFrame();
+}
 interface Parameter {name: string; expression: string; model: boolean}
 const params = ref<Parameter[]>([]);
 let port: MessagePort | undefined;
@@ -149,11 +177,9 @@ async function connect(event: MessageEvent) {
     error.value = '';
     status.value = 'Rebuilding the model…';
     if(props.viewer){
-      const {read,sha,names}=props.viewer;
       status.value='Loading assembly…';
-      const items=await Promise.all(names.map(async key=>({key,text:await read(key,sha)})));
-      if(disposed)return;
-      await request('viewAssembly',{items});
+      const opened=await request('viewAssembly',{items});
+      internal.value=opened.internal===true;
     }else if(props.assembly){
       const {read,sha,name}=props.assembly;
       const peer=sections.find(s=>s.key!==name)!;
@@ -232,7 +258,9 @@ async function save() {
   finally { busy.value = false; }
 }
 const editable = computed(() => props.mode !== 'preview');
-const protect = () => ready.value && (editable.value || !!props.canCopy || dirty.value);
+// Internal airframes can be modified from the first click. A close can race
+// the revision poll, so protect them even before the next check.
+const protect = () => ready.value && (internal.value || editable.value || !!props.canCopy || dirty.value);
 const leave = () => !busy.value && (!protect() || confirm('Close without saving? Edits in this window will be lost. Cancel to keep working.'));
 function close() { if (leave()) emit('close'); }
 function warn(e: BeforeUnloadEvent) {
@@ -244,8 +272,7 @@ onMounted(() => {
   window.addEventListener('message', connect);
   window.addEventListener('beforeunload', warn);
   dialog.value?.showModal();
-  started.value = true;
-  startup = window.setTimeout(() => { status.value = 'Still loading · leave this window open while the download progresses'; }, 60000);
+  void startEditor();
 });
 onBeforeUnmount(() => {
   disposed = true; clearTimeout(startup); clearTimeout(poll);
@@ -266,17 +293,19 @@ onBeforeUnmount(() => {
         <button :disabled="busy || !ready" :aria-pressed="side==='before'" @click="compare('before')">Before</button>
         <button :disabled="busy || !ready" :aria-pressed="side==='after'" @click="compare('after')">After</button>
       </div>
-      <small v-if="viewer">{{ dirty ? 'Temporary changes · download before closing' : 'Inspect & measure · edits here are temporary' }}</small>
-      <small v-else-if="!editable">{{ canCopy ? (dirty ? 'Edits detected · keep them in a copy' : 'Viewing · edit a copy to save changes') : 'Preview · changes are temporary' }}</small>
+      <small v-if="internal">{{ dirty ? 'Unsaved edits · download before closing' : 'Editable airframe · download to keep edits' }}</small>
+      <small v-else-if="viewer && ready">Linked view · use Edit a copy to change a section</small>
+      <small v-else-if="!viewer && !editable">{{ canCopy ? (dirty ? 'Edits detected · keep them in a copy' : 'Viewing · edit a copy to save changes') : 'Preview · changes are temporary' }}</small>
       <small v-else-if="ready && !outside">{{ dirty ? 'Uncommitted changes' : 'Manual save' }}</small>
       <button v-if="!editable && canCopy" class="primary" :disabled="!ready || busy" @click="emit('copy')">{{ dirty ? 'Keep my edits' : 'Edit a copy' }}</button>
       <button v-if="outside==='assembly'" class="primary" :disabled="busy" @click="resume">Return to {{label}}</button>
-      <button v-if="viewer" :disabled="!ready || busy || !!outside" @click="backup">Download assembly JSON</button>
-      <button v-else-if="editable || stageOnly" :disabled="!ready || busy || !!outside" @click="backup">{{ desktopBase ? 'Download .sc' : 'Download JSON' }}</button>
+      <button v-if="viewer && ready" :disabled="busy || !!outside" @click="backup">{{ internal ? 'Download airframe .sc' : 'Download assembly JSON' }}</button>
+      <button v-else-if="!viewer && (editable || stageOnly)" :disabled="!ready || busy || !!outside" @click="backup">{{ desktopBase ? 'Download .sc' : 'Download JSON' }}</button>
       <button :disabled="busy" @click="close">Close</button>
     </header>
     <small v-if="syncing && !error" role="status">SolidCraft is still working. Finish your sketch and wait for the model to rebuild.</small>
     <p v-if="error" role="alert">{{ error }}
+      <button v-if="airframe && !ready" @click="fallback">Open section view</button>
       <button v-if="assembly && !ready" @click="emit('solo')">Open section only</button>
     </p>
     <div v-if="viewer && outside" class="exercise" role="status">Return to the assembly to download it.</div>
@@ -294,8 +323,8 @@ onBeforeUnmount(() => {
       </label>
       <span class="muted">Enter to apply</span>
     </div>
-    <iframe v-if="started" ref="frame" title="SolidCraft bridge" :inert="busy || !ready"
-      referrerpolicy="no-referrer" :src="origin + (production ? '/app-bridge.html' : '/bridge.html') + (sample ? '?sample' : '')" />
+    <iframe v-if="started" :key="airframe" ref="frame" title="SolidCraft bridge" :inert="busy || !ready"
+      referrerpolicy="no-referrer" :src="origin + (production ? '/app-bridge.html' : '/bridge.html') + (airframe ? '?airframe='+airframe : sample ? '?sample' : '')" />
     <form v-if="editable" @submit.prevent="save">
       <span v-if="assembly">Draft: {{label}} only.</span>
       <span v-else-if="canCopy && mode==='edit'">Finish the sketch, then save a private draft.</span>

@@ -145,9 +145,35 @@ async function resumeSection(app) {
   }while(Date.now()<until);
   throw Error('The section did not finish opening. Return to the original link.');
 }
+// The cache embeds two imports and their original instance trees, not external
+// subassembly links. Wait for the actual document, not the empty startup tab.
+const airframeHash='d31dddf584d27dd0b6f6d61eb92e98020679c3ff75799929f921598c69392f67';
+async function readyAirframe(app,progress){
+  progress('Opening editable airframe…');
+  const until=Date.now()+45000;
+  do {
+    const state=await app.inspect({timeline:'summary',bodies:'names'});
+    if(state.bodies.length){
+      const {documents}=await app.execute('document.list',{});
+      const active=documents.find(d=>d.active);
+      if(active?.name==='Caribou-PT15-Airframe' && state.bodies.length===83 &&
+         state.timeline.length===2 && !state.timeline.some(t=>t.error) &&
+         state.timeline[0].name==='01_Frame' && state.timeline[1].name==='06_Mounts_and_guides'){
+        const first=await app.request('document.revision');
+        if(first.document_id===active.document_id){
+          context={viewer:true,internal:true,root:first.document_id};
+          await app.execute('view.fit',{});
+          return {...first,location:'assembly',internal:true};
+        }
+      }
+    }
+    await new Promise(resolve=>setTimeout(resolve,180));
+  }while(Date.now()<until);
+  throw Error('The airframe did not finish loading. Retry or open the section view.');
+}
 // Inspect both sections at their original placements. No editable file paths,
 // active child, or section export state. The host only sees inspection data.
-async function viewAssembly(app,items,progress){
+async function viewAssembly(app,items,progress,cached=false){
   if(context || !Array.isArray(items) || !items.length || items.length>Object.keys(sections).length)
     throw Error('Expected published sections.');
   const seen=new Set();
@@ -155,6 +181,10 @@ async function viewAssembly(app,items,progress){
     if(typeof key!=='string' || !Object.hasOwn(sections,key) || seen.has(key))throw Error('Invalid section.');
     seen.add(key);
     validateSource(text,sections[key]);
+  }
+  if(cached){
+    if(seen.size!==2)throw Error('Missing airframe section.');
+    return readyAirframe(app,progress);
   }
   context={viewer:true};
   await app.execute('file.new',{name:'Caribou PT1.5'});
@@ -184,7 +214,9 @@ async function downloadAssembly(app){
   if(doc.document_id!==context.root || !doc.text)throw Error('Assembly is not active.');
   const link=document.createElement('a');
   link.href=URL.createObjectURL(new Blob([doc.text],{type:'application/json'}));
-  link.download='Caribou-PT1.5-assembly.json';
+  // SolidCraft accepts its plain JSON design as .sc as well as the ZIP container.
+  // Export the current document, never the original cached bytes after an edit.
+  link.download=context.internal?'Caribou-PT15-Airframe.sc':'Caribou-PT1.5-assembly.json';
   link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),60000);
 }
@@ -235,7 +267,9 @@ if (parent !== window && top === parent) {
   const packaged = part && /^[a-z0-9-]{1,35}$/.test(part);
   const stamp=params.get('draft');
   const draft=stamp && /^(?:[0-9a-f]{64}|[0-9a-f]{40})$/.test(stamp) ? 'drafts/'+part+'/'+stamp : part;
-  const url = packaged ? '/cad-preview/' + draft + '.sc' : '';
+  const cached=!part && params.get('airframe')===airframeHash;
+  const url = cached ? '/airframe/'+airframeHash+'/Caribou-PT15-Airframe.sc'
+    : packaged ? '/cad-preview/' + draft + '.sc' : '';
   frame.src = '/?embed=editor' + (url ? '&open='+encodeURIComponent(url) : params.has('sample') ? '&sample' : '') +
     (isSecureContext ? '' : '&webgl');
   const timer = setInterval(() => {
@@ -448,7 +482,7 @@ if (parent !== window && top === parent) {
         let result;
         switch (method) {
           case 'viewAssembly':
-            result=await viewAssembly(app,args.items,loading=>port.postMessage({id,loading}));
+            result=await viewAssembly(app,args.items,loading=>port.postMessage({id,loading}),cached);
             break;
           case 'downloadAssembly':
             await downloadAssembly(app);
