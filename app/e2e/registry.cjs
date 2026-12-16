@@ -184,7 +184,7 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
   const p = await open({ viewport: { width: 1440, height: 900 } });
   await walk(p, 1440, true);
   const you = await p.locator('main').innerText();
-  check(/^(Morning|Afternoon|Evening), Maya$/.test(await p.locator('h1.title').innerText()), 'Your Arrow greets them by first name and time of day');
+  check(/^Good (morning|afternoon|evening), Maya$/.test(await p.locator('h1.title').innerText()), 'Your Arrow greets them by first name and time of day');
   check(you.includes('You want to build: A Longshot pack for my own Quiver first'), 'what they want to build is the line under it');
   const hello = await p.locator('#hello').inputValue();
   check(hello.startsWith('Hi all, I\'m Maya from Houston.') && hello.includes('a Longshot pack') && hello.includes('electrical, power and assembly'), 'a hello for #introductions drafted from their answers');

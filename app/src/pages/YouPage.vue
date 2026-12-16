@@ -15,6 +15,7 @@ import { DISCORD_INVITE, WELCOME_CALL, firstName, greeting, helloDraft, useTick 
 import { deleteMyProfile, myProfile, type Card, type Person } from '../lib/registry';
 import { forgetDraft } from '../modules/registry/join';
 import { remote } from '../lib/backend';
+import { DEMO_NAME } from '../frame/account';
 import { session } from '../lib/session';
 import { useDraft } from '../lib/drafts';
 import { state as threadState, liveComments } from '../modules/threads/store';
@@ -59,7 +60,9 @@ watch(() => session.userId, (id, was) => { if (!remote || !session.ready || id =
 const pr = computed(() => me.value?.profile ?? null);
 const finished = computed(() => !!pr.value?.finished_at);
 const wtb = computed(() => { const t = (pr.value?.wants_to_build ?? '').trim(); return t && !/[.!?…)"”]$/.test(t) ? `${t}.` : t; });
-const hello = computed(() => `${greeting()}${firstName(me.value?.name ?? '') ? `, ${firstName(me.value!.name)}` : ''}`);
+// In the demo, before a profile exists, the demo user's name (Sleety).
+const helloName = computed(() => firstName(me.value?.name ?? '') || (remote ? '' : DEMO_NAME));
+const hello = computed(() => `${greeting()}${helloName.value ? `, ${helloName.value}` : ''}`);
 
 // Getting started ------------------------------------------------------------------
 const { text: helloText } = useDraft(() => 'registry-hello');

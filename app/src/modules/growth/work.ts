@@ -1,72 +1,122 @@
-// Growth and Ops' Work log (Gavin, Dec 11). A trusted team member logs
-// something they're taking on to solve a real problem: a one-off task, an
-// ongoing task, or a small project, each more than an hour or two. They log
-// it whenever suits: as an intention, while it's under way, or once it's
-// done, and keep it updated. Once a week the Senate review goes through
-// what's new: it pays for work (retroactive compensation), or asks to talk it
-// over and refine the project, including work already started. Trust is the
-// point: these are small, low-risk pieces the team keeps close tabs on.
-// For now only the trusted circle (core and leads) sees it; it goes public
-// once the process settles. In the demo the Senate is the demo menu's "I'm in the Senate" box; live, a lead stands in for it (senate.ts).
-// Live, the log is sa_growth_work and its history sa_growth_work_updates
-// (supabase/migrations/20261211200000_sa_growth_work.sql): the database lets
-// only the trusted circle read them until a lead opens them to everyone, and
-// every write goes through its sa_growth_work_* function. The demo keeps the
-// log in this browser (localStorage).
+// The Work board (Gavin, Dec 14), grown from Growth and Ops' Work log (Dec 11).
+// Bounties take longer to write than agents take to claim, so Arrow pays for
+// work after the fact: a trusted member logs what they're doing or did, in any
+// project or Arrow-wide upkeep (answering comments, reviews, tokens spent),
+// as an idea, under way or done, with their hours. Once a week the Senate
+// review sets its level (AIP-004's 1 to 5) and pays hours × that level's rate,
+// in the person's blend of USDC and ARROW (at least 10% ARROW, the ARROW part
+// ×1.5), with expenses back at cost. Nothing is guaranteed: the review can
+// talk it over, or say not for now. An idea can be backed up front, so the
+// person knows the Senate expects to fund it; anyone may still start at their
+// own risk. For now only the trusted circle (core and leads) sees it; it opens
+// to everyone once the process settles. In the demo the Senate is the demo
+// menu's "I'm in the Senate" box; live, a lead stands in for it (senate.ts).
+// Live, the board is sa_growth_work and its history sa_growth_work_updates
+// (supabase/migrations/20261211200000_sa_growth_work.sql, and
+// 20261214300000_sa_work_board.sql for projects, levels and expenses): only
+// the trusted circle reads them until a lead opens them to everyone, and every
+// write goes through its sa_growth_work_* function. The demo keeps the board
+// in this browser (localStorage).
 import { computed, reactive, watch } from 'vue';
 import { onTeam } from '../registry/community';
 import { inSenate } from '../senate';
 import { remote, sb } from '../../lib/backend';
 import { session } from '../../lib/session';
+import type { ClaimKind } from '../home/claims';
 
-export type WorkKind = 'one-off' | 'ongoing' | 'project';
+export type WorkKind = 'one-off' | 'ongoing' | 'project' | 'upkeep';
 export type WorkStage = 'planned' | 'doing' | 'done';
 /** Where it stands with the Senate review. */
-export type Review = 'waiting' | 'talk' | 'paid';
+export type Review = 'waiting' | 'talk' | 'declined' | 'paid';
+export type Level = 1 | 2 | 3 | 4 | 5;
+/** Where an entry came from: the claimed thread, support message or pull request review (Gavin, Dec 15). */
+export interface WorkSource { kind: ClaimKind; ref: string; url: string | null; label: string | null }
 export interface WorkUpdate { at: string; by: string; text: string; senate?: boolean }
+/** What the review paid: the level, the hours it counted, and the split. */
+export interface Paid { level: Level; hours: number; usd: number; usdc: number; arrow: number; price: number; expenses: number }
 export interface WorkItem {
   id: string;
   title: string;
   /** The problem, and what you're doing about it. */
   body: string;
+  /** A project id from frame/nav, or 'arrow' for Arrow-wide work. */
+  project: string;
   kind: WorkKind;
   stage: WorkStage;
   by: string;
-  /** Rough hours, so far or expected; optional. */
+  /** Hours, so far or expected; optional until the review. */
   hours: number | null;
-  /** What they'd suggest it's worth, in USD; optional, the Senate decides. */
-  ask: number | null;
+  /** The level the person thinks it is; the Senate sets the real one. */
+  suggest: Level | null;
+  /** Their blend: the share paid in ARROW, 10 to 100 in steps of 5 (AIP-004). */
+  arrowPct: number;
+  /** Money they spent on it (tokens, credits, parts), in USD, and what for. */
+  expense: number | null;
+  expenseNote: string;
+  /** The Senate backed the idea up front: go ahead, it expects to fund it. */
+  backed: boolean;
   review: Review;
-  paidUsd: number | null;
+  paid: Paid | null;
   updates: WorkUpdate[];
   at: string;
+  /** Logged from a claim: what it was, so the claim links here and it isn't logged twice. */
+  source?: WorkSource | null;
 }
 
 /** Who logs work: core contributors and leads. */
 export const trusted = onTeam;
-/** The Senate's part (pay, talk it over): modules/senate.ts. */
+/** The Senate's part (level, pay, back, talk over): modules/senate.ts. */
 export const senate = inSenate;
-export const KIND_LABEL: Record<WorkKind, string> = { 'one-off': 'One-off task', ongoing: 'Ongoing task', project: 'Small project' };
-export const STAGE_LABEL: Record<WorkStage, string> = { planned: 'Planned', doing: 'In progress', done: 'Done' };
-export const REVIEW_LABEL: Record<Review, string> = { waiting: 'For the next review', talk: 'To talk over', paid: 'Paid' };
+export const KIND_LABEL: Record<WorkKind, string> = { upkeep: 'Upkeep', 'one-off': 'One-off task', ongoing: 'Ongoing task', project: 'Micro project' };
+export const KIND_HINT: Record<WorkKind, string> = {
+  upkeep: 'Answering comments, reviews, support: the shared chores',
+  'one-off': 'Something that gets done once',
+  ongoing: 'Something you keep doing',
+  project: 'A small project you propose or run',
+};
+export const STAGE_LABEL: Record<WorkStage, string> = { planned: 'Idea', doing: 'In progress', done: 'Done' };
+export const REVIEW_LABEL: Record<Review, string> = { waiting: 'For the next review', talk: 'To talk over', declined: 'Not for now', paid: 'Paid' };
+
+// AIP-004's levels and hourly rates, its ARROW multiplier and minimum share.
+export const AIP004 = 'https://github.com/Arrow-air/dao-aips/blob/main/AIPs/AIP-004.md';
+export const LEVELS: Level[] = [1, 2, 3, 4, 5];
+export const RATE: Record<Level, number> = { 1: 19, 2: 34, 3: 48, 4: 64, 5: 75 };
+export const LEVEL_HINT: Record<Level, string> = { 1: 'Small help', 2: 'Regular work', 3: 'Solid work', 4: 'Highly skilled', 5: 'Really impactful' };
+export const ARROW_BONUS = 1.5;
+export const MIN_ARROW = 10;
+export const ARROW_STEPS = Array.from({ length: 19 }, (_, i) => MIN_ARROW + i * 5);
+/** What hours at a level come to, in the person's blend at an ARROW price. */
+export function payout(hours: number, level: Level, arrowPct: number, price: number) {
+  const usd = hours * RATE[level];
+  const usdc = usd * (1 - arrowPct / 100);
+  const arrow = price > 0 ? (usd * (arrowPct / 100) / price) * ARROW_BONUS : 0;
+  return { usd, usdc, arrow };
+}
+/** Every project's own, plus Arrow-wide. */
+export const ARROW_WIDE = 'arrow';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
-// Sample entries so the log has something to show; the page labels them.
+// Sample entries so the board has something to show; the page labels them.
+// No updates here: a shared [] would be one history for every entry that leaves it out.
+const base = { suggest: null, arrowPct: MIN_ARROW, expense: null, expenseNote: '', backed: false, paid: null } as const;
 const SEED: WorkItem[] = [
-  { id: 'G-1', title: 'Clip the August meetup flights for socials', body: 'Nobody has posted the meetup footage yet. Cutting a 60-second vertical and landscape version with captions for X and LinkedIn.', kind: 'one-off', stage: 'done', by: 'julius', hours: 4, ask: 80, review: 'waiting', paidUsd: null, updates: [{ at: '2026-12-08', by: 'julius', text: 'Both cuts are in the shared drive; posted on X.' }], at: '2026-12-05' },
-  { id: 'G-2', title: 'Monthly contributor update', body: 'Each month: what shipped in each project, who did it, and what is open, posted to the forum. Taking this on as an ongoing job.', kind: 'ongoing', stage: 'doing', by: 'erick', hours: 3, ask: 100, review: 'waiting', paidUsd: null, updates: [], at: '2026-12-01' },
-  { id: 'G-3', title: 'A CRM for partner and grower contacts', body: 'Contacts live in three spreadsheets and people\'s DMs. Planning to pick a tool, import them, and write a one-page note on how the team uses it.', kind: 'project', stage: 'planned', by: 'thomas', hours: 10, ask: 400, review: 'talk', paidUsd: null, updates: [{ at: '2026-12-04', by: 'senate', text: 'Worth doing. Check the community registry first, it may already cover most of this.', senate: true }], at: '2026-11-30' },
-  { id: 'G-4', title: 'Spanish Quiver one-pager', body: 'For the Texas and Mexico grower outreach: translated the one-pager, kept the layout.', kind: 'one-off', stage: 'done', by: 'julius', hours: 3, ask: 60, review: 'paid', paidUsd: 60, updates: [], at: '2026-10-30' },
+  { ...base, id: 'G-1', project: 'growth', title: 'Clip the August meetup flights for socials', body: 'Nobody has posted the meetup footage yet. Cutting a 60-second vertical and landscape version with captions for X and LinkedIn.', kind: 'one-off', stage: 'done', by: 'julius', hours: 4, suggest: 2, arrowPct: 25, review: 'waiting', updates: [{ at: '2026-12-08', by: 'julius', text: 'Both cuts are in the shared drive; posted on X.' }], at: '2026-12-05' },
+  { ...base, id: 'G-5', project: ARROW_WIDE, title: 'Answered the Discord support backlog', body: 'Fourteen questions in #support had sat for over a week: battery connectors, the Dev Kit BOM, two Longshot shipping questions. Answered them all and pointed three to existing threads.', kind: 'upkeep', stage: 'done', by: 'karan', hours: 1.5, suggest: 2, updates: [], review: 'waiting', at: '2026-12-12' },
+  { ...base, id: 'G-6', project: 'longshot', title: 'Pack thermal test, with the logs read by an agent', body: 'Ran the 30-minute hover thermal test on the Longshot pack and had Claude go through the 2 GB of logs for cell drift. Write-up and plots are in the Longshot repo.', kind: 'one-off', stage: 'done', by: 'zeynep', hours: 6, suggest: 4, arrowPct: 50, expense: 38, expenseNote: 'Claude API tokens for the log analysis (receipt in the write-up)', updates: [], review: 'waiting', at: '2026-12-10' },
+  { ...base, id: 'G-7', project: 'quiver', title: 'Rough-field landing gear for Quiver', body: 'Growers keep asking about landing in stubble. Proposing a swappable taller gear: CAD, two printed sets, and a field test. About 20 hours.', kind: 'project', stage: 'planned', by: 'alperen', hours: 20, suggest: 4, arrowPct: 30, backed: true, review: 'waiting', updates: [{ at: '2026-12-09', by: 'senate', text: 'Backed: go ahead. Share the CAD before printing the second set.', senate: true }], at: '2026-12-07' },
+  { ...base, id: 'G-2', project: ARROW_WIDE, title: 'Monthly contributor update', body: 'Each month: what shipped in each project, who did it, and what is open, posted to the forum. Taking this on as an ongoing job.', kind: 'ongoing', stage: 'doing', by: 'erick', hours: 3, updates: [], review: 'waiting', at: '2026-12-01' },
+  { ...base, id: 'G-3', project: 'growth', title: 'A CRM for partner and grower contacts', body: 'Contacts live in three spreadsheets and people\'s DMs. Planning to pick a tool, import them, and write a one-page note on how the team uses it.', kind: 'project', stage: 'planned', by: 'thomas', hours: 10, suggest: 3, review: 'talk', updates: [{ at: '2026-12-04', by: 'senate', text: 'Worth doing. Check the community registry first, it may already cover most of this.', senate: true }], at: '2026-11-30' },
+  { ...base, id: 'G-4', project: 'growth', title: 'Spanish Quiver one-pager', body: 'For the Texas and Mexico grower outreach: translated the one-pager, kept the layout.', kind: 'one-off', stage: 'done', by: 'julius', hours: 3, suggest: 2, arrowPct: 20, review: 'paid', paid: { level: 2, hours: 3, usd: 102, usdc: 81.6, arrow: 291.43, price: 0.105, expenses: 0 }, updates: [{ at: '2026-11-04', by: 'senate', text: 'Level 2, 3 hours: $81.60 USDC and 291 ARROW.', senate: true }], at: '2026-10-30' },
 ];
 
-const KEY = 'arrow.growth.work.v2';
+const KEY = 'arrow.growth.work.v4';
 const read = (): WorkItem[] => { try { const r = localStorage.getItem(KEY); return r ? JSON.parse(r) as WorkItem[] : structuredClone(SEED); } catch { return structuredClone(SEED); } };
 export const work = reactive({
   items: remote ? [] as WorkItem[] : read(),
   phase: (remote ? 'idle' : 'ready') as 'idle' | 'loading' | 'ready' | 'error',
   error: '',
-  /** Live: a lead opened the log to everyone. */
+  /** Live: a lead opened the board to everyone. */
   public: false,
   /** Live: the tables aren't there yet (the migration isn't applied). */
   unavailable: false,
@@ -74,13 +124,16 @@ export const work = reactive({
 });
 if (!remote) watch(() => work.items, (items) => { try { localStorage.setItem(KEY, JSON.stringify(items)); } catch { /* storage unavailable */ } }, { deep: true });
 export const isSample = (w: WorkItem) => !remote && SEED.some((s) => s.id === w.id);
-/** Who may read the log: the trusted circle, or everyone once it's public. */
+/** Who may read the board: the trusted circle, or everyone once it's public. */
 export const canRead = computed(() => trusted.value || work.public);
+/** Waiting on the next review. */
+export const forReview = computed(() => work.items.filter((w) => w.review === 'waiting'));
 
 // Live ---------------------------------------------------------------------------
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const who = (uid: string | null) => (!uid ? '' : uid === session.userId ? 'me' : uid);
 const day = (iso: string) => iso.slice(0, 10);
+const n = (v: unknown) => (v == null ? null : Number(v));
 export async function loadWork(force = false) {
   if (!remote || (work.phase === 'loading') || (work.phase === 'ready' && !force)) return;
   if (work.phase !== 'ready') work.phase = 'loading';
@@ -103,9 +156,15 @@ export async function loadWork(force = false) {
       byWork.set(u.work_id, list);
     }
     work.items = ((items.data ?? []) as any[]).map((r): WorkItem => ({
-      id: r.id, title: r.title, body: r.body, kind: r.kind, stage: r.stage, by: who(r.author_id),
-      hours: r.hours == null ? null : Number(r.hours), ask: r.ask_usd == null ? null : Number(r.ask_usd),
-      review: r.review, paidUsd: Number(r.paid_usd) || null, updates: byWork.get(r.id) ?? [], at: day(r.created_at),
+      id: r.id, title: r.title, body: r.body, project: r.project ?? 'growth', kind: r.kind, stage: r.stage, by: who(r.author_id),
+      hours: n(r.hours), suggest: n(r.suggest_level) as Level | null, arrowPct: Number(r.arrow_pct ?? MIN_ARROW),
+      expense: n(r.expense_usd), expenseNote: r.expense_note ?? '', backed: !!r.backed, review: r.review,
+      paid: r.review === 'paid' && r.level ? {
+        level: r.level, hours: Number(r.paid_hours ?? r.hours ?? 0), usd: Number(r.paid_value_usd ?? r.paid_usd ?? 0),
+        usdc: Number(r.paid_usd ?? 0), arrow: Number(r.paid_arrow ?? 0), price: Number(r.paid_price ?? 0), expenses: Number(r.paid_expenses ?? 0),
+      } : null,
+      updates: byWork.get(r.id) ?? [], at: day(r.created_at),
+      source: r.source_ref ? { kind: r.source_kind, ref: r.source_ref, url: r.source_url ?? null, label: r.source_label ?? null } : null,
     }));
     work.unavailable = false; work.error = ''; work.phase = 'ready';
   } catch (e) {
@@ -132,31 +191,48 @@ async function live(fn: string, args: Record<string, unknown>): Promise<unknown>
 // Writes ---------------------------------------------------------------------------
 const nextId = () => `G-${Math.max(0, ...work.items.map((w) => Number(w.id.slice(2)) || 0)) + 1}`;
 const find = (id: string) => work.items.find((w) => w.id === id);
+const money = (v: number) => `$${v.toLocaleString('en-US', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
 
+export type LogFields = Pick<WorkItem, 'title' | 'body' | 'project' | 'kind' | 'stage' | 'hours' | 'suggest' | 'arrowPct' | 'expense' | 'expenseNote' | 'source'>;
+/** The entry logged from this thread, message or review, if there is one. */
+export const entryFor = (kind: ClaimKind, ref: string) => work.items.find((w) => w.source?.kind === kind && w.source.ref === ref) ?? null;
 /** Returns the new entry's id, or null when it didn't save. */
-export async function log(p: { title: string; body: string; kind: WorkKind; stage: WorkStage; hours: number | null; ask: number | null }): Promise<string | null> {
+export async function log(p: LogFields): Promise<string | null> {
   if (remote) {
-    const id = await live('sa_growth_work_log', { p_title: p.title, p_body: p.body, p_kind: p.kind, p_stage: p.stage, p_hours: p.hours, p_ask: p.ask, p_key: crypto.randomUUID() });
+    const id = await live('sa_work_log', {
+      p_title: p.title, p_body: p.body, p_project: p.project, p_kind: p.kind, p_stage: p.stage, p_hours: p.hours,
+      p_suggest: p.suggest, p_arrow_pct: p.arrowPct, p_expense: p.expense, p_expense_note: p.expenseNote || null, p_key: crypto.randomUUID(),
+      p_source_kind: p.source?.kind ?? null, p_source_ref: p.source?.ref ?? null, p_source_url: p.source?.url ?? null, p_source_label: p.source?.label ?? null,
+    });
     return typeof id === 'string' ? id : null;
   }
-  const item: WorkItem = { ...p, id: nextId(), by: 'me', review: 'waiting', paidUsd: null, updates: [], at: today() };
+  const dup = p.source ? entryFor(p.source.kind, p.source.ref) : null;
+  if (dup) { work.error = `Already logged as ${dup.id}`; return null; }
+  work.error = '';
+  const item: WorkItem = { ...p, source: p.source ?? null, id: nextId(), by: 'me', backed: false, review: 'waiting', paid: null, updates: [], at: today() };
   work.items.unshift(item);
   return item.id;
 }
-/** The owner's update: a note, and where it's got to. Anything new goes back for review. */
-export async function update(id: string, text: string, stage: WorkStage): Promise<boolean> {
-  if (remote) return !!(await live('sa_growth_work_update', { p_id: id, p_body: text, p_stage: stage }));
+/** The owner's update: a note, where it's got to, and the hours so far. Anything new goes back for review. */
+export async function update(id: string, text: string, stage: WorkStage, hours: number | null): Promise<boolean> {
+  if (remote) return !!(await live('sa_work_update', { p_id: id, p_body: text, p_stage: stage, p_hours: hours }));
   const w = find(id); if (!w) return false;
   if (text.trim()) w.updates.push({ at: today(), by: 'me', text: text.trim() });
   w.stage = stage;
+  if (hours != null) w.hours = hours;
   if (w.review !== 'paid') w.review = 'waiting';
   return true;
 }
-export async function pay(id: string, usd: number, text = ''): Promise<boolean> {
-  if (remote) return !!(await live('sa_growth_work_pay', { p_id: id, p_usd: usd, p_note: text || null }));
-  const w = find(id); if (!w || !senate.value) return false;
-  w.review = 'paid'; w.paidUsd = (w.paidUsd ?? 0) + usd;
-  w.updates.push({ at: today(), by: 'senate', text: text.trim() || `Paid $${usd.toLocaleString('en-US')}.`, senate: true });
+/** The review sets the level and pays hours × its rate in the person's blend, plus expenses at cost. */
+export async function pay(id: string, level: Level, hours: number, price: number, expenses: boolean, text = ''): Promise<boolean> {
+  if (remote) return !!(await live('sa_work_pay', { p_id: id, p_level: level, p_hours: hours, p_price: price, p_expenses: expenses, p_note: text || null }));
+  const w = find(id); if (!w || !senate.value || hours <= 0) return false;
+  const p = payout(hours, level, w.arrowPct, price);
+  const ex = expenses ? (w.expense ?? 0) : 0;
+  w.review = 'paid';
+  w.paid = { level, hours, usd: p.usd, usdc: Math.round(p.usdc * 100) / 100, arrow: Math.round(p.arrow * 100) / 100, price, expenses: ex };
+  const line = `Level ${level}, ${hours} h: ${money(w.paid.usdc)} USDC and ${Math.round(w.paid.arrow).toLocaleString('en-US')} ARROW${ex ? `, plus ${money(ex)} expenses` : ''}.`;
+  w.updates.push({ at: today(), by: 'senate', text: text.trim() ? `${line} ${text.trim()}` : line, senate: true });
   return true;
 }
 export async function talk(id: string, text: string): Promise<boolean> {
@@ -166,7 +242,23 @@ export async function talk(id: string, text: string): Promise<boolean> {
   w.updates.push({ at: today(), by: 'senate', text: text.trim(), senate: true });
   return true;
 }
-/** A lead opens the log to everyone, or back to the trusted circle. Live only. */
+/** Not for now: the review won't fund it as it stands. The person can revise it, which sends it back. */
+export async function decline(id: string, text: string): Promise<boolean> {
+  if (remote) return !!(await live('sa_work_decline', { p_id: id, p_note: text }));
+  const w = find(id); if (!w || !senate.value || !text.trim()) return false;
+  w.review = 'declined';
+  w.updates.push({ at: today(), by: 'senate', text: `Not for now: ${text.trim()}`, senate: true });
+  return true;
+}
+/** Back an idea up front: go ahead, the Senate expects to fund it once it's done. */
+export async function back(id: string, text = ''): Promise<boolean> {
+  if (remote) return !!(await live('sa_work_back', { p_id: id, p_note: text || null }));
+  const w = find(id); if (!w || !senate.value) return false;
+  w.backed = true;
+  w.updates.push({ at: today(), by: 'senate', text: text.trim() ? `Backed: ${text.trim()}` : 'Backed: go ahead.', senate: true });
+  return true;
+}
+/** A lead opens the board to everyone, or back to the trusted circle. Live only. */
 export async function setPublic(on: boolean): Promise<boolean> {
   if (!remote) return false;
   return !!(await live('sa_growth_work_set_public', { p_on: on }));

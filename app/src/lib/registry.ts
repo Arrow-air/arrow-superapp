@@ -4,6 +4,7 @@
 // (supabase/migrations/20261112000000_sa_registry.sql), which decide who sees
 // what. Demo: the mockups' sample people, kept in this browser, with the same
 // rules applied for whichever role registryDemo.role says.
+import { DEMO_NAME } from '../frame/account';
 import { reactive } from 'vue';
 import { remote, sb } from './backend';
 import { SAMPLE_NOTES, SAMPLE_PEOPLE, SAMPLE_SKILLS, SAMPLE_TEAM } from '../data/registry-sample';
@@ -97,6 +98,8 @@ export interface Profile {
   links: Link[];
   blurb: string | null;
   map_disciplines: string[];
+  /** The projects they follow (project ids from frame/nav), one dashboard pane each. */
+  projects?: string[];
   agent_drafted: boolean;
   updated_at: string;
   finished_at: string | null;
@@ -199,6 +202,7 @@ export type ProfileFields = Partial<{
   tz: string | null; map: MapPrecision; wants_to_build: string; lanes: Lane[]; can: string[]; learn: string[]; experience: string;
   story: string; tools: Tool[]; build: BuildOption[]; travel: string; hours: string; availability: string; wants: Want[]; never: string;
   links: Link[]; heard_from: string; blurb: string; map_disciplines: string[]; call_ok: boolean; call_windows: string; agent_drafted: boolean;
+  projects: string[];
 }>;
 
 export interface NewPerson {
@@ -297,8 +301,11 @@ export async function myProfile(): Promise<Person | null> {
 export async function saveProfile(fields: ProfileFields, finish = false): Promise<Person> {
   if (!remote) return demoSave(fields, finish);
   const ref = joinRef();
-  const r = await rpc<Person>('sa_save_profile', { p_profile: ref && !fields.ref ? { ...fields, ref } : fields, p_finish: finish });
+  // Projects have their own function (20261214100000), after the profile exists.
+  const { projects, ...rest } = fields;
+  const r = await rpc<Person>('sa_save_profile', { p_profile: ref && !rest.ref ? { ...rest, ref } : rest, p_finish: finish });
   forgetJoinRef();
+  if (projects !== undefined && r.profile) r.profile.projects = await rpc<string[]>('sa_set_projects', { p_projects: projects });
   return r;
 }
 
@@ -547,7 +554,7 @@ function demoSave(f: ProfileFields, finish: boolean): Person {
   const now = new Date().toISOString();
   let r = s.people.find((p) => p.user_id === DEMO_ME);
   if (!r) {
-    r = { id: DEMO_ME, user_id: DEMO_ME, display_name: 'You', github_login: null, github_id: null, discord_username: null, discord_id: null, email: null, city: null, country: null, lat: null, lng: null,
+    r = { id: DEMO_ME, user_id: DEMO_ME, display_name: DEMO_NAME, github_login: null, github_id: null, discord_username: null, discord_id: null, email: null, city: null, country: null, lat: null, lng: null,
       tz: null, map: 'off', source: 'Signed up', ref: f.ref ?? joinRef() ?? null, added_by: null, created_at: now, claimed_at: now };
     s.people.push(r);
   }

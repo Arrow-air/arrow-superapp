@@ -106,7 +106,7 @@ watch(
               </Suspense>
             </RouterView>
           </main>
-          <PeekPanel v-if="inWorkspace" />
+          <PeekPanel v-if="inWorkspace || route.path === '/'" />
         </div>
         </div>
       </div>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import type { PeekCrumb } from './peek';
 
@@ -8,7 +8,7 @@ import type { PeekCrumb } from './peek';
 // every registered kind; a page with its own route for the item (a person in
 // Community) draws it too, so every slide-out looks and behaves the same.
 const props = defineProps<{ crumbs: PeekCrumb[]; label: string; width?: number; scrollKey?: string }>();
-defineEmits<{ close: [] }>();
+const emit = defineEmits<{ close: [] }>();
 const route = useRoute();
 const expanded = ref(false);
 const body = ref<HTMLElement>();
@@ -16,11 +16,23 @@ watch(() => props.scrollKey, () => body.value?.scrollTo(0, 0));
 // Leaving a page closes the expanded view, so the next page is visible.
 watch(() => route.path, () => (expanded.value = false));
 // A crumb that points at the page you're on is plain text, not a link.
+// A click outside the sheet closes it (Gavin, Dec 14: "just good UX"). Not a
+// link, which navigates (opening another item, or leaving), nor a menu or its
+// button, a dialog, or the demo menu; and only when the press began outside
+// too, so a text selection dragged out of the sheet keeps it open.
+const root = ref<HTMLElement>();
+const SPARE = 'a[href], [role="menu"], [aria-haspopup], [role="dialog"], .menu, .demo';
+const outside = (t: EventTarget | null) => t instanceof Element && t.isConnected && !root.value?.contains(t) && !t.closest(SPARE);
+let downOut = false;
+const onDown = (e: PointerEvent) => { downOut = outside(e.target); };
+const onClick = (e: MouseEvent) => { if (downOut && outside(e.target)) emit('close'); downOut = false; };
+onMounted(() => { document.addEventListener('pointerdown', onDown, true); document.addEventListener('click', onClick); });
+onBeforeUnmount(() => { document.removeEventListener('pointerdown', onDown, true); document.removeEventListener('click', onClick); });
 const here = (to: unknown) => typeof to === 'object' && to !== null && (to as { path?: string }).path === route.path;
 </script>
 
 <template>
-  <aside class="panel peek" :class="{ expanded }" :style="{ '--peek-w': `${width ?? 580}px` }" :aria-label="label">
+  <aside ref="root" class="panel peek" :class="{ expanded }" :style="{ '--peek-w': `${width ?? 580}px` }" :aria-label="label">
     <header class="bar">
       <span class="where">
         <template v-for="(c, i) in crumbs" :key="i">

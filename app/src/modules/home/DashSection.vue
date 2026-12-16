@@ -1,15 +1,18 @@
 <script setup lang="ts">
 // One of the dashboard's sections, opened from its sidebar (dash.ts): the
 // full list behind each Overview card, in the catalog's row style.
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import Icon from '../../frame/Icon.vue';
+import SourceIcon from '../../frame/SourceIcon.vue';
+import AppIcon from '../../frame/AppIcon.vue';
+import ClaimButton from './ClaimButton.vue';
 import { Tag } from '../../frame/kit';
 import { shortDate } from '../../data/quiver';
-import { zoneLabel, zonePath } from '../../frame/nav';
+import { zoneLabel, zonePath, findProject } from '../../frame/nav';
 import { until } from '../governance/governance';
 import type { DashView } from './dash';
 import {
-  accentOf, bounties, bountyTotal, can, changes, forMe, glance, meetings, projectName, projectOf, toReview, treasuryHeld,
+  accentOf, rowSource, myProjects, reviewQueue, reviewsWaiting, waitedFor, bounties, bountyTotal, can, changes, forMe, glance, meetings, projectName, projectOf, toReview, treasuryHeld,
   upForGrabs, usd, votes, whyOf, supportLanes, toArrow, arrowShort, rateNote, treasuryArrow, treasuryArrowUsd, holdingUsd, usdShort,
 } from './dash';
 import { POSTS, TREASURY, VIDEOS } from './samples';
@@ -24,6 +27,7 @@ const HEAD: Record<string, { title: string; lede: string }> = {
   votes: { title: 'Votes', lede: 'DAO proposals voting now or opening soon.' },
   inbox: { title: 'Support', lede: 'Everything waiting for someone from Arrow: DMs, the Discord help channels, questions on social, and threads nobody has answered.' },
   bounties: { title: 'Bounties', lede: 'Funded tasks anyone can claim, biggest first.' },
+  reviews: { title: 'Reviews', lede: 'Pull requests waiting for someone to review them, longest waiting first. Pick one that fits your time and take it, so the next person picks another.' },
   changelog: { title: 'Changelog', lede: 'What each project has shipped, newest first. Every project keeps its changelog up to date.' },
   changes: { title: 'Activity', lede: 'Pull requests and decisions across the projects, newest first.' },
   meetings: { title: 'Meetings', lede: 'What was agreed and reported at the latest calls.' },
@@ -37,14 +41,37 @@ const runway = Math.floor(treasuryHeld / TREASURY.monthlyBurnUsd);
 const route = useRoute();
 const lane = computed(() => (typeof route.query.lane === 'string' ? route.query.lane : ''));
 const only = computed(() => (typeof route.query.p === 'string' ? route.query.p : ''));
+// Reviews: every project, or only the ones you follow (?p=mine).
+const mineOnly = computed(() => props.view === 'reviews' && only.value === 'mine');
+const inScope = (project: string) => !mineOnly.value || myProjects.value.some((p) => p.id === project);
+const readyReviews = computed(() => reviewQueue.value.filter((r) => !r.draft && inScope(r.project)));
+const draftReviews = computed(() => reviewQueue.value.filter((r) => r.draft && inScope(r.project)));
+const oldest = computed(() => reviewsWaiting.value[0]);
 const logOf = (id: string) => projectLogs.find((l) => l.id === id);
 const entries = computed(() => changelog.filter((e) => !only.value || e.project === only.value).sort((a, b) => b.date.localeCompare(a.date)));
-const months = computed(() => {
-  const out: { label: string; items: typeof entries.value }[] = [];
+// The changelog as a weekly post (Gavin, Dec 14): a quiet marker for each
+// week, then each project's changes that week, with a picture, a line or two,
+// and Read more. Weeks start on Monday; the six latest show first.
+const DAY = 86400000;
+const weekStart = (d: string) => { const t = new Date(`${d}T12:00:00Z`); return new Date(t.getTime() - ((t.getUTCDay() + 6) % 7) * DAY); };
+const fmt = (t: Date, o: Intl.DateTimeFormatOptions) => t.toLocaleDateString('en-US', { ...o, timeZone: 'UTC' });
+const weeksShown = ref(6);
+const weeks = computed(() => {
+  const out: { key: string; label: string; range: string; count: number; groups: { id: string; items: typeof entries.value }[] }[] = [];
+  const thisWeek = weekStart(new Date().toISOString().slice(0, 10)).getTime();
   for (const e of entries.value) {
-    const label = new Date(`${e.date}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-    if (out.at(-1)?.label !== label) out.push({ label, items: [] });
-    out.at(-1)!.items.push(e);
+    const start = weekStart(e.date); const key = start.toISOString().slice(0, 10);
+    let w = out.at(-1);
+    if (w?.key !== key) {
+      const end = new Date(start.getTime() + 6 * DAY);
+      const ago = Math.round((thisWeek - start.getTime()) / (7 * DAY));
+      const range = start.getUTCMonth() === end.getUTCMonth() ? `${fmt(start, { month: 'long', day: 'numeric' })}–${end.getUTCDate()}` : `${fmt(start, { month: 'short', day: 'numeric' })} – ${fmt(end, { month: 'short', day: 'numeric' })}`;
+      w = { key, label: ago === 0 ? 'This week' : ago === 1 ? 'Last week' : `Week of ${fmt(start, { month: 'long', day: 'numeric' })}`, range: ago <= 1 ? `${range} · ` : start.getUTCFullYear() !== new Date().getUTCFullYear() ? `${start.getUTCFullYear()} · ` : '', count: 0, groups: [] };
+      out.push(w);
+    }
+    w.count++;
+    const g = w.groups.find((x) => x.id === e.project) ?? (w.groups.push({ id: e.project, items: [] }), w.groups.at(-1)!);
+    g.items.push(e);
   }
   return out;
 });
@@ -58,12 +85,12 @@ const months = computed(() => {
     <template v-if="view === 'tasks'">
       <ul v-if="forMe.length" class="rows" data-dash="tasks">
         <li v-for="{ t, zone } in forMe" :key="t.id">
-          <a class="row" :href="t.url" target="_blank" rel="noopener">
+          <RouterLink class="row" :to="{ query: { ...$route.query, task: t.id } }" :data-task="t.id">
             <span class="ri" :style="{ '--c': accentOf(projectOf(zone)?.id) }"><Icon name="wrench" :size="15" /></span>
             <span class="rt"><b>{{ t.title }}</b><span class="rd">{{ projectName(zone) }} · {{ zoneLabel(zone) }}</span><span class="tags"><Tag v-for="w in whyOf(zone)" :key="w">{{ w }}</Tag></span></span>
             <span v-if="t.priceUsd" class="rv" :title="rateNote">{{ arrowShort(toArrow(t.priceUsd)) }} <small>ARROW</small><span class="ru">≈ {{ usd(t.priceUsd) }}</span></span>
             <span v-if="t.claimable" class="claim">Claimable</span>
-          </a>
+          </RouterLink>
         </li>
       </ul>
       <p v-else class="empty">
@@ -95,26 +122,60 @@ const months = computed(() => {
       <section v-for="l in supportLanes.filter((x) => !lane || x.id === lane)" :key="l.id" class="lane" :data-dash="`support-${l.id}`">
         <h2 class="sub first-sub">{{ l.title }} <Tag v-if="l.sample">Sample</Tag></h2>
         <ul v-if="l.rows.length" class="rows">
-          <li v-for="r in l.rows" :key="r.id">
+          <li v-for="r in l.rows" :key="r.id" class="claimable">
             <component :is="r.to ? 'RouterLink' : 'a'" class="row" :to="r.to" :href="r.to ? undefined : r.url" :target="r.to ? undefined : '_blank'" rel="noopener">
-              <span class="ri" style="--c: var(--jade-9)"><Icon :name="l.icon" :size="15" /></span>
+              <SourceIcon :source="rowSource(l, r)" />
               <span class="rt"><b>{{ r.text }}</b><span class="rd">{{ r.who }} · {{ r.source }} · {{ ago(r.at.slice(0, 10)) }}</span></span>
             </component>
+            <ClaimButton :kind="l.id === 'comments' ? 'thread' : 'support'" :ref-id="r.id" :title="`${r.who}'s ${l.id === 'comments' ? 'thread' : `${r.source} message`}`" />
           </li>
         </ul>
         <p v-else class="empty">Nothing waiting.</p>
       </section>
     </template>
 
+    <template v-else-if="view === 'reviews'">
+      <p class="kpi"><b>{{ reviewsWaiting.length }}</b> waiting for a reviewer<template v-if="oldest"> · the oldest for {{ waitedFor(oldest.waited) }}</template></p>
+      <nav class="chips" aria-label="Show">
+        <RouterLink :to="{ path: '/', query: { s: 'reviews' } }" class="chip" :class="{ on: !mineOnly }">Every project</RouterLink>
+        <RouterLink v-if="myProjects.length" :to="{ path: '/', query: { s: 'reviews', p: 'mine' } }" class="chip" :class="{ on: mineOnly }" data-reviews-mine>Projects you follow</RouterLink>
+      </nav>
+      <ul class="rows" data-dash="reviews">
+        <li v-for="r in readyReviews" :key="r.key" class="claimable" :data-review="r.key">
+          <a class="row" :href="r.url" target="_blank" rel="noopener">
+            <span class="ri ptab" :style="{ '--c': accentOf(r.project) }"><AppIcon :app="r.project" :icon="findProject(r.project)?.icon ?? 'grid'" active :size="13" /></span>
+            <span class="rt">
+              <b>{{ r.title }}</b>
+              <span class="rd">{{ r.repo }} #{{ r.number }}<template v-if="r.author"> · by {{ r.author }}</template> · waiting {{ waitedFor(r.waited) }}<template v-if="r.reviewers.length"> · reviewed by {{ r.reviewers.join(', ') }}</template><template v-if="r.decision === 'APPROVED'"> · approved, not merged</template></span>
+            </span>
+            <span class="size" :data-size="r.size" :title="`${r.additions} lines added, ${r.deletions} removed, ${r.files} files`">{{ r.size }} · {{ r.files }} {{ r.files === 1 ? 'file' : 'files' }}</span>
+          </a>
+          <ClaimButton kind="review" :ref-id="r.key" :title="`${r.repo} #${r.number}`" :project="r.project" :url="r.url" />
+        </li>
+      </ul>
+      <p v-if="!readyReviews.length" class="empty">Nothing waiting for review{{ mineOnly ? ' in the projects you follow' : '' }}.</p>
+      <template v-if="draftReviews.length">
+        <h2 class="sub">Drafts <span class="rd">not ready for review yet</span></h2>
+        <ul class="rows drafts">
+          <li v-for="r in draftReviews" :key="r.key">
+            <a class="row" :href="r.url" target="_blank" rel="noopener">
+              <span class="ri ptab" :style="{ '--c': accentOf(r.project) }"><AppIcon :app="r.project" :icon="findProject(r.project)?.icon ?? 'grid'" active :size="13" /></span>
+              <span class="rt"><b>{{ r.title }}</b><span class="rd">{{ r.repo }} #{{ r.number }}<template v-if="r.author"> · by {{ r.author }}</template> · opened {{ waitedFor(r.waited) }} ago</span></span>
+            </a>
+          </li>
+        </ul>
+      </template>
+    </template>
+
     <template v-else-if="view === 'bounties'">
       <p class="kpi" :title="rateNote"><b>{{ arrowShort(toArrow(bountyTotal)) }} ARROW</b> in {{ bounties.length }} claimable tasks, about {{ usd(bountyTotal) }}</p>
       <ul class="rows" data-dash="bounties">
         <li v-for="t in bounties" :key="t.id">
-          <a class="row" :href="t.url" target="_blank" rel="noopener">
+          <RouterLink class="row" :to="{ query: { ...$route.query, task: t.id } }" :data-task="t.id">
             <span class="ri mono">{{ t.id }}</span>
             <span class="rt"><b>{{ t.title }}</b><span v-if="t.deadline" class="rd">Due {{ t.deadline.split(/\. | \(/)[0] }}</span></span>
             <span class="rv big" :title="rateNote">{{ arrowShort(toArrow(t.priceUsd!)) }} <small>ARROW</small><span class="ru">≈ {{ usd(t.priceUsd!) }}</span></span>
-          </a>
+          </RouterLink>
         </li>
       </ul>
       <p class="more">
@@ -130,24 +191,28 @@ const months = computed(() => {
           <i></i>{{ l.name }}<span v-if="l.stale" class="behind" title="No entry in over 30 days">behind</span>
         </RouterLink>
       </nav>
-      <div class="feed" data-dash="changelog">
-        <section v-for="m in months" :key="m.label">
-          <h2 class="month">{{ m.label }}</h2>
-          <article v-for="e in m.items" :key="e.project + e.date + e.title" class="entry" :data-entry="e.project">
-            <component :is="e.to ? 'RouterLink' : 'a'" class="epic" :to="e.to" :href="e.to ? undefined : e.href" :target="e.to ? undefined : '_blank'" rel="noopener" tabindex="-1" aria-hidden="true">
-              <ChangeThumb :src="e.thumb" :app="e.project" :icon="logOf(e.project)?.icon ?? 'grid'" :accent="logOf(e.project)?.accent ?? 'slate'" :alt="e.title" />
-            </component>
-            <div class="ebody">
-              <span class="emeta" :style="{ '--c': `var(--${logOf(e.project)?.accent ?? 'slate'}-9)` }"><i></i>{{ logOf(e.project)?.name }} · <time :datetime="e.date">{{ longDate(e.date) }}</time> · {{ ago(e.date) }}</span>
-              <h3 class="etitle">{{ e.title }}</h3>
-              <p class="esum">{{ e.summary }}</p>
-              <span class="elinks">
-                <RouterLink v-if="e.to" :to="e.to">Open in the app</RouterLink>
-                <a v-if="e.href" :href="e.href" target="_blank" rel="noopener">On GitHub</a>
-              </span>
-            </div>
-          </article>
+      <div class="blog" data-dash="changelog">
+        <section v-for="w in weeks.slice(0, weeksShown)" :key="w.key" class="week" :data-week="w.key">
+          <header class="wk"><h2>{{ w.label }}</h2><span>{{ w.range }}{{ w.count }} {{ w.count === 1 ? 'update' : 'updates' }}</span></header>
+          <div v-for="g in w.groups" :key="g.id" class="proj" :style="{ '--c': `var(--${logOf(g.id)?.accent ?? 'slate'}-9)` }" :data-week-project="g.id">
+            <RouterLink class="pname" :to="{ path: '/', query: { s: 'changelog', p: g.id } }"><i></i>{{ logOf(g.id)?.name }}</RouterLink>
+            <article v-for="e in g.items" :key="e.date + e.title" class="post" :data-entry="e.project">
+              <component :is="e.to ? 'RouterLink' : 'a'" class="pthumb" :to="e.to" :href="e.to ? undefined : e.href" :target="e.to ? undefined : '_blank'" rel="noopener" tabindex="-1" aria-hidden="true">
+                <ChangeThumb :src="e.thumb" :app="e.project" :icon="logOf(e.project)?.icon ?? 'grid'" :accent="logOf(e.project)?.accent ?? 'slate'" :alt="e.title" small />
+              </component>
+              <div class="ptext">
+                <h3>{{ e.title }}</h3>
+                <p>{{ e.summary }}</p>
+                <span class="pfoot">
+                  <time :datetime="e.date" :title="ago(e.date)">{{ longDate(e.date) }}</time>
+                  <RouterLink v-if="e.to" :to="e.to" class="more">Read more<span aria-hidden="true"> ›</span></RouterLink>
+                  <a v-else-if="e.href" :href="e.href" target="_blank" rel="noopener" class="more">Read more<span aria-hidden="true"> ›</span></a>
+                </span>
+              </div>
+            </article>
+          </div>
         </section>
+        <button v-if="weeks.length > weeksShown" type="button" class="earlier" data-earlier @click="weeksShown += 6">Earlier weeks</button>
       </div>
     </template>
 
@@ -191,7 +256,7 @@ const months = computed(() => {
         <div class="tile"><span>USDC and ETH</span><b>{{ usd(treasuryHeld) }}</b></div>
         <div class="tile"><span>Monthly spend</span><b>{{ usd(TREASURY.monthlyBurnUsd) }}</b></div>
         <div class="tile"><span>Runway, in USDC and ETH</span><b>{{ runway }} months</b></div>
-        <RouterLink class="tile link" to="/growth/work"><span>Work to review</span><b>{{ toReview }}</b></RouterLink>
+        <RouterLink class="tile link" :to="{ path: '/', query: { s: 'work' } }"><span>Work to review</span><b>{{ toReview }}</b></RouterLink>
       </div>
       <h2 class="sub">Holdings</h2>
       <ul class="rows">
@@ -215,6 +280,22 @@ const months = computed(() => {
 .view-lede { margin-bottom: 18px; }
 .rows { margin: 0; padding: 0; list-style: none; border: 1px solid var(--slate-a4); border-radius: 12px; background: var(--slate-a2); overflow: hidden; }
 .rows li + li { border-top: 1px solid var(--slate-a3); }
+/* A row with "I'll take this" beside its link. */
+.rows li.claimable { display: flex; align-items: center; gap: 8px; padding-right: 14px; }
+.rows li.claimable > .row { flex: 1; min-width: 0; }
+/* A phone: the title takes the width, then the size, then the claim, all in line past the icon. */
+@media (max-width: 640px) {
+  .rows li.claimable { flex-wrap: wrap; padding: 0 0 12px; }
+  .rows li.claimable > .row { flex: 1 1 100%; flex-wrap: wrap; row-gap: 4px; padding-bottom: 6px; }
+  .rows li.claimable > .row > .rt { flex-basis: calc(100% - 44px); }
+  .rows li.claimable > .row > .size { margin-left: 44px; }
+  .rows li.claimable > :last-child { margin-left: 58px; }
+}
+.ptab { background: color-mix(in oklab, var(--c) 85%, transparent); color: #fff; }
+.size { flex: none; color: var(--fg-muted); font-size: var(--text-sm); white-space: nowrap; }
+.size[data-size='Small'] { color: var(--jade-11); }
+.size[data-size='Large'] { color: var(--amber-11); }
+.drafts { opacity: 0.75; }
 .row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; color: inherit; text-decoration: none; }
 a.row:hover { background: var(--slate-a2); }
 .ri { display: grid; place-items: center; min-width: 32px; height: 32px; flex: none; padding: 0 4px; border-radius: 9px; color: var(--c, var(--fg-muted));
@@ -251,19 +332,29 @@ a.row:hover { background: var(--slate-a2); }
 .lane:first-of-type .sub { margin-top: 0; }
 .chip.on { border-color: var(--slate-a7); background: var(--slate-a3); color: var(--fg); }
 .behind { color: var(--amber-11); font-size: var(--text-xs); }
-.month { margin: 22px 0 10px; color: var(--fg-muted); font-size: var(--text-sm); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
-.feed > section:first-child .month { margin-top: 0; }
-.entry { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 18px; padding: 14px 0; border-top: 1px solid var(--slate-a3); }
-.epic { display: block; align-self: start; }
-.epic:hover :deep(.cthumb) { outline: 1px solid var(--slate-a7); }
-.ebody { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-.emeta { display: flex; align-items: center; gap: 6px; color: var(--fg-muted); font-size: var(--text-sm); }
-.emeta i { width: 8px; height: 8px; border-radius: 3px; background: var(--c); }
-.etitle { margin: 0; color: var(--fg); font-size: var(--text-lg); font-weight: 600; line-height: 1.3; }
-.esum { margin: 0; color: var(--fg-2); font-size: var(--text-base); line-height: 1.5; }
-.elinks { display: flex; gap: 14px; margin-top: 2px; font-size: var(--text-sm); }
-.elinks a { color: var(--link); }
-@media (max-width: 640px) { .entry { grid-template-columns: minmax(0, 1fr); gap: 10px; } }
+.blog { max-width: 720px; margin-top: 8px; }
+.week + .week { margin-top: 44px; }
+.wk { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--slate-a4); }
+.wk h2 { margin: 0; color: var(--fg); font-size: var(--text-md); font-weight: 600; letter-spacing: -0.01em; }
+.wk span { color: var(--fg-faint); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.proj { margin-top: 22px; }
+.pname { display: inline-flex; align-items: center; gap: 7px; margin-bottom: 4px; color: color-mix(in oklab, var(--c) 60%, var(--fg)); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; text-decoration: none; }
+.pname i { width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
+.pname:hover { color: var(--fg); }
+.post { display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: 18px; padding: 12px 0; }
+.post + .post { border-top: 1px solid var(--slate-a2); }
+.pthumb { display: block; align-self: start; }
+.pthumb :deep(.cthumb) { border-radius: 8px; }
+.pthumb:hover :deep(.cthumb) { outline: 1px solid var(--slate-a7); }
+.ptext { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ptext h3 { margin: 0; color: var(--fg); font-size: var(--text-md); font-weight: 600; line-height: 1.35; letter-spacing: -0.01em; }
+.ptext p { display: -webkit-box; margin: 0; overflow: hidden; color: var(--fg-muted); font-size: var(--text-base); line-height: 1.5; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.pfoot { display: flex; align-items: baseline; gap: 14px; margin-top: 2px; color: var(--fg-faint); font-size: var(--text-sm); }
+.more { color: var(--link); text-decoration: none; }
+.more:hover { text-decoration: underline; }
+.earlier { margin-top: 32px; height: 32px; padding: 0 14px; border: 1px solid var(--slate-a5); border-radius: 8px; background: none; color: var(--fg-2); font: inherit; font-size: var(--text-sm); cursor: pointer; }
+.earlier:hover { border-color: var(--slate-a7); color: var(--fg); }
+@media (max-width: 640px) { .post { grid-template-columns: 96px minmax(0, 1fr); gap: 12px; } .wk { flex-direction: column; gap: 2px; } }
 
 .calls { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
 .call { display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid var(--slate-a4); border-radius: 14px; background: var(--slate-a2); }

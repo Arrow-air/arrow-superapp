@@ -1,5 +1,5 @@
 // Recent pull requests across Arrow's project repos, for the home dashboard's
-// Activity (Gavin, Dec 11). Merged and open ones; closed-unmerged are left
+// Activity (Gavin, Dec 11) and its review queue (Dec 14). Merged and open ones; closed-unmerged are left
 // out. Each carries the project it belongs to. Read-only: `gh pr list`.
 //   node scripts/build-activity.mjs
 import { writeFileSync } from 'node:fs';
@@ -39,5 +39,36 @@ for (const [repo, project] of Object.entries(REPOS)) {
   }
 }
 prs.sort((a, b) => b.at.localeCompare(a.at));
-writeFileSync(join(here, '..', 'src', 'data', 'generated', 'activity.json'), JSON.stringify({ generatedAt: new Date().toISOString(), prs }, null, 1));
-console.log(`activity PRs ${prs.length} from ${Object.keys(REPOS).length} repos`);
+
+// The review queue (Gavin, Dec 14): every open pull request with what a
+// reviewer needs to pick one: how long it has waited, how big it is, whether
+// it's a draft, and who has reviewed it so far.
+const reviews = [];
+for (const [repo, project] of Object.entries(REPOS)) {
+  const raw = JSON.parse(
+    execFileSync('gh', ['pr', 'list', '-R', `Arrow-air/${repo}`, '--state', 'open', '--limit', '50',
+      '--json', 'number,title,author,url,createdAt,isDraft,reviewDecision,additions,deletions,changedFiles,labels,latestReviews,comments'], { maxBuffer: 64e6 }).toString(),
+  );
+  for (const p of raw) {
+    reviews.push({
+      repo,
+      project,
+      number: p.number,
+      title: p.title,
+      author: p.author?.login ?? null,
+      url: p.url,
+      openedAt: p.createdAt,
+      draft: !!p.isDraft,
+      decision: p.reviewDecision || null,
+      additions: p.additions ?? 0,
+      deletions: p.deletions ?? 0,
+      files: p.changedFiles ?? 0,
+      labels: (p.labels ?? []).map((l) => l.name),
+      reviewers: [...new Set((p.latestReviews ?? []).map((r) => r.author?.login).filter(Boolean))],
+      comments: (p.comments ?? []).length,
+    });
+  }
+}
+reviews.sort((a, b) => a.openedAt.localeCompare(b.openedAt));
+writeFileSync(join(here, '..', 'src', 'data', 'generated', 'activity.json'), JSON.stringify({ generatedAt: new Date().toISOString(), prs, reviews }, null, 1));
+console.log(`activity PRs ${prs.length}, open for review ${reviews.length}, from ${Object.keys(REPOS).length} repos`);

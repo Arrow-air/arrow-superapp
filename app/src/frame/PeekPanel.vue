@@ -7,7 +7,7 @@ import PeekSheet from './PeekSheet.vue';
 // The one panel every app opens details in (STYLE.md, peek panel). It reads
 // the query for a registered kind and finds the item; PeekSheet draws the
 // frame's part (the raised sheet, breadcrumb header, expand, close) and the
-// kind draws the body. Esc closes it. On phones it's a full-screen sheet.
+// kind draws the body. Esc closes it, and so does a click outside it (PeekSheet). On phones it's a full-screen sheet.
 const route = useRoute();
 const router = useRouter();
 const active = computed(() => {

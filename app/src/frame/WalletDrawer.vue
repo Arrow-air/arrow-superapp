@@ -2,8 +2,7 @@
 import { computed, ref } from 'vue';
 import Drawer from './Drawer.vue';
 import {
-  activity, contributor, formatMoney, quote, quoteValue, shortAddress, type Quote,
-} from './account';
+  activity, contributor, formatMoney, quote, quoteValue, shortAddress, type Quote, DEMO_AVATAR } from './account';
 import { etherscan, myArrow, myLinks, powerFor, wallets } from '../modules/wallet/wallet';
 import Avatar from '../modules/threads/Avatar.vue';
 import { remote } from '../lib/backend';
@@ -76,7 +75,7 @@ async function copyAddress() {
   <Drawer v-model:open="open" title="Wallet" :description="remote ? 'Your ARROW and the wallets you linked.' : 'Your balance and recent activity.'">
     <div class="identity">
       <Avatar v-if="remote" id="me" :size="40" class="avatar-live" />
-      <span v-else class="avatar" aria-hidden="true">{{ contributor.name.slice(0, 1) }}</span>
+      <span v-else class="avatar" aria-hidden="true"><img :src="DEMO_AVATAR" alt="" /></span>
       <div class="who">
         <span class="name" data-drawer-name>{{ name }}</span>
         <span class="handle">{{ handle }}</span>
@@ -283,6 +282,7 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .empty { margin: var(--space-2) 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
 .foot-note { font-size: var(--text-sm); color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .avatar-live { flex: none; }
+.avatar img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 .btn {
   height: 30px;
   padding: 0 var(--space-3);

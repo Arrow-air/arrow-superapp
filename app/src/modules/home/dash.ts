@@ -4,10 +4,13 @@
 // your Community profile; the Senate also gets the treasury. Feeds from
 // outside the superapp (X, YouTube, LinkedIn, the treasury) are samples until
 // they're connected (samples.ts).
+import { sourceOf, type Source } from '../../frame/sources';
 import { computed, ref } from 'vue';
 import type { RouteLocationNormalizedLoaded } from 'vue-router';
 import { myProfile, type Person } from '../../lib/registry';
 import { remote } from '../../lib/backend';
+import { claimOf, loadClaims } from './claims';
+import { DEMO_PROJECTS, DEMO_SKILLS } from '../../frame/account';
 import { session } from '../../lib/session';
 import { tasks } from '../../data/quiver';
 import activity from '../../data/generated/activity.json';
@@ -22,7 +25,7 @@ import { gov, loadGovernance, phaseOf, ballotsOf, me as govMe, arrow } from '../
 import { arrowRate, usd as usdExact } from '../../lib/prices';
 import { ZONE_TAGS } from '../registry/matching';
 import { inSenate } from '../senate';
-import { work as growthWork, loadWork } from '../growth/work';
+import { entryFor, work as growthWork, loadWork } from '../growth/work';
 import { SUPPORT, TREASURY, type SupportLane } from './samples';
 import { changelog, daysSince, STALE_DAYS, type ChangeEntry } from '../../data/changelog';
 
@@ -35,6 +38,7 @@ export function loadDash() {
   started = true;
   void loadGovernance();
   void loadWork();
+  void loadClaims();
   if (!remote || session.userId) void myProfile().then((p) => { profile.value = p; }).catch(() => { /* works without it */ });
 }
 /** After a profile edit, so the matches follow it. */
@@ -59,7 +63,12 @@ export const projectName = (zone: string) => { const p = projectOf(zone); return
 export const accentOf = (projectId: string | undefined) => `var(--${findProject(projectId ?? '')?.accent ?? 'slate'}-9)`;
 
 // You -------------------------------------------------------------------------------
-export const can = computed(() => profile.value?.profile?.can ?? []);
+// In the demo, Sleety's sample skills stand in until they pick their own,
+// also when a profile was started but has none yet.
+export const can = computed(() => {
+  const mine = profile.value?.profile?.can ?? [];
+  return remote || mine.length ? mine : DEMO_SKILLS;
+});
 export const myZones = computed(() => new Set(Object.entries(ZONE_TAGS).filter(([, t]) => t.d.some((d) => can.value.includes(d))).map(([z]) => z)));
 export const whyOf = (zone: string) => (ZONE_TAGS[zone]?.d ?? []).filter((d) => can.value.includes(d)).slice(0, 3);
 
@@ -89,13 +98,13 @@ export const inboxCount = computed(() => unanswered.value.length + SUPPORT.lengt
 // Support: everything waiting for someone from Arrow, by lane. The superapp's
 // own unanswered threads are real; DMs, Discord and social are samples.
 export interface SupportRow { id: string; source: string; who: string; text: string; at: string; url?: string; to?: { path: string; query: Record<string, string> } }
-export interface Lane { id: SupportLane | 'comments'; title: string; desc: string; icon: 'people' | 'help' | 'discord' | 'megaphone' | 'comment'; sample: boolean; rows: SupportRow[] }
+export interface Lane { id: SupportLane | 'comments'; title: string; desc: string; icon: Source; sample: boolean; rows: SupportRow[] }
 const LANES: Omit<Lane, 'rows'>[] = [
-  { id: 'support', title: 'Support DMs', desc: 'People stuck on a build, a kit or an order', icon: 'help', sample: true },
+  { id: 'support', title: 'Support DMs', desc: 'People stuck on a build, a kit or an order', icon: 'support', sample: true },
   { id: 'discord', title: 'Discord support', desc: 'Unanswered in the help channels', icon: 'discord', sample: true },
-  { id: 'collab', title: 'Collab DMs', desc: 'Groups that want to work with Arrow', icon: 'people', sample: true },
-  { id: 'social', title: 'Questions on social', desc: 'Asked of Arrow on X, LinkedIn and YouTube', icon: 'megaphone', sample: true },
-  { id: 'comments', title: 'Unanswered comments', desc: 'Threads in the superapp with no reply yet', icon: 'comment', sample: false },
+  { id: 'collab', title: 'Collab DMs', desc: 'Groups that want to work with Arrow', icon: 'collab', sample: true },
+  { id: 'social', title: 'Questions on social', desc: 'Asked of Arrow on X, LinkedIn and YouTube', icon: 'social', sample: true },
+  { id: 'comments', title: 'Unanswered comments', desc: 'Threads in the superapp with no reply yet', icon: 'comments', sample: false },
 ];
 export const supportLanes = computed<Lane[]>(() => LANES.map((l) => ({
   ...l,
@@ -103,6 +112,9 @@ export const supportLanes = computed<Lane[]>(() => LANES.map((l) => ({
     ? unanswered.value.map((t) => ({ id: t.id, source: person(t.authorId)?.name ?? 'Thread', who: `${projectName(t.zone)} · ${zoneLabel(t.zone)}`, text: t.title, at: t.activeAt, to: { path: zonePath(t.zone), query: { thread: t.id } } }))
     : SUPPORT.filter((m) => m.lane === l.id).sort((a, b) => b.at.localeCompare(a.at)),
 })));
+
+/** Where one message came from, for its icon: the service, or a superapp thread. */
+export const rowSource = (l: Lane, r: SupportRow): Source => (l.id === 'comments' ? 'comments' : sourceOf(r.source, l.icon));
 
 // What changed: pull requests and settled threads, newest first.
 export interface Change { key: string; at: string; project: string; where: string; text: string; href?: string; to?: { path: string; query: Record<string, string> } }
@@ -146,7 +158,7 @@ export const holdingUsd = (h: { asset: string; amount: string; usd: number }) =>
 export const toReview = computed(() => growthWork.items.filter((w) => w.review === 'waiting').length);
 
 // The sidebar -----------------------------------------------------------------------
-export type DashView = 'project' | 'overview' | 'tasks' | 'votes' | 'inbox' | 'bounties' | 'changelog' | 'changes' | 'meetings' | 'media' | 'treasury' | 'you';
+export type DashView = 'project' | 'overview' | 'tasks' | 'votes' | 'inbox' | 'reviews' | 'work' | 'bounties' | 'changelog' | 'changes' | 'meetings' | 'media' | 'treasury' | 'you';
 export const viewOf = (route: RouteLocationNormalizedLoaded): DashView => (typeof route.query.project === 'string' ? 'project' : typeof route.query.s === 'string' ? route.query.s as DashView : 'overview');
 /** The project whose dashboard is open (#/?project=quiver), if any. */
 export const dashProjectOf = (route: RouteLocationNormalizedLoaded) => (typeof route.query.project === 'string' ? findProject(route.query.project) : undefined);
@@ -162,6 +174,9 @@ export function homeSidebar(route: RouteLocationNormalizedLoaded): SideGroup[] {
       item('tasks', 'For you', 'wrench', forMe.value.length),
       item('votes', 'Votes', 'ballot', toVote.value.length),
       item('inbox', 'Support', 'help', inboxCount.value),
+      // The Work board (Gavin, Dec 14): retroactive pay, ahead of bounties.
+      item('work', 'Work board', 'check-square', toReview.value),
+      item('reviews', 'Reviews', 'branch', reviewsWaiting.value.length),
       item('bounties', 'Bounties', 'coin', bounties.value.length),
     ] },
     { id: 'arrow', label: 'Across Arrow', items: [
@@ -179,7 +194,6 @@ export function homeSidebar(route: RouteLocationNormalizedLoaded): SideGroup[] {
   ];
   if (inSenate.value) groups.push({ id: 'senate', label: 'Senate', items: [
     item('treasury', 'Treasury', 'chart'),
-    { id: 'dash:review', label: 'Work to review', icon: 'check-square', to: '/growth/work', active: false, count: toReview.value || undefined },
   ] });
   groups.push({ id: 'you', label: 'You', items: [item('you', 'Profile and record', 'spark')] });
   return groups;
@@ -187,6 +201,38 @@ export function homeSidebar(route: RouteLocationNormalizedLoaded): SideGroup[] {
 
 // One project's dashboard ----------------------------------------------------------
 /** Everything the dashboard knows about one project, for its own view. */
+// The projects you follow (Gavin, Dec 14), a pane each on the Overview, as
+// picked when joining or editing your profile. In the demo, Sleety follows
+// Quiver until they pick for themselves.
+export const myProjects = computed(() => {
+  const picked = profile.value?.profile?.projects;
+  const ids = picked ?? (remote ? [] : DEMO_PROJECTS);
+  return projects.filter((p) => ids.includes(p.id));
+});
+
+// The review queue (Gavin, Dec 14): open pull requests across the project
+// repos, longest waiting first, sized so a reviewer can pick one that fits
+// their time; drafts apart, as they aren't ready. Claim one to review it.
+export interface ReviewPr {
+  key: string; repo: string; project: string; number: number; title: string; author: string | null; url: string;
+  openedAt: string; draft: boolean; decision: string | null; additions: number; deletions: number; files: number;
+  labels: string[]; reviewers: string[]; comments: number;
+  waited: number; size: 'Small' | 'Medium' | 'Large';
+}
+const sizeOf = (lines: number, files: number): ReviewPr['size'] => (lines <= 150 && files <= 5 ? 'Small' : lines > 1500 || files > 25 ? 'Large' : 'Medium');
+export const reviewQueue = computed<ReviewPr[]>(() => ((activity as { reviews?: Omit<ReviewPr, 'key' | 'waited' | 'size'>[] }).reviews ?? [])
+  .map((r) => ({ ...r, key: `${r.repo}#${r.number}`, waited: daysSince(r.openedAt.slice(0, 10)), size: sizeOf(r.additions + r.deletions, r.files) }))
+  .sort((a, b) => a.openedAt.localeCompare(b.openedAt)));
+/** Ready, not yet approved, and nobody has claimed it. */
+// Nobody on it: not claimed, and not already logged on the Work board.
+export const reviewsWaiting = computed(() => reviewQueue.value.filter((r) => !r.draft && r.decision !== 'APPROVED' && !claimOf('review', r.key) && !entryFor('review', r.key)));
+/** "3 days", "5 weeks", "7 months". */
+export function waitedFor(days: number) {
+  if (days < 14) return `${days} ${days === 1 ? 'day' : 'days'}`;
+  if (days < 60) return `${Math.round(days / 7)} weeks`;
+  return `${Math.round(days / 30)} months`;
+}
+
 export function projectDash(id: string) {
   const inProject = (zone: string) => projectOfZone(zone) === id;
   const threads = threadState.threads.filter((t) => inProject(t.zone));

@@ -14,7 +14,7 @@ export const WELCOME_CALL: { label: string; detail: string; url?: string } | nul
 
 export function greeting(at = new Date()) {
   const h = at.getHours();
-  return h >= 5 && h < 12 ? 'Morning' : h >= 12 && h < 17 ? 'Afternoon' : 'Evening';
+  return h >= 5 && h < 12 ? 'Good morning' : h >= 12 && h < 17 ? 'Good afternoon' : 'Good evening';
 }
 export const firstName = (name: string) => (name === 'You' ? '' : name.trim().split(/\s+/)[0] ?? '');
 

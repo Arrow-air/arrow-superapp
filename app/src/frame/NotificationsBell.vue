@@ -1,15 +1,18 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onMounted, watch } from 'vue';
 import Menu from './Menu.vue';
 import Icon from './Icon.vue';
-import { markAllSeen, notices, unread } from './notifications';
+import { loadNotices, markAllSeen, notices, unread } from './notifications';
+import { trusted } from '../modules/growth/work';
 
 // The bell: what's new across every app. Opening it marks everything seen.
 const items = computed(() =>
   notices.value.length
     ? notices.value.map((n) => ({ id: n.id, label: n.text, note: `${n.app} · ${n.when}`, dot: n.accent, to: n.to }))
-    : [{ id: 'none', label: 'Nothing new', note: 'Replies, votes and bounties show up here' }],
+    : [{ id: 'none', label: 'Nothing new', note: 'Senate decisions on your work and claims about to lapse show up here' }],
 );
+onMounted(loadNotices);
+watch(trusted, (t) => { if (t) loadNotices(); });
 </script>
 
 <template>
