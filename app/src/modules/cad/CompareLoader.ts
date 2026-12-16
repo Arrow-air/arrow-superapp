@@ -13,10 +13,32 @@ export interface MeshRequest {
 }
 
 const done = new Map<string, ModelMeshes>();
+// Display only. Exact source text + runtime; never use a section name, branch or
+// mutable URL as the identity. No STEP bytes, storage writes or cross-tab sharing.
+const recent = new Map<string,ModelMeshes>();
+function keyFor(origin:string,text:string) { return origin+'\0'+text; }
+export function hasDisplay(origin:string,text:string) {
+  return recent.has(keyFor(origin,text));
+}
+export function rememberDisplay(origin:string,text:string,model:ModelMeshes) {
+  if (!text.includes('"step_blob"') || !Number.isSafeInteger(model?.count) ||
+      model.count<1 || model.count>4096 || !Array.isArray(model.bodies) ||
+      model.count!==model.bodies.length || model.bodies.some(b=>!valid(b)||b.error)) return;
+  const key=keyFor(origin,text);
+  recent.delete(key);
+  recent.set(key,model);
+  while(recent.size>4) recent.delete(recent.keys().next().value as string);
+}
+export function clearDisplays() { recent.clear(); }
 
 export async function readMeshes(o: MeshRequest): Promise<ModelMeshes> {
-  // Never mix GitHub revisions with the operator cache or retain a private practice document.
-  if (o.document !== undefined) return open(o);
+  if (o.document !== undefined) {
+    const hit=recent.get(keyFor(o.origin,o.document));
+    if (hit) return hit;
+    const result=await open(o);
+    if(!o.signal.aborted) rememberDisplay(o.origin,o.document,result);
+    return result;
+  }
   const key = [o.origin, o.part, o.base, o.draft || 'original', o.expected].join('|');
   const hit = done.get(key);
   if (hit) { done.delete(key); done.set(key, hit); return hit; }

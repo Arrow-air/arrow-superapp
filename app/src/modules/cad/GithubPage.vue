@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { computed, ref, watch, onBeforeUnmount, onMounted } from 'vue';
+import { computed, ref, watch, nextTick, onBeforeUnmount, onMounted } from 'vue';
 import { useRoute, onBeforeRouteLeave } from 'vue-router';
 import PublishChoice from './PublishChoice.vue';
 import ForkSteps from './ForkSteps.vue';
 import CadGuide from './CadGuide.vue';
+import { clearDisplays } from './CompareLoader';
 import DesignCompare from './DesignCompare.vue';
 import Editor from './Editor.vue';
 import GitChangeSummary from './GitChangeSummary.vue';
 import GitPullStatus from './GitPullStatus.vue';
 import { gh, type Index, type Pull, type Review } from './GitApi';
-import { dropDraft, loadDraft, saveDraft } from './GitDraft';
+import { downloadDesktop, importDesktop } from './DesktopTransfer';
+import { addDraft, dropDraft, loadDraft, saveDraft } from './GitDraft';
 import { markdown, summarize } from './GitSummary';
 import { downloadJson, parseDesign, short } from './repository';
 import Icon from '../../frame/Icon.vue';
@@ -38,8 +40,14 @@ const inspected=ref('');
 const exercise=ref<{before:string;after:string}>(), sampleBase=ref('');
 const exerciseVersion=ref(0), draftVersion=ref(0);
 const compare=ref(false), restoredDraftChecked=ref(false);
+const desktopInput=ref<HTMLInputElement>(),draftStatus=ref<HTMLElement>();
+const transfer=ref(''), desktopHint=ref(''), desktopError=ref('');
+const canCopy=computed(()=>caribou && !!frame.value?.base && !draft.value && !route.query.pr && restoredDraftChecked.value);
+function keepPreview(){
+  if(canCopy.value && frame.value?.mode==='preview')frame.value.mode='edit';
+}
 function practice(){
-  if(draft.value || frame.value || !restoredDraftChecked.value)return;
+  if(busy.value || draft.value || frame.value || !restoredDraftChecked.value)return;
   sampleBase.value='';
   frame.value={practice:true,name:'Practice plate',text:'',mode:'create',sample:true};
 }
@@ -62,7 +70,7 @@ const editor=computed(()=>{
   const {base:_,...props}=frame.value;
   return props;
 });
-const publishable=computed(()=>!!index.value && !candidate.value && !!draft.value && (!!auth.value?.login||!!auth.value?.dual) && !base.value && !!draft.value.title &&
+const publishable=computed(()=>!!index.value && !candidate.value && !auth.value?.reviewer && !!draft.value && (!!auth.value?.login||!!auth.value?.dual) && !base.value && !!draft.value.title &&
   draft.value.document!==draft.value.before && description.value.length<=20000);
 
 async function run(fn:()=>Promise<void>){
@@ -148,7 +156,7 @@ function connect(){
   void run(async()=>{
     if(auth.value?.login){
       if (draft.value){await persist(true);if(saved.value!=='saved')throw Error('Save a copy before disconnecting.');}
-      await gh(project,'disconnect');auth.value.login=null;
+      await gh(project,'disconnect');clearDisplays();auth.value.login=null;
       if(auth.value.personalFork)location.reload();
       return;
     }
@@ -168,6 +176,45 @@ function edit(slug:string,preview:boolean) {
     const {document}=await gh<{document:string}>(project,'read',{name:slug,sha});
     parseDesign(document);
     frame.value={name:slug,text:document,mode:preview?'preview':'edit',base:sha};
+  });
+}
+async function desktopTask(label:string,fn:()=>Promise<void>){
+  if(busy.value)return;
+  busy.value=true;transfer.value=label;desktopHint.value='';desktopError.value='';error.value='';
+  try {await fn();}
+  catch(e){desktopError.value=e instanceof Error?e.message:'Transfer failed. Keep your original file and try again.';}
+  finally{busy.value=false;transfer.value='';}
+}
+async function readSection(name:string,sha:string) {
+  if(!caribou || !Object.hasOwn(sections,name))throw Error('Choose a Caribou section.');
+  const data=await gh<{document:string;sha:string}>(project,'read',{name,sha});
+  if(data.sha!==sha)throw Error('This section changed. Refresh and try again.');
+  return data.document;
+}
+function download(name:string){
+  const current=draft.value;
+  const sha=current?.base_sha||index.value!.base_sha;
+  void desktopTask('Preparing '+sections[name]+'…',async()=>{
+    await downloadDesktop(name,current?.document || await readSection(name,sha),sha);
+    desktopHint.value=current ? 'Open the .sc copy in SolidCraft. Your browser draft is unchanged.' :
+      'Download started. In SolidCraft, choose File → Open, add a feature and save. Return here to import the edited .sc file.';
+  });
+}
+function bringBack(event:Event){
+  const el=event.target as HTMLInputElement;
+  const file=el.files?.[0];el.value='';
+  const listed=index.value;
+  if(!file || !listed || draft.value || !restoredDraftChecked.value)return;
+  void desktopTask('Checking your file on this device…',async()=>{
+    const result=await importDesktop(file,name=>readSection(name,listed.base_sha));
+    if(index.value!==listed || draft.value || route.query.pr)throw Error('The page changed. Choose your file again.');
+    const d={...result,repo:listed.repo,base_sha:listed.base_sha,title:'Update '+sections[result.name],body:'',summary:true};
+    await writes;
+    await addDraft({project,...d});
+    draftVersion.value++;saved.value='saved';savedAt.value=Date.now();restored.value=false;
+    draft.value=d;
+    desktopHint.value='Desktop changes saved in this browser. Compare them below. Nothing has been published.';
+    await nextTick();draftStatus.value?.focus();
   });
 }
 function create(sample:boolean,text='') {
@@ -192,13 +239,19 @@ async function stage(document:string,message:string){
     return;
   }
   compare.value=false;
-  draftVersion.value++;
-  draft.value={name:f.name,document,repo:d?.repo||index.value?.repo||'Arrow-air/project-'+project,
+  const next={name:f.name,document,repo:d?.repo||index.value?.repo||'Arrow-air/project-'+project,
     before:d ? d.before : f.mode==='edit'?f.text:null,
     base_sha:d?.base_sha||f.base||index.value!.base_sha,
-    title:message||d?.title||'Add '+f.name,body:d?.body||'',summary:d?.summary??true};
+    title:message||d?.title||(caribou?'Update '+sections[f.name]:'Add '+f.name),body:d?.body||'',summary:d?.summary??true};
+  if(caribou && !d){
+    await writes;
+    await addDraft({project,...next});
+    saved.value='saved';savedAt.value=Date.now();
+  }
+  draftVersion.value++;
+  draft.value=next;
   restored.value=false;
-  await persist();
+  if(!caribou || d)await persist();
   await checkBase().catch(()=>{});
 }
 function preview(r:Review){
@@ -208,6 +261,7 @@ function preview(r:Review){
 async function publishedDraft(pr:Pull){
   clearTimeout(timer);generation++;await writes;
   published.value=pr;
+  // Keep display data for the newly opened PR only in this tab, keyed by exact text.
   draft.value=undefined;name.value='';saved.value='';
   await dropDraft(project);
 }
@@ -225,7 +279,7 @@ function publish(){
 function discard(){
   if(busy.value || !confirm('Discard this local draft? Download it first if you need a copy.'))return;
   clearTimeout(timer);generation++;
-  draft.value=undefined;saved.value='';base.value=undefined;
+  clearDisplays();draft.value=undefined;saved.value='';base.value=undefined;desktopHint.value='';desktopError.value='';
   writes=writes.then(async()=>{await dropDraft(project);return true;});
 }
 // A saved draft stays in this browser; only an unsaved one needs a warning.
@@ -266,11 +320,11 @@ watch(()=>route.query.pr,load,{immediate:true});
     <p v-if="auth?.reviewer" class="banner">Team preview · Drafts stay in this browser. Share feedback on the <a href="https://github.com/Arrow-air/project-caribou/pull/76" target="_blank" rel="noopener">baseline PR ↗</a>.</p>
     <p class="banner" v-if="auth?.personalFork">Private CAD preview · Practice is local. Public PRs and comments go to real GitHub repositories.</p>
     <p class="error" role="alert" v-if="error">{{ error }}</p>
-    <p v-if="candidate" class="banner"><a href="https://github.com/Arrow-air/project-caribou/pull/76" target="_blank" rel="noopener">Baseline under review ↗</a> · Explore and draft now. Publishing unlocks after the baseline merges. Refresh and check your draft then.</p>
-    <p v-if="busy" role="status">Contacting GitHub…</p>
+    <p v-if="candidate" class="banner"><a href="https://github.com/Arrow-air/project-caribou/pull/76" target="_blank" rel="noopener">Baseline under review ↗</a> · Explore and draft now. This preview does not create branches or publish changes.</p>
+    <p v-if="busy && !transfer" role="status">Contacting GitHub…</p>
     <CadGuide v-if="!exercise && !published" :key="route.query.pr?'review':draft?'draft':'start'"
-      :mode="route.query.pr?'review':draft?'draft':'start'" :can-practice="!route.query.pr && !draft"
-      :ready="restoredDraftChecked" @practice="practice"/>
+      :mode="route.query.pr?'review':draft?'draft':'start'" :draft-only="!!auth?.reviewer || candidate" :can-practice="!route.query.pr && !draft"
+      :ready="restoredDraftChecked && !busy" @practice="practice"/>
     <div v-if="exercise" class="stack">
       <article class="box">
         <span class="state">Practice · 2 of 2</span><h2>Compare the two plates</h2>
@@ -305,6 +359,7 @@ watch(()=>route.query.pr,load,{immediate:true});
             <a :href="review.url" target="_blank" rel="noopener">Discuss and merge on GitHub ↗</a>
           </div>
           <p>Showing the revisions fetched from GitHub at head {{ short(review.head_sha) }}. Refresh to check for later commits.</p>
+          <p v-if="caribou && review.before && !compare">Large comparisons may pause this tab on first load. You can read the summary without loading 3D.</p>
         </article>
         <DesignCompare v-if="compare && review.before" :key="review.head_sha" :before="review.before" :after="review.after" @inspected="inspected=review.head_sha"/>
         <GitChangeSummary :before="review.before"  :after="review.after"/>
@@ -318,35 +373,39 @@ watch(()=>route.query.pr,load,{immediate:true});
           <small v-if="saved==='saved'">{{ restored?'Restored · ':'' }}Saved in this browser{{ savedAt?' '+new Date(savedAt).toLocaleTimeString():'' }}</small>
           <small v-else-if="!saved">Saving…</small>
           <small v-else-if="saved==='memory'" class="warn">Not saved: this browser blocks local storage. Download a copy.</small></div>
-        <h2>{{ draft.name }}</h2>
-        <code>{{ draft.repo }} · main @ {{ short(draft.base_sha) }} · {{ path(draft.name) }}</code>
+        <h2 ref="draftStatus" tabindex="-1">{{ sections[draft.name] || draft.name }}</h2>
+        <p v-if="transfer || desktopHint" role="status">{{ transfer || desktopHint }}</p>
+        <p v-if="desktopError" class="error" role="alert">{{ desktopError }}</p>
+        <code>{{ draft.repo }} · {{ candidate ? 'review' : 'main' }} @ {{ short(draft.base_sha) }} · {{ path(draft.name) }}</code>
         <p v-if="base?.state==='movable'" class="warning">Main moved to {{ short(base.main) }}; this design is unchanged there.
           <button type="button" :disabled="busy" @click="rebase">Move draft to {{ short(base.main) }}</button></p>
         <p v-else-if="base" class="warning" role="alert">Main moved to {{ short(base.main) }}. {{ base.reason }}
           Download your draft, open the latest version and reapply your change.</p>
         <form class="compose" @submit.prevent="publish">
-          <label>PR title<input :disabled="busy" v-model.trim="draft.title" required maxlength="160"></label>
+          <label>{{ auth?.reviewer || candidate ? 'Draft title' : 'PR title' }}<input :disabled="busy" v-model.trim="draft.title" required maxlength="160"></label>
           <label>Description<textarea :disabled="busy" :value="draft.body" @input="draft.body=($event.target as HTMLTextAreaElement).value" rows="3" maxlength="20000" placeholder="Why this change? How did you check it?"></textarea></label>
           <label class="check"><input type="checkbox" :disabled="busy" v-model="draft.summary"> Add the engineering change summary to the description</label>
           <details v-if="draft.summary && notice"><summary>Preview the generated summary</summary><pre>{{ notice }}</pre></details>
           <p v-if="description.length>20000" class="warn">The description is over 20,000 characters. Shorten it or leave out the summary.</p>
-          <p v-if="!auth?.configured && !auth?.dual">GitHub publishing is off on this preview. Keep editing here or download a copy.</p>
+          <p v-if="auth?.reviewer || candidate">This review preview saves drafts only. Download your .sc file to share it with a maintainer. No GitHub branch has been created.</p>
+          <p v-else-if="!auth?.configured && !auth?.dual">GitHub publishing is off on this preview. Keep editing here or download a copy.</p>
           <p v-else-if="!auth?.login && !auth?.dual">Publishing needs a connected GitHub account. Your draft stays in this browser while you sign in.</p>
           <p v-else-if="!auth?.personalFork && !auth?.dual">This will create a public branch on your fork and propose the change to Arrow. It won’t merge anything.
             <a :href="'https://github.com/'+draft.repo+'/fork'" target="_blank" rel="noopener">Set up your fork on GitHub ↗</a>
           </p>
           <div class="row">
             <button type="button" :disabled="busy" @click="frame={mode:'create',text:draft.document,name:draft.name,base:draft.base_sha}">Keep editing</button>
+            <button v-if="caribou" type="button" :disabled="busy" @click="download(draft.name)">Download draft .sc</button>
             <button type="button" @click="downloadJson(draft.document,draft.name)">Download JSON</button>
-            <button v-if="auth?.login && !auth.personalFork && !auth.dual" class="primary" :disabled="busy || !publishable">Open public PR</button>
-            <button v-else-if="auth?.configured && !auth.login && !auth.dual" type="button" class="primary" :disabled="busy" @click="connect">Connect GitHub to publish</button>
+            <button v-if="!candidate && !auth?.reviewer && auth?.login && !auth.personalFork && !auth.dual" class="primary" :disabled="busy || !publishable">Open public PR</button>
+            <button v-else-if="!candidate && !auth?.reviewer && auth?.configured && !auth.login && !auth.dual" type="button" class="primary" :disabled="busy" @click="connect">Connect GitHub to publish</button>
             <button type="button" :disabled="busy" @click="discard">Discard</button>
           </div>
         </form>
       </article>
-      <DesignCompare v-if="draft.before" :key="draftVersion" :before="draft.before" :after="draft.document"/>
+      <DesignCompare defer v-if="draft.before" :key="draftVersion" :before="draft.before" :after="draft.document"/>
       <GitChangeSummary :before="draft.before" :after="draft.document"/>
-      <PublishChoice v-if="auth?.dual && !candidate" :project="project" :login="auth.login" :name="draft.name" :document="draft.document"
+      <PublishChoice v-if="auth?.dual && !candidate && !auth?.reviewer" :project="project" :login="auth.login" :name="draft.name" :document="draft.document"
         :existing="draft.before!==null" :base="draft.base_sha" :title="draft.title" :description="description"
         :busy="busy" :allowed="publishable" @connect="connect" @working="busy=$event" @published="publishedDraft"/>
       <article v-else-if="!caribou && auth?.personalFork && auth.login" class="box">
@@ -360,12 +419,24 @@ watch(()=>route.query.pr,load,{immediate:true});
         <article class="box">
           <code>{{ candidate ? 'Review' : 'main' }} / {{ short(index.base_sha) }}</code>
           <h2>{{ caribou ? 'Caribou PT1.5 · CAD beta' : 'SolidCraft designs' }}</h2>
-          <p v-if="caribou">Choose a section. Edit a copy to add features on top of the original STEP, then save a draft in this browser. Compare it in 3D before proposing a public change.</p>
+          <p v-if="caribou" class="intro">Choose <b>Edit a copy</b> to work in your browser, or <b>Download .sc</b> for SolidCraft desktop. The original stays unchanged.</p>
           <p v-if="caribou">Frame and mounts only. Fusion history is not included. Material labels are unverified. Not a manufacturing release.</p>
           <p v-if="!index.designs.length">No designs under <code>cad/solidcraft/</code> yet. Existing build123d sources stay in place.</p>
           <div class="row design" v-for="d of index.designs" :key="d.name">
             <strong class="grow">{{ caribou ? sections[d.name] || d.name : d.name }}</strong>
-            <button @click="edit(d.name,true)">View 3D</button><button @click="edit(d.name,false)">Edit a copy</button>
+            <div class="row section-actions">
+              <button :disabled="busy || !restoredDraftChecked" @click="edit(d.name,true)">View 3D</button>
+              <button :disabled="busy || !restoredDraftChecked" @click="edit(d.name,false)">Edit a copy</button>
+              <button v-if="caribou" type="button" :disabled="busy || !restoredDraftChecked" :aria-label="'Download .sc · '+sections[d.name]" @click="download(d.name)">Download .sc</button>
+            </div>
+          </div>
+          <div v-if="caribou" class="desktop">
+            <div><strong>Working in SolidCraft desktop?</strong>
+              <p>Open the downloaded .sc file, add a feature and save. Bring it back here to compare in 3D. No Git setup or automatic sync.</p></div>
+            <input hidden ref="desktopInput" type="file" accept=".sc" @change="bringBack"/>
+            <button type="button" :disabled="busy || !restoredDraftChecked" @click="desktopInput?.click()">Import desktop changes</button>
+            <p v-if="transfer || desktopHint" class="feedback" role="status">{{ transfer || desktopHint }}</p>
+            <p v-if="desktopError" class="feedback error" role="alert">{{ desktopError }}</p>
           </div>
         </article>
         <article v-if="!caribou" class="box">
@@ -388,11 +459,19 @@ watch(()=>route.query.pr,load,{immediate:true});
         <RouterLink v-if="Number(pr)>0" :to="url(Number(pr))">Open #{{ pr }} →</RouterLink>
       </aside>
     </div>
-    <Editor v-if="editor" v-bind="editor" stage-only :save="stage" @baseline="sampleBase=$event" @inspected="review && (inspected=review.head_sha)" @close="frame=undefined"/>
+    <Editor v-if="editor" v-bind="editor" stage-only :desktop-base="caribou ? frame?.base || review?.head_sha : undefined" :can-copy="canCopy" @copy="keepPreview" :save="stage" @baseline="sampleBase=$event" @inspected="review && (inspected=review.head_sha)" @close="frame=undefined"/>
   </section>
 </template>
 <style scoped src="./cad.css"></style>
 <style scoped>
+.intro,.desktop p {color:var(--fg-2);line-height:1.55}
+.desktop {display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:16px 0 0;border-top:1px solid var(--border)}
+.desktop div {flex:1 1 235px}
+.desktop .feedback {flex-basis:100%;margin:0}
+.desktop .error {color:var(--red-11,#c43c3c)}
+.design .grow {flex-basis:115px}
+.section-actions {gap:7px}
+@media(max-width:620px){.section-actions{width:100%}.section-actions button{padding:9px 8px}.desktop button{min-height:40px}}
 .stack { display:grid; gap:16px; grid-template-columns:minmax(0,1fr) }
 .banner,.warning { padding:10px 14px; border-radius:10px; background:var(--surface-hover); margin:0 0 12px }
 .warning { margin:10px 0 0 }

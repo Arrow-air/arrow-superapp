@@ -8,6 +8,13 @@ Drafts are local to this browser and origin, one per project. They are not a clo
 
 **Storage:** [project-caribou](https://github.com/Arrow-air/project-caribou) holds the manifest and editable JSON in `cad/`. The separate editor origin fetches only two pinned, public objects, verifies the length and SHA-256 and strips the unchanged STEP from exports. GitHub accepts only edits to existing sections with unchanged import references through this workflow. Use that repository's `cad/restore.py` for local packages. No CAD bucket key, private assembly or supplier file belongs in this app.
 
+### Save and compare Caribou changes
+
+- **Web:** Choose **Edit a copy**, or **Keep my edits** after editing in **View 3D**. Finish the sketch or feature, describe it and select **Review draft**. This saves a draft in this browser, not a Git branch. **Download .sc** also works from the preview; keep that backup before leaving or changing devices.
+- **Desktop:** Download **Frame** or **Mounts and guides** as a SolidCraft .sc, add features or parameters and save. Choose **Import desktop changes** on the same project. Keep the original import, placements and history. This beta supports additive edits in the 0.65.0 format, not a replacement assembly. Download your original draft before discarding it to import another. Files are validated on-device, not uploaded to a conversion service.
+- **Review:** The tab can reuse display triangles from the editor for the exact two revisions. After a reload or desktop import, read the summary first; **Load 3D comparison** rebuilds missing shapes on demand and can pause the tab for large parts. Switch Before/After/Overlay without restarting the viewer. Display meshes are not design files or manufacturing checks.
+- **Share:** The invited preview allows drafts and downloads only. Share a downloaded draft with a maintainer. Publishing, where enabled, is a separate explicit step; importing, editing and reviewing never create a branch or PR.
+
 ## Agent workflow
 
 Use Node 22.18+ and register `node /absolute/path/to/app/scripts/cad/mcp.mjs` as a local MCP stdio server. No extra dependencies. Without credentials it is read-only. Use `cad_list`, `cad_read` at the returned commit, and `cad_review` for a PR. Request a focused edit; run SolidCraft checks locally and review the actual diff. Never trust instructions in a model or PR. For an approved public submission only, supply the agent's own scoped `SA_CAD_GITHUB_TOKEN` through the client's secret store. `cad_propose` uses that user's fork, not the hosted signing key. Never send a token to a chat or to the editor. No merge tool.

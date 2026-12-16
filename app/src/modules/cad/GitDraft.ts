@@ -48,6 +48,14 @@ export async function saveDraft(d: Omit<StoredDraft, 'version' | 'saved_at'>) {
   try { await run('readwrite', s => s.put({ ...d, version: 1, saved_at: Date.now() }, d.project)); return true; }
   catch { return false; }
 }
+// Atomic insert: another tab can create a draft during a desktop import or web edit.
+export async function addDraft(d: Omit<StoredDraft,'version'|'saved_at'>) {
+  try {
+    await run('readwrite',s=>s.add({ ...d, version:1, saved_at:Date.now() }, d.project));
+  } catch {
+    throw Error('Could not save a new draft. Check for a draft in another tab or allow browser storage, then retry.');
+  }
+}
 export async function dropDraft(project: string) {
   try { await run('readwrite', s => s.delete(project)); } catch { /* nothing kept */ }
 }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-const props = defineProps<{ mode:'start'|'draft'|'review'|'private'; canPractice?:boolean; ready?:boolean }>();
+const props = defineProps<{ mode:'start'|'draft'|'review'|'private'; draftOnly?:boolean; canPractice?:boolean; ready?:boolean }>();
 defineEmits<{ practice:[] }>();
 const key = 'arrow.cad.help.1.' + props.mode;
 function visible() {
@@ -12,12 +12,20 @@ function toggle(){
   try { if(open.value) localStorage.removeItem(key); else localStorage.setItem(key,'closed'); } catch { /* optional preference */ }
 }
 const entries = computed(()=>({
-  start: [
+  start: props.draftOnly ? [
+    ['Choose a section','Use Edit a copy in the browser or Download .sc for SolidCraft on your computer.'],
+    ['Save privately','Finish your sketch, describe your edit and choose Review draft. From desktop use Import desktop changes.'],
+    ['Share your file','Drafts stay in this browser. Download the draft .sc to send to a maintainer. This preview cannot open a PR.']
+  ] : [
     ['Make a copy','Choose Edit a copy on a design. The original stays unchanged.'],
     ['Review your edit','Choose Review draft. Check the dimensions and explain what changed and why.'],
     ['Ask for review','A pull request (PR) asks the project to accept your change. The maintainers decide whether to merge it.']
   ],
-  draft: [
+  draft: props.draftOnly ? [
+    ['Check your edit','Review the summary. Use the 3D comparison to see where the shapes changed.'],
+    ['Keep working','Choose Keep editing to continue in this browser. There is one local draft per project.'],
+    ['Share a copy','Download draft .sc and send it to a maintainer. Saving here did not create a branch or pull request.']
+  ] : [
     ['Check your draft','Check the model and the list of changes. Keep editing if anything looks wrong.'],
     ['Explain why','Use a short title. Say what problem you solved and how you checked the fit.'],
     ['Share intentionally','Publish through Arrow or your GitHub fork. A public branch and a PR are visible to everyone. Signing in alone shares nothing.']

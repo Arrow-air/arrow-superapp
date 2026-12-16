@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { zipSync, strToU8 } from 'fflate';
+import { desktopChange, desktopPackage, openDesktop } from '../../../src/modules/cad/DesktopFile.ts';
+
+const hash='4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106';
+const path='blobs/'+hash+'.step', section='mounts-and-guides';
+const base={format:'solidcraft/92',name:'Original',params:[],occurrences:[{id:11,component:7}],body_components:{guide:7},
+  features:[{id:1,type:'import',file:'original.step',step_blob:path,step:''}]};
+const input={...base,name:'Save As',features:[...base.features,{id:2,type:'scale',factor:1.01}]};
+const change=doc=>desktopChange(section,JSON.stringify(base),JSON.stringify(doc));
+test('desktop: save as adds a feature without changing the original reference or section name',()=>{
+  assert.deepEqual(JSON.parse(change(input)),{...input,name:base.name});
+  assert.throws(()=>change({...base,name:'Save As'}),/No new features/);
+});
+test('desktop: independent copies, changed placements and rewritten history are not additive edits',()=>{
+  for(const patch of [{occurrences:[]},{body_components:{guide:8}},{features:[{...base.features[0],file:'wrong.step'},input.features[1]]}])
+    assert.throws(()=>change({...input,...patch}),/placements/);
+});
+test('desktop: reject external links, nested files, duplicate IDs and extra imports',()=>{
+  for(const feature of [{id:2,type:'import'},{id:1,type:'scale'},{id:2,type:'scale',input:{file:'other.step'}}])
+    assert.throws(()=>change({...input,features:[...base.features,feature]}));
+  assert.throws(()=>change({...input,links:{side:'elsewhere'}}));
+});
+test('desktop: only pinned storage paths can be fetched and downloads require the original size',async()=>{
+  let calls=0;
+  const request=async(url,opts)=>{
+    calls++;
+    assert.equal(url,'https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-public-v1/sha256/'+hash);
+    assert.equal(opts.credentials,'omit');
+    assert.equal(opts.redirect,'error');
+    return new Response('short',{headers:{'content-length':'5'}});
+  };
+  await assert.rejects(desktopPackage(section,JSON.stringify(base).replace(hash,'0'.repeat(64)),request));
+  assert.equal(calls,0);
+  await assert.rejects(desktopPackage(section,JSON.stringify(base),request));
+  assert.equal(calls,1);
+});
+test('desktop: reject arbitrary archives, path traversal and a tampered STEP even at the expected size',async()=>{
+  const file=data=>new File([zipSync(data,{level:1})],'example.sc');
+  await assert.rejects(openDesktop(new File(['not CAD'],'wrong.sc')));
+  await assert.rejects(openDesktop(file({'../document.json':strToU8('{}')})));
+  await assert.rejects(openDesktop(file({'container.json':strToU8('{"format":"solidcraft-container/1"}'),
+    'document.json':strToU8(JSON.stringify(input)),[path]:new Uint8Array(2883878)})),/original geometry changed/);
+});

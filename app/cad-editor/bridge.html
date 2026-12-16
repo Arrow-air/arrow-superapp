@@ -98,6 +98,117 @@ if (parent !== window && top === parent) {
     clearInterval(timer);
     const pipe = new MessageChannel();
     port = pipe.port1;
+    // model.mesh is read-only and capped per body (16,384 triangles). An over-budget
+    // body retries at a coarser chord; its tolerance travels with it so the viewer
+    // can say so. A body that still fails is reported, never dropped silently.
+    const column=t=>Array.isArray(t)&&t.length===4&&t.every(c=>Array.isArray(c)&&c.length===4&&c.every(Number.isFinite))&&
+      Math.abs(t[0][3])+Math.abs(t[1][3])+Math.abs(t[2][3])<1e-9&&Math.abs(t[3][3]-1)<1e-9 ? t.flat() : null;
+    const times=(a,b)=>Array.from({length:16},(_,i)=>{const c=i>>2,r=i&3;return a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3]});
+    function placements(tree,bodies) {
+      // component.list gives column-major transforms per occurrence, not
+      // per component. Named instances share a local mesh. Match their
+      // full occurrence paths; never guess which transform to use.
+      const components=new Map(tree.components.map(c=>[c.id,c]));
+      const root=tree.components.find(c=>c.parent==null)?.id;
+      const byComponent=new Map(), names=new Set(bodies.map(b=>b.name));
+      const identity=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
+      let visited=0;
+      function walk(id,path,matrix,depth) {
+        if(++visited>32768||depth>64||path.length>8192)throw Error('Assembly exceeds the review limit.');
+        const instances=byComponent.get(id)||[];
+        instances.push({path,matrix});byComponent.set(id,instances);
+        for(const o of components.get(id)?.children||[]){
+          const relative=column(o.transform);
+          if(!relative)throw Error('Invalid assembly transform.');
+          walk(o.component,path?path+'/'+o.name:o.name,times(matrix,relative),depth+1);
+        }
+      }
+      walk(root,'',identity,0);
+      const result=new Map();
+      // SolidCraft gives the unqualified body name to one occurrence.
+      // Assign it only when every other occurrence has an exact match.
+      return (name,id)=>{
+        if(!result.has(name)){
+          const all=byComponent.get(id)||[];
+          const qualified=all.map(o=>[name+' ('+o.path+')',o.matrix]);
+          const remainder=qualified.filter(([key])=>!names.has(key));
+          if(remainder.length!==1||new Set(qualified.map(([key])=>key)).size!==all.length)return null;
+          result.set(name,remainder[0][1]);
+          for(const [key,m] of qualified)if(names.has(key))result.set(key,m);
+        }
+        return result.get(name);
+      };
+    }
+    async function read(name) {
+      let tolerance=0.05, reason='No mesh';
+      for(let attempt=0;attempt<6;attempt++) {
+        try { return {mesh:await app.execute('model.mesh',{body:name,tolerance}),tolerance}; }
+        catch(e) {
+          reason=String(e?.message||e).slice(0,160);
+          const over=/(\d+) (?:triangles|vertices),? at most (\d+)/.exec(reason);
+          if(!over||tolerance>=20)break;
+          const ratio=over[1]/over[2];
+          tolerance=Math.min(20,tolerance*(ratio>8?10:ratio>2?4:2.5));
+        }
+      }
+      return {reason,tolerance};
+    }
+    async function meshes(request, capture) {
+      const bodies=(await app.inspect({timeline:false,bodies:true})).bodies;
+      const world=placements(await app.execute('component.list',{}),bodies);
+      const masters=new Map(), originals=new Set(bodies.map(b=>b.name));
+      const out=[],transfer=[];
+      let tick=performance.now();
+      for(let i=0;i<bodies.length;i++) {
+        const {name,visible}=bodies[i];
+        let base=name;
+        // Only resolve an occurrence label with an actual source body.
+        for(let at=name.lastIndexOf(' (');at>0;at=name.lastIndexOf(' (',at-1)) {
+          const candidate=name.slice(0,at);
+          if(name.endsWith(')')&&originals.has(candidate)&&name.slice(at+2).includes(':')){
+            base=candidate;break;
+          }
+        }
+        if(!masters.has(base))masters.set(base,await read(base));
+        const {mesh,tolerance,reason}=masters.get(base);
+        if(base!==name)world(base,mesh?.component);
+        const item={name,visible:visible!==false,tolerance};
+        // STEP imports can have a per-body correction in addition to
+        // occurrence placement. Apply it in local space before placement.
+        const placement=mesh?.frame==='component-local-mm' ? world(name,mesh.component) : null;
+        const offset=bodyOffsets?.[base];
+        const m=placement && offset ? (column(offset) && times(placement,column(offset))) : placement;
+        const n=mesh?.positions?.length||0, faces=mesh?.triangles||[];
+        if(!mesh||!m||!n) { item.error=mesh ? 'Placement unknown' : reason; out.push(item); continue; }
+        const positions=new Float32Array(n*3), index=new (n<65536?Uint16Array:Uint32Array)(faces.length*3);
+        let bad=false;
+        for(let j=0;j<n;j++) {
+          const [x,y,z]=mesh.positions[j];
+          positions[j*3]=m[0]*x+m[4]*y+m[8]*z+m[12];
+          positions[j*3+1]=m[1]*x+m[5]*y+m[9]*z+m[13];
+          positions[j*3+2]=m[2]*x+m[6]*y+m[10]*z+m[14];
+          if(!Number.isFinite(x+y+z))bad=true;
+        }
+        for(let j=0;j<faces.length;j++) for(let k=0;k<3;k++) {
+          const v=faces[j][k];
+          if(!(v>=0&&v<n))bad=true;
+          index[j*3+k]=v;
+        }
+        if(bad) { item.error='Invalid mesh'; out.push(item); continue; }
+        Object.assign(item,{positions,index});out.push(item);transfer.push(positions.buffer,index.buffer);
+        if(performance.now()-tick>32) {
+          if(!capture) port.postMessage({request,progress:[i+1,bodies.length]});
+          await new Promise(resolve=>setTimeout(resolve,0));
+          tick=performance.now();
+        }
+      }
+      if(capture) {
+        const end=await app.request('document.revision');
+        if(capture.document_id!==end.document_id || capture.revision!==end.revision)
+          throw Error('Model changed during capture.');
+        port.postMessage({id:request,result:{count:bodies.length,bodies:out}},transfer);
+      } else port.postMessage({request,count:bodies.length,meshes:out},transfer);
+    }
     // Standalone revisions arrive on the trusted parent's message port, never in URLs.
     const inline = !part && params.get('mesh')==='inline';
     if (packaged || inline) {
@@ -126,108 +237,6 @@ if (parent !== window && top === parent) {
         port.postMessage({request,initial,count:details.bodies.length,errors:details.timeline.filter(f=>f.error).length,
           document:parsed,revision:rev.revision});
         return true;
-      }
-      // model.mesh is read-only and capped per body (16,384 triangles). An over-budget
-      // body retries at a coarser chord; its tolerance travels with it so the viewer
-      // can say so. A body that still fails is reported, never dropped silently.
-      const column=t=>Array.isArray(t)&&t.length===4&&t.every(c=>Array.isArray(c)&&c.length===4&&c.every(Number.isFinite))&&
-        Math.abs(t[0][3])+Math.abs(t[1][3])+Math.abs(t[2][3])<1e-9&&Math.abs(t[3][3]-1)<1e-9 ? t.flat() : null;
-      const times=(a,b)=>Array.from({length:16},(_,i)=>{const c=i>>2,r=i&3;return a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3]});
-      function placements(tree,bodies) {
-        // component.list gives column-major transforms per occurrence, not
-        // per component. Named instances share a local mesh. Match their
-        // full occurrence paths; never guess which transform to use.
-        const components=new Map(tree.components.map(c=>[c.id,c]));
-        const root=tree.components.find(c=>c.parent==null)?.id;
-        const byComponent=new Map(), names=new Set(bodies.map(b=>b.name));
-        const identity=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
-        let visited=0;
-        function walk(id,path,matrix,depth) {
-          if(++visited>32768||depth>64||path.length>8192)throw Error('Assembly exceeds the review limit.');
-          const instances=byComponent.get(id)||[];
-          instances.push({path,matrix});byComponent.set(id,instances);
-          for(const o of components.get(id)?.children||[]){
-            const relative=column(o.transform);
-            if(!relative)throw Error('Invalid assembly transform.');
-            walk(o.component,path?path+'/'+o.name:o.name,times(matrix,relative),depth+1);
-          }
-        }
-        walk(root,'',identity,0);
-        const result=new Map();
-        // SolidCraft gives the unqualified body name to one occurrence.
-        // Assign it only when every other occurrence has an exact match.
-        return (name,id)=>{
-          if(!result.has(name)){
-            const all=byComponent.get(id)||[];
-            const qualified=all.map(o=>[name+' ('+o.path+')',o.matrix]);
-            const remainder=qualified.filter(([key])=>!names.has(key));
-            if(remainder.length!==1||new Set(qualified.map(([key])=>key)).size!==all.length)return null;
-            result.set(name,remainder[0][1]);
-            for(const [key,m] of qualified)if(names.has(key))result.set(key,m);
-          }
-          return result.get(name);
-        };
-      }
-      async function read(name) {
-        let tolerance=0.05, reason='No mesh';
-        for(let attempt=0;attempt<6;attempt++) {
-          try { return {mesh:await app.execute('model.mesh',{body:name,tolerance}),tolerance}; }
-          catch(e) {
-            reason=String(e?.message||e).slice(0,160);
-            const over=/(\d+) (?:triangles|vertices),? at most (\d+)/.exec(reason);
-            if(!over||tolerance>=20)break;
-            const ratio=over[1]/over[2];
-            tolerance=Math.min(20,tolerance*(ratio>8?10:ratio>2?4:2.5));
-          }
-        }
-        return {reason,tolerance};
-      }
-      async function meshes(request) {
-        const bodies=(await app.inspect({timeline:false,bodies:true})).bodies;
-        const world=placements(await app.execute('component.list',{}),bodies);
-        const masters=new Map(), originals=new Set(bodies.map(b=>b.name));
-        const out=[],transfer=[];
-        let tick=performance.now();
-        for(let i=0;i<bodies.length;i++) {
-          const {name,visible}=bodies[i];
-          let base=name;
-          // Only resolve an occurrence label with an actual source body.
-          for(let at=name.lastIndexOf(' (');at>0;at=name.lastIndexOf(' (',at-1)) {
-            const candidate=name.slice(0,at);
-            if(name.endsWith(')')&&originals.has(candidate)&&name.slice(at+2).includes(':')){
-              base=candidate;break;
-            }
-          }
-          if(!masters.has(base))masters.set(base,await read(base));
-          const {mesh,tolerance,reason}=masters.get(base);
-          if(base!==name)world(base,mesh?.component);
-          const item={name,visible:visible!==false,tolerance};
-          // STEP imports can have a per-body correction in addition to
-          // occurrence placement. Apply it in local space before placement.
-          const placement=mesh?.frame==='component-local-mm' ? world(name,mesh.component) : null;
-          const offset=bodyOffsets?.[base];
-          const m=placement && offset ? (column(offset) && times(placement,column(offset))) : placement;
-          const n=mesh?.positions?.length||0, faces=mesh?.triangles||[];
-          if(!mesh||!m||!n) { item.error=mesh ? 'Placement unknown' : reason; out.push(item); continue; }
-          const positions=new Float32Array(n*3), index=new (n<65536?Uint16Array:Uint32Array)(faces.length*3);
-          let bad=false;
-          for(let j=0;j<n;j++) {
-            const [x,y,z]=mesh.positions[j];
-            positions[j*3]=m[0]*x+m[4]*y+m[8]*z+m[12];
-            positions[j*3+1]=m[1]*x+m[5]*y+m[9]*z+m[13];
-            positions[j*3+2]=m[2]*x+m[6]*y+m[10]*z+m[14];
-            if(!Number.isFinite(x+y+z))bad=true;
-          }
-          for(let j=0;j<faces.length;j++) for(let k=0;k<3;k++) {
-            const v=faces[j][k];
-            if(!(v>=0&&v<n))bad=true;
-            index[j*3+k]=v;
-          }
-          if(bad) { item.error='Invalid mesh'; out.push(item); continue; }
-          Object.assign(item,{positions,index});out.push(item);transfer.push(positions.buffer,index.buffer);
-          if(performance.now()-tick>200) { tick=performance.now(); port.postMessage({request,progress:[i+1,bodies.length]}); }
-        }
-        port.postMessage({request,count:bodies.length,meshes:out},transfer);
       }
       port.onmessage=async({data})=>{
         if(inline && data.method==='load' && !initialized && !reading){
@@ -300,6 +309,13 @@ if (parent !== window && top === parent) {
           case 'set':
             result = await app.execute('parameters.change', { name: String(args.name), expression: String(args.expression) });
             break;
+          case 'display': {
+            const start=await app.request('document.revision');
+            if(!original || args.revision!==start.revision || args.document_id!==start.document_id)
+              throw Error('Display capture unavailable.');
+            await meshes(id,start);
+            return;
+          }
           case 'export': result = await compact(await app.request('document.export')); break;
           case 'revision': result = await app.request('document.revision'); break;
           case 'saved': result = await app.request('document.saved', {revision: args.revision}); break;

@@ -91,6 +91,9 @@ test('private staging fails closed and requires the invited numeric ID, exact or
       const api='/api/cad/github/';
       assert.match((await hit('/')).data,/Continue with GitHub/);
       assert.equal((await hit('/arrow-icon.png')).status,404);
+      const transfer='/assets/DesktopWorker-a0_Z9.js';
+      assert.equal((await hit(transfer)).status,404);
+      assert.match((await hit('/')).headers['content-security-policy'],/connect-src 'self';/);
       assert.equal((await hit(api+'list',args)).status,401);
       assert.equal((await hit(api+'connect',args,editorOrigin)).status,403);
       const step=await hit(api+'connect',invited?{project:'caribou'}:args);
@@ -105,6 +108,11 @@ test('private staging fails closed and requires the invited numeric ID, exact or
       if(id===51){
         assert.equal(result.status,303);cookie=result.headers['set-cookie'][0].split(';')[0];
         assert.deepEqual(JSON.parse((await hit(api+'session',{})).data),{configured:false,login:null,reviewer:true});
+        const policy=(await hit(transfer)).headers['content-security-policy'];
+        const urls=policy.split('connect-src ')[1].split(';')[0].split(' ');
+        assert.equal(new Set(urls).size,2);
+        for(const url of urls)assert.match(url,/^https:\/\/supabase\.arrowair\.com\/storage\/v1\/object\/public\/sa-cad-pt15-public-v1\/sha256\/[a-f0-9]{64}$/);
+        assert.match((await hit('/assets/Other-a0_Z9.js')).headers['content-security-policy'],/connect-src 'self';/);
         for(const route of ['discuss','publish-options','publish','propose','verify-fork','submit-fork'])
           assert.equal((await hit(api+route,{...args,project:'caribou'})).status,403);
         assert.equal((await hit(api+'list',args)).status,403);

@@ -1,16 +1,20 @@
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount } from 'vue';
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
+import { downloadDesktop } from './DesktopTransfer';
+import { hasDisplay, rememberDisplay } from './CompareLoader';
 import { downloadJson, parseDesign } from './repository';
 
 const props = defineProps<{
   stageOnly?: boolean;
+  canCopy?: boolean;
+  desktopBase?: string;
   practice?: boolean;
   pair?: {before:string;after:string};
   name: string; text: string; mode: 'preview' | 'edit' | 'create'; sample?: boolean;
   save: (text: string, message: string) => Promise<void>;
 }>();
-const emit = defineEmits<{ close: []; baseline: [text: string]; inspected: [] }>();
+const emit = defineEmits<{ copy: []; close: []; baseline: [text: string]; inspected: [] }>();
 const production = location.origin === 'https://app.arrowair.com';
 const origin = new URL(import.meta.env.VITE_CAD_ORIGIN || 'https://cad-preview-editor.arrowair.com').origin;
 const dialog = ref<HTMLDialogElement>();
@@ -18,6 +22,7 @@ const frame = ref<HTMLIFrameElement>();
 const status = ref('Starting SolidCraft · large first download');
 const error = ref('');
 const message = ref('');
+const syncing = ref(false);
 const ready = ref(false), busy = ref(false), dirty = ref(false);
 const started = ref(false);
 interface Parameter {name: string; expression: string; model: boolean}
@@ -33,7 +38,7 @@ function request(method: string, args: unknown = {}): Promise<any> {
     const wait = window.setTimeout(() => {
       pending.delete(id);
       reject(Error('SolidCraft is still busy. Check the model before trying again.'));
-    }, method==='import' ? 180000 : 45000);
+    }, method==='import' || method==='export' ? 180000 : 45000);
     pending.set(id, {
       ok: r => { clearTimeout(wait); resolve(r); },
       fail: e => { clearTimeout(wait); reject(e); },
@@ -51,13 +56,14 @@ async function check() {
   try {
     if (!busy.value && ready.value) {
       const info = await request('revision');
+      syncing.value = false;
       if (info.revision !== revision) {
         dirty.value = true;
         await refresh();
         revision = info.revision;
       }
     }
-  } catch (e) { error.value = String(e); }
+  } catch { syncing.value = true; }
   if (!disposed) poll = window.setTimeout(check, 1250);
 }
 const side = ref(props.text === props.pair?.before ? 'before' : 'after');
@@ -79,6 +85,18 @@ async function compare(nextSide: 'before'|'after') {
     await refresh();
   } catch(e) { error.value = String(e); }
   finally { busy.value = false; }
+}
+// The model is already built here. Sample it once instead of asking two new
+// SolidCraft instances to rebuild after saving. A cache miss must not lose a draft.
+async function capture(text:string, rev:{revision:number;document_id:string}) {
+  if(!props.stageOnly || !text.includes('"step_blob"') || hasDisplay(origin,text))return;
+  const previous=status.value;
+  status.value='Preparing 3D preview…';
+  try {
+    const model=await request('display',{revision:rev.revision,document_id:rev.document_id});
+    if(!disposed)rememberDisplay(origin,text,model);
+  } catch { /* Optional display data. CompareView can read it on demand. */ }
+  finally { status.value=previous; }
 }
 async function connect(event: MessageEvent) {
   if (event.origin !== origin || event.source !== frame.value?.contentWindow || port) return;
@@ -102,7 +120,9 @@ async function connect(event: MessageEvent) {
       const r = await request('import', {text:props.text, name:documentTitle(props.text)});
       if (r.errors) error.value = 'Model opened with ' + r.errors + ' feature errors. Check the timeline.';
     }
-    revision = (await request('revision')).revision;
+    const first = await request('revision');
+    revision = first.revision;
+    if(!error.value) await capture(props.text,first);
     await refresh();
     if (props.practice && !props.text) {
       const baseline = (await request('export')).text;
@@ -128,7 +148,14 @@ async function apply(p: Parameter, input: HTMLInputElement) {
 }
 async function backup() {
   busy.value = true;
-  try { downloadJson((await request('export')).text,'working-copy'); }
+  error.value='';
+  try {
+    const doc=await request('export');
+    if(props.desktopBase) {
+      try { await downloadDesktop(props.name,doc.text,props.desktopBase); }
+      catch { downloadJson(doc.text,'working-copy');error.value='Could not package the .sc file. Downloaded the editable JSON instead. Keep it with the original geometry.'; }
+    } else downloadJson(doc.text,'working-copy');
+  }
   catch (e) { error.value = String(e); }
   finally { busy.value = false; }
 }
@@ -138,7 +165,10 @@ async function save() {
   try {
     const doc = await request('export');
     parseDesign(doc.text);
-    if (props.mode === 'edit' && !doc.dirty && !dirty.value && doc.revision === revision) throw Error('Make a change before committing.');
+    if ((props.mode === 'edit' && !doc.dirty && !dirty.value && doc.revision === revision) ||
+        (props.desktopBase && doc.text===props.text))
+      throw Error('No finished changes yet. Finish your sketch or feature first.');
+    if(!doc.errors) await capture(doc.text,doc);
     await props.save(doc.text, message.value.trim());
     dirty.value = false;
     await request('saved', { revision: doc.revision }).catch(() => {});
@@ -146,11 +176,12 @@ async function save() {
   } catch (e) { error.value = String(e) + ' Your work is still here. Download a copy before leaving.'; }
   finally { busy.value = false; }
 }
-const editable = props.mode !== 'preview';
-const leave = () => !busy.value && (!editable || !ready.value || confirm('Discard uncommitted work and close the editor?'));
+const editable = computed(() => props.mode !== 'preview');
+const protect = () => ready.value && (editable.value || !!props.canCopy || dirty.value);
+const leave = () => !busy.value && (!protect() || confirm('Close without saving? Edits in this window will be lost. Cancel to keep working.'));
 function close() { if (leave()) emit('close'); }
 function warn(e: BeforeUnloadEvent) {
-  if (editable && ready.value) { e.preventDefault(); e.returnValue = true; }
+  if (protect()) { e.preventDefault(); e.returnValue = true; }
 }
 onBeforeRouteLeave(leave);
 onBeforeRouteUpdate(leave);
@@ -180,11 +211,13 @@ onBeforeUnmount(() => {
         <button :disabled="busy || !ready" :aria-pressed="side==='before'" @click="compare('before')">Before</button>
         <button :disabled="busy || !ready" :aria-pressed="side==='after'" @click="compare('after')">After</button>
       </div>
-      <small v-if="!editable">Preview · changes are temporary</small>
+      <small v-if="!editable">{{ canCopy ? (dirty ? 'Edits detected · keep them in a copy' : 'Viewing · edit a copy to save changes') : 'Preview · changes are temporary' }}</small>
       <small v-else>{{ dirty ? 'Uncommitted changes' : 'Manual save' }}</small>
-      <button v-if="editable" :disabled="!ready || busy" @click="backup">Download copy</button>
+      <button v-if="!editable && canCopy" class="primary" :disabled="!ready || busy" @click="emit('copy')">{{ dirty ? 'Keep my edits' : 'Edit a copy' }}</button>
+      <button v-if="editable || stageOnly" :disabled="!ready || busy" @click="backup">{{ desktopBase ? 'Download .sc' : 'Download JSON' }}</button>
       <button :disabled="busy" @click="close">Close</button>
     </header>
+    <small v-if="syncing && !error" role="status">SolidCraft is still working. Finish your sketch and wait for the model to rebuild.</small>
     <p v-if="error" role="alert">{{ error }}</p>
     <div v-if="practice" class="exercise">
       <b>Practice · 1 of 2</b> Set <strong>width</strong> to <strong>96 mm</strong>, press Enter and choose <strong>Review draft</strong>. The starting width is 80 mm.
@@ -199,6 +232,7 @@ onBeforeUnmount(() => {
     <iframe v-if="started" ref="frame" title="SolidCraft bridge" :inert="busy || !ready"
       referrerpolicy="no-referrer" :src="origin + (production ? '/app-bridge.html' : '/bridge.html') + (sample ? '?sample' : '')" />
     <form v-if="editable" @submit.prevent="save">
+      <span v-if="canCopy && mode==='edit'">Finish the sketch, then save a private draft.</span>
       <input v-if="mode === 'edit'" v-model="message" maxlength="160" aria-label="Commit message" placeholder="Describe your change" required />
       <span v-else-if="stageOnly">Local draft · nothing is sent to GitHub yet.</span>
       <span v-else>New public design · only publish files you can share.</span>

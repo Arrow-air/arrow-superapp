@@ -44,7 +44,7 @@ async function load(side: Side) {
 }
 const shown = computed<Side[]>(() => props.mode === 'overlay' ? ['before', 'after'] : [props.mode]);
 const failed = computed(() => shown.value.some(s => sides[s].phase === 'failed'));
-const waiting = computed(() => shown.value.find(s => sides[s].phase !== 'ready'));
+const waiting = computed(() => shown.value.find(s => sides[s].phase === 'loading') ?? shown.value.find(s => sides[s].phase !== 'ready'));
 const status = computed(() => {
   const bad = shown.value.find(s => sides[s].phase === 'failed');
   if (bad) return sides[bad].text;
@@ -82,7 +82,12 @@ watch(() => props.mode, m => scene?.setMode(m));
 watchEffect(() => emit('state', { text: status.value, failed: failed.value, ready: sides.after.phase === 'ready',
   complete: [sides.after,sides.before].every(s=>s.phase==='ready' && s.summary?.drawn && !s.summary.missing.length) }));
 onMounted(async () => {
-  scene = new CompareScene(stage.value!);
+  try { scene = new CompareScene(stage.value!); }
+  catch {
+    for (const side of [sides.before, sides.after])
+      Object.assign(side,{phase:'failed',text:'3D is unavailable in this browser. Check WebGL and retry.'});
+    return;
+  }
   scene.setMode(props.mode);
   // One SolidCraft at a time, After first (the default view). Reader frames share the page's
   // main thread, so reading both at once is no faster and doubles memory.
