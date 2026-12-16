@@ -26,7 +26,7 @@ useShortcut('b', toggleSidebar);
       <!-- The page's main action, always here: pages teleport it in
            (<Teleport defer to="#page-action">). -->
       <span id="page-action" class="page-action"></span>
-      <template v-if="item">
+      <template v-if="item && item.page !== 'cad'">
       <button class="tbtn" type="button"><Icon name="comment" :size="12" /> <span class="hide-sm">Comment</span></button>
       <button class="tbtn" type="button"><Icon name="share" :size="12" /> <span class="hide-sm">Share</span></button>
       </template>
