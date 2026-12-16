@@ -94,7 +94,7 @@ const sections={
 let context;
 // The SolidCraft release this editor runs. scripts/cad/solidcraft-pin.mjs keeps this line
 // equal to scripts/cad/solidcraft.json; the editor opens that format and every older one.
-const solidcraft={version:'0.65.0',format:92};
+const solidcraft={version:'0.66.0',format:93};
 function openableFormat(doc,label) {
   const number=typeof doc?.format==='string' ? /^solidcraft\/([1-9][0-9]{0,8})$/.exec(doc.format)?.[1] : undefined;
   if(number && Number(number)>solidcraft.format)
