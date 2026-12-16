@@ -4,7 +4,7 @@
 // as an idea, under way or done; the weekly Senate review sets its AIP-004
 // level and pays hours × rate in the person's USDC/ARROW blend, backs an idea
 // up front, talks it over, or says not for now. Trusted circle only, for now.
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import Avatar from '../../modules/threads/Avatar.vue';
 import '../../modules/growth/work.css';
@@ -26,15 +26,6 @@ const route = useRoute();
 onMounted(() => {
   if (!props.embedded) document.title = 'Work board · Arrow';
   void loadWork();
-  // "Log it" from a claim you finished (ClaimButton): upkeep, done, titled.
-  if (typeof route.query.log === 'string' && trusted.value) {
-    const q = (k: string) => (typeof route.query[k] === 'string' ? route.query[k] as string : null);
-    Object.assign(draft, { kind: 'upkeep', stage: 'done', project: q('in') ?? ARROW_WIDE, title: q('title') ?? '' });
-    // What it was logged from, so the claim links here and it isn't logged twice (Gavin, Dec 15).
-    const kind = q('log');
-    if (q('ref') && (kind === 'review' || kind === 'support' || kind === 'thread')) draft.source = { kind, ref: q('ref')!, url: q('url'), label: q('from') };
-    logging.value = true;
-  }
 });
 
 type Tab = Review | 'mine';
@@ -62,6 +53,18 @@ const router = useRouter();
 const logging = ref(false);
 const blank = () => ({ title: '', body: '', project: ARROW_WIDE, kind: 'one-off' as WorkKind, stage: 'done' as WorkStage, hours: '' as string | number, suggest: null as Level | null, arrowPct: MIN_ARROW, expense: '' as string | number, expenseNote: '', source: null as WorkSource | null });
 const draft = reactive(blank());
+// "Log it" from a claim you finished (ClaimButton): upkeep, done, titled. On
+// arrival, and when a Log it link is followed with the board already open.
+function prefill() {
+  if (typeof route.query.log !== 'string' || !trusted.value) return;
+  const q = (k: string) => (typeof route.query[k] === 'string' ? route.query[k] as string : null);
+  Object.assign(draft, blank(), { kind: 'upkeep', stage: 'done', project: q('in') ?? ARROW_WIDE, title: q('title') ?? '' });
+  // What it was logged from, so the claim links here and it isn't logged twice (Gavin, Dec 15).
+  const kind = q('log');
+  if (q('ref') && (kind === 'review' || kind === 'support' || kind === 'thread')) draft.source = { kind, ref: q('ref')!, url: q('url'), label: q('from') };
+  logging.value = true;
+}
+watch(() => [route.query.log, route.query.ref, route.query.title, trusted.value], prefill, { immediate: true });
 /** Already on the board from the same thread, message or review. */
 const already = computed(() => (draft.source ? entryFor(draft.source.kind, draft.source.ref) : null));
 const canLog = computed(() => draft.title.trim().length > 3 && draft.body.trim().length > 10 && !already.value);
