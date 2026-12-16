@@ -7,6 +7,7 @@ import CadGuide from './CadGuide.vue';
 import { clearDisplays } from './CompareLoader';
 import DesignCompare from './DesignCompare.vue';
 import Editor from './Editor.vue';
+import QuickView from './QuickView.vue';
 import GitChangeSummary from './GitChangeSummary.vue';
 import GitPullStatus from './GitPullStatus.vue';
 import { gh, type Index, type Pull, type Review } from './GitApi';
@@ -28,7 +29,7 @@ const caribou = project === 'caribou';
 const candidate = ref(false);
 const sections: Record<string, string> = { frame: 'Frame', 'mounts-and-guides': 'Mounts and guides' };
 const pendingSha = import.meta.env.VITE_CAD_REVIEW_SHA;
-const auth=ref<{configured:boolean;login:string|null;personalFork?:boolean;dual?:boolean;reviewer?:boolean}>();
+const auth=ref<{configured:boolean;login:string|null;personalFork?:boolean;dual?:boolean;pilot?:boolean;reviewer?:boolean}>();
 const index=ref<Index>();
 const review=ref<Review>();
 const draft=ref<Draft>();
@@ -36,6 +37,13 @@ const saved=ref<'saved'|'memory'|''>(''), savedAt=ref(0), restored=ref(false);
 const base=ref<Base>();
 const published=ref<Pull>();
 const frame=ref<Frame>();
+const quick=ref<{name:string;text:string;base:string}>();
+const editorOrigin=new URL(import.meta.env.VITE_CAD_ORIGIN || 'https://cad-editor.arrowair.com').origin;
+function fullEditor(edit:boolean){
+  if(!quick.value || (edit && (draft.value || !restoredDraftChecked.value)))return;
+  frame.value={...quick.value,mode:edit?'edit':'preview'};
+  quick.value=undefined;
+}
 const inspected=ref('');
 const exercise=ref<{before:string;after:string}>(), sampleBase=ref('');
 const exerciseVersion=ref(0), draftVersion=ref(0);
@@ -212,8 +220,10 @@ function connect(){
 function edit(slug:string,preview:boolean) {
   void run(async()=>{
     const sha=index.value!.base_sha;
-    const {document}=await gh<{document:string}>(project,'read',{name:slug,sha});
+    const {document,sha:actual}=await gh<{document:string;sha:string}>(project,'read',{name:slug,sha});
+    if(actual!==sha)throw Error('The revision changed. Refresh and try again.');
     parseDesign(document);
+    if(caribou&&preview){quick.value={name:slug,text:document,base:sha};return;}
     frame.value={name:slug,text:document,mode:preview?'preview':'edit',base:sha};
   });
 }
@@ -374,6 +384,7 @@ watch(()=>route.query.pr,load,{immediate:true});
         <button :disabled="busy" @click="load">Refresh</button>
       </div>
     </header>
+    <p v-if="auth?.pilot" class="banner">Publishing pilot · Anyone can edit and save a local copy. Invited contributors can check geometry and propose changes.</p>
     <p v-if="auth?.reviewer" class="banner">Team preview · Drafts stay in this browser. Download a copy to share it.</p>
     <p class="banner" v-if="auth?.personalFork">Private CAD preview · Practice is local. Public PRs and comments go to real GitHub repositories.</p>
     <p v-if="index?.staleAt && !route.query.pr" class="banner" role="status">GitHub is unavailable. Showing the last verified snapshot from {{ new Date(index.staleAt).toLocaleString() }}. Refresh before sharing.</p>
@@ -421,8 +432,8 @@ watch(()=>route.query.pr,load,{immediate:true});
         </article>
         <DesignCompare v-if="compare && review.before" :key="review.head_sha" :before="review.before" :after="review.after" @inspected="inspected=review.head_sha"/>
         <GitChangeSummary :before="review.before"  :after="review.after"/>
-        <GitPullStatus :key="review.head_sha+':'+review.number" :project="project" :number="review.number" :head="review.head_sha" :login="auth?.login??null"
-          :configured="!!auth?.configured" :inspected="inspected===review.head_sha" @connect="connect" @reload="load"/>
+        <GitPullStatus :key="review.head_sha+':'+review.number" :project="project" :number="review.number" :head="review.head_sha" :login="auth?.pilot?null:auth?.login??null"
+          :configured="!!auth?.configured && !auth.pilot" :inspected="inspected===review.head_sha" @connect="connect" @reload="load"/>
       </div>
     </template>
     <div v-else-if="draft" class="stack">
@@ -517,6 +528,9 @@ watch(()=>route.query.pr,load,{immediate:true});
         <RouterLink v-if="Number(pr)>0" :to="url(Number(pr))">Open #{{ pr }} →</RouterLink>
       </aside>
     </div>
+    <QuickView v-if="quick" :name="quick.name" :label="sections[quick.name] || quick.name" :text="quick.text"
+      :sha="quick.base" :origin="editorOrigin" :editable="!draft && restoredDraftChecked"
+      @close="quick=undefined" @open="fullEditor"/>
     <Editor v-if="editor" v-bind="editor" stage-only :desktop-base="caribou ? frame?.base || review?.head_sha : undefined" :can-copy="canCopy" @copy="keepPreview" :save="stage" @baseline="sampleBase=$event" @inspected="review && (inspected=review.head_sha)" @close="frame=undefined"/>
   </section>
 </template>

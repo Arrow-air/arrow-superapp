@@ -2,6 +2,7 @@
 // are not supplied by a draft. This module is not imported by the browser or MCP.
 import {createHash, createPrivateKey, sign} from 'node:crypto';
 import {githubCad} from './github.mjs';
+import {rebuildGate} from './rebuild.mjs';
 
 const app=6240131, org=95196043, installation=193428694;
 const projects=new Map([
@@ -74,7 +75,7 @@ export function arrowIdentity(origin,anon,fetchImpl=globalThis.fetch){
   };
 }
 
-export function publisher({grants,member,preview=false,fetchImpl=globalThis.fetch}={}){
+export function publisher({grants,member,gate,pilot,preview=false,fetchImpl=globalThis.fetch}={}){
   const limits=new Map(),active=new Set();
   function limit(id){
     const now=Date.now();
@@ -109,27 +110,38 @@ export function publisher({grants,member,preview=false,fetchImpl=globalThis.fetc
     if(!ids)fail('Shared publishing is not enabled for this project.');
     const previewUser=preview&&current?.login&&Number.isSafeInteger(current.id)?
       {id:'github:'+current.id,label:'GitHub @'+current.login}:null;
-    const actor=preview?previewUser:member&&await member(auth);
+    const identity=preview?previewUser:member&&await member(auth);
+    const actor=identity && (!pilot || pilot.has(identity.id))?identity:null;
+    const permitted=!pilot||pilot.has('github:'+current?.id);
     const managed='Arrow-air/cad-submissions-'+project;
     if(route==='publish-options'){
-      const own=await personal(current,project).catch(()=>({state:'unavailable'}));
-      return {managed:!grants?'disabled':actor?'ready':'sign-in',credit:actor?.label||null,
+      const own=current?.login&&!permitted?{state:'restricted'}:await personal(current,project).catch(()=>({state:'unavailable'}));
+      return {managed:!grants?'disabled':actor?'ready':identity?'restricted':'sign-in',credit:actor?.label||null,
+        pilot:!!pilot,checkRequired:project==='caribou',
         repo:managed,personal:own,login:current?.login||null};
     }
     const {mode,name,base_sha,document,title,body='',confirm}=args;
-    if(route!=='publish'||!['managed','personal'].includes(mode)||confirm?.public!==true||
+    if(!['publish','check'].includes(route)||!['managed','personal'].includes(mode)||confirm?.public!==(route==='publish')||
       confirm.mode!==mode||confirm.project!==project||confirm.base!==base_sha||confirm.name!==name||
       typeof document!=='string'||typeof title!=='string'||typeof body!=='string')fail('Review and confirm this public proposal first.');
     const bot=mode==='managed';
     const login=current?.login;
     if(bot&&(!actor||!grants||confirm.credit!==actor.label||confirm.repo!==managed))fail('Reconnect to Arrow and review the publishing identity.');
-    if(!bot&&(!current?.token||!Number.isSafeInteger(current.id)||confirm.credit!==login||confirm.repo!==login+'/project-'+project))
+    if(!bot&&(!permitted||!current?.token||!Number.isSafeInteger(current.id)||confirm.credit!==login||confirm.repo!==login+'/project-'+project))
       fail('Reconnect GitHub and confirm your fork.');
     const id=bot?actor.id:'github:'+current.id;
     const lock=project+':'+id;
     if(active.has(lock))fail('Submission in progress. Check the PR list.',409);
     limit(id);active.add(lock);
     try{
+      if(project==='caribou'){
+        if(!gate)fail('Geometry checks are not configured. Nothing was published.',503);
+        if(route==='check'){
+          if(!bot&&(await personal(current,project)).state!=='ready')fail('Check access to your selected fork.');
+          return await gate.check(id,args);
+        }
+        gate.receipt(id,args);
+      }else if(route!=='publish')fail('Unsupported check.');
       const send=(token,publication)=>githubCad({token,publication,fetchImpl}).call('propose',
         {project,name,base_sha,document,title,body,confirmLogin:bot?undefined:login});
       if(!bot){
@@ -144,10 +156,14 @@ export function publisher({grants,member,preview=false,fetchImpl=globalThis.fetc
   };
 }
 
-export function configuredPublisher(env,{preview=false}={}){
-  if(env.CAD_PUBLISHING!=='dual')return;
+export function configuredPublisher(env,{preview=false,read}={}){
+  if(!['dual','pilot'].includes(env.CAD_PUBLISHING))return;
+  const pilot=env.CAD_PUBLISHING==='pilot'?new Set((env.CAD_PILOT_ACTORS||'').split(',').filter(v=>/^(?:github:[1-9]\d*|member:[0-9a-f]{16})$/.test(v))):null;
+  if(pilot && !pilot.size)return;
   const grants=env.CAD_APP_KEY_B64?installationGrants(Buffer.from(env.CAD_APP_KEY_B64,'base64')):undefined;
   const member=!preview&&env.CAD_ARROW_AUTH_URL?arrowIdentity(env.CAD_ARROW_AUTH_URL,env.CAD_ARROW_ANON_KEY):undefined;
   if(grants&&!preview&&!member)throw Error('Arrow authentication required for managed publishing.');
-  return publisher({grants,member,preview});
+  const gate=env.CAD_CHECK_TOKEN&&read?rebuildGate({token:env.CAD_CHECK_TOKEN,read}):null;
+  if(!preview && !gate)return;
+  return publisher({grants,member,preview,gate,pilot});
 }

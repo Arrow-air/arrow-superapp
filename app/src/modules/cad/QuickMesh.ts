@@ -1,0 +1,56 @@
+// Published *display only* triangles. Match the whole Git document, not just the
+// import or filename. A miss must never show an old version in a review.
+import type { BodyMesh, ModelMeshes } from './CompareLoader';
+
+const pins = [
+  {
+    name:'frame',count:63,bytes:3503373,inflated:6305232,
+    src:'ae69890358226f229e6f0bad74a54d03234dde5981e9649f73dc29093701f11c',
+    digest:'bb0ad1ff14d7224c82e78b814958c760803b553cd7a5045d7293ad1a5eccac65'
+  },
+  {
+    name:'mounts-and-guides',count:20,bytes:723218,inflated:1408240,
+    src:'0b6a72255ca5b104e1a5ddeeeed010aee750ec95b1f8c29267d7ace3610c3bd3',
+    digest:'37eee7fbf583f37b9f845f590e53d585f725b4cd76cd009149f699aba187821a'
+  }
+];
+async function hash(buffer:ArrayBuffer){
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buffer)),b=>b.toString(16).padStart(2,'0')).join('');
+}
+type Pin = typeof pins[number];
+interface Entry { name:string;visible:boolean;tolerance:number;p:number;i:number;width:2|4 }
+function decode(pin:Pin,raw:ArrayBuffer):ModelMeshes {
+  const length=new DataView(raw).getUint32(0,true);
+  if(raw.byteLength!==pin.inflated || length>64000)throw Error('Invalid preview.');
+  const info=JSON.parse(new TextDecoder().decode(new Uint8Array(raw,4,length)));
+  if(info.v!==1||info.src!==pin.src||info.items.length!==pin.count)throw Error('Preview mismatch.');
+  let offset=4+Math.ceil(length/4)*4;
+  const seen=new Set<string>();
+  const bodies:BodyMesh[]=info.items.map(({name,visible,tolerance,p,i,width}:Entry)=>{
+    if(seen.has(name)||!Number.isSafeInteger(p)||!Number.isSafeInteger(i)||![2,4].includes(width))throw Error('Invalid mesh.');
+    seen.add(name);
+    const positions=new Float32Array(raw,offset,p);
+    offset+=p*4;
+    const index=width===2?new Uint16Array(raw,offset,i):new Uint32Array(raw,offset,i);
+    offset+=Math.ceil(i*width/4)*4;
+    return {name,visible,tolerance,positions,index};
+  });
+  if(offset!==raw.byteLength)throw Error('Incomplete preview.');
+  return {count:bodies.length,bodies};
+}
+
+export async function quickMesh(text:string,signal:AbortSignal,name?:string):Promise<ModelMeshes|undefined>{
+  if(!text.includes('"step_blob"') || !globalThis.DecompressionStream || !globalThis.crypto?.subtle)return;
+  const src=await hash(new TextEncoder().encode(text).buffer);
+  const pin=pins.find(x=>src===x.src && (!name||name===x.name));
+  if(!pin)return;
+  // Requests only identify a reviewed, public object. Never send a draft or its hash.
+  const url='https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-public-v1/sha256/'+pin.digest;
+  const r=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',
+    signal:AbortSignal.any([signal,AbortSignal.timeout(12000)])});
+  if(!r.ok||Number(r.headers.get('content-length'))!==pin.bytes)return;
+  const buf=await r.arrayBuffer();
+  if(buf.byteLength!==pin.bytes||await hash(buf)!==pin.digest)return;
+  const stream=new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return decode(pin,await new Response(stream).arrayBuffer());
+}

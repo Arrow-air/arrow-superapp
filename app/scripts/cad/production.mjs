@@ -33,8 +33,9 @@ export function relay(secret,fetchImpl=fetch){
 export function production(env) {
   const staticConfig=JSON.parse(readFileSync(new URL('../../public/serve.json',import.meta.url),'utf8'));
   const origin='https://app.arrowair.com';
-  const publish=configuredPublisher(env);
-  const gateway=githubGateway({origin,publish,reader:relay(env.CAD_READER_TOKEN),projects:['caribou'],clientId:publish && env.CAD_GITHUB_CLIENT_ID,
+  const reader=relay(env.CAD_READER_TOKEN);
+  const publish=configuredPublisher(env,{read:reader});
+  const gateway=githubGateway({origin,publish,reader,pilot:env.CAD_PUBLISHING==='pilot',projects:['caribou'],clientId:publish && env.CAD_GITHUB_CLIENT_ID,
     secret:publish && env.CAD_GITHUB_CLIENT_SECRET});
   let minute=0, calls=0;
   return async (req,res)=>{

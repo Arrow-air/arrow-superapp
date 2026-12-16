@@ -1,3 +1,4 @@
+import {quickMesh} from './QuickMesh';
 import { displayCache } from './ReviewCache';
 // Display meshes for one Caribou section revision, read through a hidden, isolated
 // SolidCraft bridge (bridge.html?mesh=1). Only triangles cross the frame boundary;
@@ -31,9 +32,18 @@ export function rememberDisplay(origin:string,text:string,model:ModelMeshes) {
 }
 export function clearDisplays() { recent.clear(); }
 
+export async function publicDisplay(origin:string,text:string,signal:AbortSignal,name?:string) {
+  const hit=recent.get(keyFor(origin,text));
+  if(hit)return hit;
+  const model=await quickMesh(text,signal,name).catch(()=>undefined);
+  if(!model||signal.aborted)return;
+  rememberDisplay(origin,text,model);
+  return recent.get(keyFor(origin,text));
+}
+
 export async function readMeshes(o: MeshRequest): Promise<ModelMeshes> {
   if (o.document !== undefined) {
-    const hit=recent.get(keyFor(o.origin,o.document));
+    const hit=await publicDisplay(o.origin,o.document,o.signal);
     if (hit) return hit;
     const result=await open(o);
     if(!o.signal.aborted) rememberDisplay(o.origin,o.document,result);

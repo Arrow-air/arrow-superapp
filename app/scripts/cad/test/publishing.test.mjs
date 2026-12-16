@@ -51,7 +51,14 @@ function fixture(bot=true,over={}){
     }
     throw Error('Unexpected API operation: '+path);
   };
-  const pub=publisher({grants:async(project,side,f)=>f(side),preview:!over.arrow,
+  let accepted;
+  const gate={check:async(id,a)=>{
+    if(over.broken)throw Error('Rebuild failed');
+    accepted=[id,a.base_sha,a.name,a.document];return {bodies:63};
+  },receipt:(id,a)=>{
+    if(JSON.stringify(accepted)!==JSON.stringify([id,a.base_sha,a.name,a.document]))throw Error('Check this draft');
+  }};
+  const pub=publisher({gate,pilot:over.pilot,grants:async(project,side,f)=>f(side),preview:!over.arrow,
     member:async()=>over.arrow?{id:'member:64',label:'Arrow member 64'}:null,fetchImpl:gh});
   const mode=bot?'managed':'personal';
   const args={project,document:doc,name,base_sha:base,body:'checked',title:'Widen',mode,
@@ -142,6 +149,21 @@ test('separate installation grants: issue exact repo and permission, revoke even
 for(const bot of [true,false]){
   test('Caribou '+(bot?'managed':'personal')+': keep the import, reject changed hashes and never write to main',async()=>{
     const f=fixture(bot,{caribou:true,arrow:bot});
+    await assert.rejects(f.hit(),/Check this draft/);
+    assert.equal(f.writes.length,0);
+    const check=async(x,d={})=>x.hit({...d,confirm:{...x.args.confirm,public:false}},bot?null:current,'check');
+    const broken=fixture(bot,{caribou:true,arrow:bot,broken:true});
+    await assert.rejects(check(broken),/Rebuild failed/);
+    await assert.rejects(broken.hit(),/Check this draft/);
+    assert.equal(broken.writes.length,0);
+    const outside=fixture(bot,{caribou:true,arrow:bot,pilot:new Set(['github:555'])});
+    await assert.rejects(check(outside));
+    await assert.rejects(outside.hit());
+    assert.equal(outside.writes.length,0);
+    assert.equal((await check(f)).bodies,63);
+    assert.equal(f.writes.length,0);
+    await assert.rejects(f.hit({document:f.args.document+' '}),/Check this draft/);
+    await assert.rejects(f.hit({confirm:{...f.args.confirm,public:false}}),/confirm/);
     await assert.rejects(f.hit({document:f.args.document.replace('4'.repeat(64),'5'.repeat(64))}));
     await assert.rejects(f.hit({document:f.args.document.replace('"step":""','"step":"payload"')}));
     assert.equal(f.writes.length,0);
