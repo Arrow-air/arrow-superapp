@@ -2,7 +2,8 @@
 // at the same commit. Never cache OAuth sessions, proposals or review verdicts.
 const pins = new Map([
   ['frame','c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286'],
-  ['mounts-and-guides','4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106']
+  ['mounts-and-guides','4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106'],
+  ['landing-gear','83b2e96486040ffd8e614f7e18fb79b7eedbb3fd4af8d57b7194c065bbc40d2f']
 ]);
 function verify(name,document) {
   const imports=JSON.parse(document).features.filter(f=>f.type==='import');
@@ -13,7 +14,7 @@ function verify(name,document) {
 export function publicReads(call,{includeFrame=false,now=Date.now}={}) {
   const pending=new Map(), documents=new Map();
   let latest, retryAt=0, count=0, start=now();
-  const allowed=name=>pins.has(name) && (includeFrame || name!=='frame');
+  const allowed=name=>pins.has(name) && (includeFrame || name==='mounts-and-guides');
   function once(key,work){
     if(!pending.has(key)){
       const job=Promise.resolve().then(work).finally(()=>pending.delete(key));
@@ -52,7 +53,10 @@ export function publicReads(call,{includeFrame=false,now=Date.now}={}) {
     try{
       const list=await call('list',{project:'caribou'});
       const designs=list.designs.filter(d=>allowed(d.name));
-      if(designs.length!==(includeFrame?2:1))throw Error('Incomplete snapshot.');
+      // Old commits have no landing gear. Never mix sections from different commits.
+      const names=new Set(designs.map(d=>d.name));
+      if(names.size!==designs.length || !names.has('mounts-and-guides') || (includeFrame && !names.has('frame')))
+        throw Error('Incomplete snapshot.');
       const docs=new Map(await Promise.all(designs.map(async d=>[d.name,await read(d.name,list.base_sha,true)])));
       latest={time:now(),docs,list:{...list,designs,pulls:includeFrame?list.pulls:[]}};
       return latest.list;

@@ -9,11 +9,12 @@
 // no Arrow accounts, credentials, storage keys or general command proxy here.
 const host = 'https://app.arrowair.com';
 const frame = document.querySelector('iframe');
-// Only the two reviewed public imports. A PR cannot choose a URL or add
+// Only the reviewed public imports. A PR cannot choose a URL or add
 // arbitrary objects. STEP bytes live only inside this isolated runtime.
 const objects = new Map([
   ['c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286',8373427],
   ['4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106',2883878],
+  ['83b2e96486040ffd8e614f7e18fb79b7eedbb3fd4af8d57b7194c065bbc40d2f',2796169],
 ]);
 let original, bodyOffsets;
 async function verify(bytes,hash) {
@@ -86,7 +87,8 @@ async function compact(result) {
 // the host. The editable section and its peer are hydrated independently.
 const sections={
   frame:{label:'Frame',hash:'c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286'},
-  'mounts-and-guides':{label:'Mounts and guides',hash:'4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106'}
+  'mounts-and-guides':{label:'Mounts and guides',hash:'4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106'},
+  'landing-gear':{label:'Landing gear',hash:'83b2e96486040ffd8e614f7e18fb79b7eedbb3fd4af8d57b7194c065bbc40d2f'}
 };
 let context;
 function validateSource(text,section) {
@@ -148,7 +150,10 @@ async function resumeSection(app) {
 // The cache embeds two imports and their original instance trees, not external
 // subassembly links. Wait for the actual document, not the empty startup tab.
 const airframeHash='d31dddf584d27dd0b6f6d61eb92e98020679c3ff75799929f921598c69392f67';
-async function readyAirframe(app,progress){
+const gearHash='81606ebb482f8c429a0f91a6a33cca0429c46189def4071bcdfa0206973bbed8';
+async function readyAirframe(app,progress,withGear=false){
+  const expected=['01_Frame','06_Mounts_and_guides'];
+  if(withGear)expected.push('07_Landing_gear');
   progress('Opening editable airframe…');
   const until=Date.now()+45000;
   do {
@@ -156,9 +161,9 @@ async function readyAirframe(app,progress){
     if(state.bodies.length){
       const {documents}=await app.execute('document.list',{});
       const active=documents.find(d=>d.active);
-      if(active?.name==='Caribou-PT15-Airframe' && state.bodies.length===83 &&
-         state.timeline.length===2 && !state.timeline.some(t=>t.error) &&
-         state.timeline[0].name==='01_Frame' && state.timeline[1].name==='06_Mounts_and_guides'){
+      if(active?.name==='Caribou-PT15-Airframe' && state.bodies.length===(withGear?173:83) &&
+         state.timeline.length===expected.length &&
+         expected.every((name,i)=>state.timeline[i].name===name && !state.timeline[i].error)){
         const first=await app.request('document.revision');
         if(first.document_id===active.document_id){
           context={viewer:true,internal:true,root:first.document_id};
@@ -171,7 +176,7 @@ async function readyAirframe(app,progress){
   }while(Date.now()<until);
   throw Error('The airframe did not finish loading. Retry or open the section view.');
 }
-// Inspect both sections at their original placements. No editable file paths,
+// Inspect published sections at their original placements. No editable file paths,
 // active child, or section export state. The host only sees inspection data.
 async function viewAssembly(app,items,progress,cached=false){
   if(context || !Array.isArray(items) || !items.length || items.length>Object.keys(sections).length)
@@ -183,8 +188,10 @@ async function viewAssembly(app,items,progress,cached=false){
     validateSource(text,sections[key]);
   }
   if(cached){
-    if(seen.size!==2)throw Error('Missing airframe section.');
-    return readyAirframe(app,progress);
+    const withGear=cached===gearHash;
+    if(!seen.has('frame') || !seen.has('mounts-and-guides') || seen.has('landing-gear')!==withGear)
+      throw Error('Missing airframe section.');
+    return readyAirframe(app,progress,withGear);
   }
   context={viewer:true};
   await app.execute('file.new',{name:'Caribou PT1.5'});
@@ -267,8 +274,9 @@ if (parent !== window && top === parent) {
   const packaged = part && /^[a-z0-9-]{1,35}$/.test(part);
   const stamp=params.get('draft');
   const draft=stamp && /^(?:[0-9a-f]{64}|[0-9a-f]{40})$/.test(stamp) ? 'drafts/'+part+'/'+stamp : part;
-  const cached=!part && params.get('airframe')===airframeHash;
-  const url = cached ? '/airframe/'+airframeHash+'/Caribou-PT15-Airframe.sc'
+  const release=params.get('airframe');
+  const cached=!part && (release===airframeHash || release===gearHash) ? release : '';
+  const url = cached ? '/airframe/'+cached+'/Caribou-PT15-Airframe.sc'
     : packaged ? '/cad-preview/' + draft + '.sc' : '';
   frame.src = '/?embed=editor' + (url ? '&open='+encodeURIComponent(url) : params.has('sample') ? '&sample' : '') +
     (isSecureContext ? '' : '&webgl');

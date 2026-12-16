@@ -84,3 +84,21 @@ test('reader requires a single public repository and a strictly read-only token'
     assert.equal(requests,1);
   }
 });
+
+test('gear is optional on past commits but must match the exact approved import when listed',async()=>{
+  const gear='83b2e96486040ffd8e614f7e18fb79b7eedbb3fd4af8d57b7194c065bbc40d2f';
+  const list=async(names,hash=gear)=>{
+    const read=publicReads(async(action,args)=>{
+      if(action==='list')return {base_sha:sha,designs:names.map(name=>({name}))};
+      const key=args.name==='landing-gear'?hash:hashes[args.name];
+      return {sha:args.sha,document:JSON.stringify({features:[{type:'import',step_blob:'blobs/'+key+'.step'}]})};
+    },{includeFrame:true});
+    return read('list',{project});
+  };
+  const names=[...Object.keys(hashes),'landing-gear'];
+  assert.equal((await list(names)).designs.length,3);
+  await assert.rejects(list(names,'wrong'),/temporarily/);
+  await assert.rejects(list(['frame','landing-gear']),/temporarily/);
+  await assert.rejects(list([...names,'landing-gear']),/temporarily/);
+  await assert.rejects(fixture(false).read('read',{project,name:'landing-gear',sha}));
+});
