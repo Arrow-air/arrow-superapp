@@ -22,7 +22,7 @@ const ROUTES=['verify-fork','list','read','review','status',...WRITES];
 const back=(project,path)=>typeof path==='string' && path.length<=200 &&
   new RegExp('^/'+project+'/overview/cad(\\?[A-Za-z0-9&=._-]{1,160})?$').test(path) ? path : '/'+project+'/overview/cad';
 
-export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch,allowedUsers,personalFork=false,publish,projects=GITHUB_PROJECTS}) {
+export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch,allowedUsers,personalFork=false,publish,projects=GITHUB_PROJECTS,reviewers}) {
   const configured=!!(clientId && secret);
   if(!origin || new URL(origin).origin!==origin || configured && !origin.startsWith('https://'))
     throw Error('Configure the precise public origin (HTTPS required for sign-in).');
@@ -68,6 +68,14 @@ export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch
         if(typeof token!=='string'||!token)throw Error('Authorization declined');
         const {login,id}=await githubCad({token,fetchImpl}).identity();
         if(allowedUsers && !allowedUsers.has(String(id))){
+          if(current.project==='caribou' && reviewers?.until>Date.now() && reviewers.ids.includes(String(id))){
+            // Invitation only. Keep neither the access token nor any publishing identity.
+            const remaining=Math.floor((reviewers.until-Date.now())/1000);
+            if(remaining>0){
+              session(res,sid,{login,reviewer:true},Math.min(3600,remaining));
+              return redirect(res,origin+'/#'+back(current.project,current.back));
+            }
+          }
           session(res,sid,null,0);
           return json(res,403,{error:'This preview is invitation only. Check the GitHub account and return to Shared CAD.'});
         }
@@ -87,6 +95,12 @@ export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch
         return json(res,403,{error:'This project is not enabled for Shared CAD.'});
       if(allowedUsers && !current?.login && !['session','connect','disconnect'].includes(route))
         return json(res,401,{error:'Sign in to the private preview again.'});
+      // Enforce the scope before the publisher sees an actor or acquires a grant.
+      if(current?.reviewer){
+        if(route==='session')return json(res,200,{configured:false,login:null,reviewer:true});
+        if(route!=='disconnect' && (args?.project!=='caribou' || !['list','read','review','status'].includes(route)))
+          return json(res,403,{error:'Reviewer access is limited to reading Caribou and editing local drafts.'});
+      }
       if(publish && ['publish-options','publish'].includes(route)){
         try {
           const result=await publish({route,args,current,auth:req.headers.authorization});

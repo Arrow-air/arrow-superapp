@@ -26,7 +26,7 @@ const caribou = project === 'caribou';
 const candidate = ref(false);
 const sections: Record<string, string> = { frame: 'Frame', 'mounts-and-guides': 'Mounts and guides' };
 const pendingSha = import.meta.env.VITE_CAD_REVIEW_SHA;
-const auth=ref<{configured:boolean;login:string|null;personalFork?:boolean;dual?:boolean}>();
+const auth=ref<{configured:boolean;login:string|null;personalFork?:boolean;dual?:boolean;reviewer?:boolean}>();
 const index=ref<Index>();
 const review=ref<Review>();
 const draft=ref<Draft>();
@@ -263,6 +263,7 @@ watch(()=>route.query.pr,load,{immediate:true});
         <button :disabled="busy" @click="load">Refresh</button>
       </div>
     </header>
+    <p v-if="auth?.reviewer" class="banner">Team preview · Drafts stay in this browser. Share feedback on the <a href="https://github.com/Arrow-air/project-caribou/pull/76" target="_blank" rel="noopener">baseline PR ↗</a>.</p>
     <p class="banner" v-if="auth?.personalFork">Private CAD preview · Practice is local. Public PRs and comments go to real GitHub repositories.</p>
     <p class="error" role="alert" v-if="error">{{ error }}</p>
     <p v-if="candidate" class="banner"><a href="https://github.com/Arrow-air/project-caribou/pull/76" target="_blank" rel="noopener">Baseline under review ↗</a> · Explore and draft now. Publishing unlocks after the baseline merges. Refresh and check your draft then.</p>

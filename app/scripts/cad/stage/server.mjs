@@ -9,12 +9,14 @@ import {githubGateway} from '../github-gateway.mjs';
 
 
 const prefix='/api/cad/github/';
-export function preview({origin,editorOrigin,clientId,secret,allowedUsers,site,fetchImpl,publish}){
+export function preview({origin,editorOrigin,clientId,secret,allowedUsers,site,fetchImpl,publish,reviewers}){
   if(!allowedUsers?.size || ![...allowedUsers].every(id=>/^[1-9]\d+$/.test(id)) || !clientId || !secret)
     throw Error('Sign-in and GitHub account IDs are required.');
   if(![origin,editorOrigin].every(o=>new URL(o).origin===o && o.startsWith('https://')) || origin===editorOrigin)
     throw Error('Set two separate HTTPS origins.');
-  const gateway=githubGateway({origin,clientId,secret,allowedUsers,personalFork:true,fetchImpl,publish});
+  if(reviewers && (!Number.isSafeInteger(reviewers.until) || !Array.isArray(reviewers.ids) ||
+      !reviewers.ids.every(id=>typeof id==='string' && /^[1-9]\d+$/.test(id)))) throw Error('Invalid review invitation.');
+  const gateway=githubGateway({origin,clientId,secret,allowedUsers,reviewers,personalFork:true,fetchImpl,publish});
   const login=readFileSync(new URL('login.html',import.meta.url));
   let minute=0,auths=0,posts=0;
   return async(req,res)=>{
@@ -47,6 +49,7 @@ if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
   const {CAD_ORIGIN:origin,CAD_EDITOR_ORIGIN:editorOrigin,CAD_GITHUB_CLIENT_ID:clientId,CAD_GITHUB_CLIENT_SECRET:secret,
     CAD_PREVIEW_USERS:invited}=process.env;
   const allowedUsers=new Set((invited||'').split(',').filter(Boolean));
-  const app=preview({origin,editorOrigin,clientId,secret,allowedUsers,site:'/site',publish:configuredPublisher(process.env,{preview:true})});
+  const reviewers=process.env.CAD_CARIBOU_REVIEW ? JSON.parse(process.env.CAD_CARIBOU_REVIEW) : undefined;
+  const app=preview({origin,editorOrigin,clientId,secret,allowedUsers,reviewers,site:'/site',publish:configuredPublisher(process.env,{preview:true})});
   createServer({requestTimeout:45000},app).listen(8080,'0.0.0.0');
 }

@@ -70,9 +70,12 @@ test('private staging fails closed and requires the invited numeric ID, exact or
   const config={origin,editorOrigin,clientId:'client',secret:'example',site:'./public'};
   assert.throws(()=>preview(config));
   assert.throws(()=>preview({...config,editorOrigin:origin,allowedUsers:new Set(['32'])}));
-  for(const id of [32,43]){
+  for(const id of [32,43,51,52]){
+    const invited=id===51||id===52;
+    const reviewers={ids:['51','52'],until:Date.now()+(id===52?-60000:60000)};
     const g=stub({id});
-    const server=createServer(preview({...config,fetchImpl:g.fetchImpl,allowedUsers:new Set(['32'])})).listen(0,'127.0.0.1');
+    const server=createServer(preview({...config,fetchImpl:g.fetchImpl,reviewers,allowedUsers:new Set(['32']),
+      publish:invited?async()=>({unexpected:true}):undefined})).listen(0,'127.0.0.1');
     await once(server,'listening');
     const url='http://127.0.0.1:'+server.address().port;
     let cookie='';
@@ -90,7 +93,7 @@ test('private staging fails closed and requires the invited numeric ID, exact or
       assert.equal((await hit('/arrow-icon.png')).status,404);
       assert.equal((await hit(api+'list',args)).status,401);
       assert.equal((await hit(api+'connect',args,editorOrigin)).status,403);
-      const step=await hit(api+'connect',args);
+      const step=await hit(api+'connect',invited?{project:'caribou'}:args);
       assert.equal(step.status,200);
       cookie=step.headers['set-cookie'][0].split(';')[0];
       const redirect=new URL(JSON.parse(step.data).url);
@@ -99,6 +102,15 @@ test('private staging fails closed and requires the invited numeric ID, exact or
       assert.equal((await hit(callback+'-wrong')).status,403);
       const result=await hit(callback);
       assert.equal((await hit(callback)).status,403);
+      if(id===51){
+        assert.equal(result.status,303);cookie=result.headers['set-cookie'][0].split(';')[0];
+        assert.deepEqual(JSON.parse((await hit(api+'session',{})).data),{configured:false,login:null,reviewer:true});
+        for(const route of ['discuss','publish-options','publish','propose','verify-fork','submit-fork'])
+          assert.equal((await hit(api+route,{...args,project:'caribou'})).status,403);
+        assert.equal((await hit(api+'list',args)).status,403);
+        assert.equal((await hit(api+'disconnect',{})).status,200);
+        assert.equal(g.writes.length,0);continue;
+      }
       if(id!==32){assert.equal(result.status,403);continue}
       assert.equal(result.status,303);cookie=result.headers['set-cookie'][0].split(';')[0];
       assert.match(result.headers['set-cookie'][0],/Secure; HttpOnly; SameSite=Lax/);
