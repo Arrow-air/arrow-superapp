@@ -32,10 +32,12 @@ export function rememberDisplay(origin:string,text:string,model:ModelMeshes) {
 }
 export function clearDisplays() { recent.clear(); }
 
-export async function publicDisplay(origin:string,text:string,signal:AbortSignal,name?:string) {
+export async function publicDisplay(
+  origin:string, text:string, signal:AbortSignal, name?:string, sized?:(bytes:number)=>void,
+) {
   const hit=recent.get(keyFor(origin,text));
   if(hit)return hit;
-  const model=await quickMesh(text,signal,name).catch(()=>undefined);
+  const model=await quickMesh(text,signal,name,sized).catch(()=>undefined);
   if(!model||signal.aborted)return;
   rememberDisplay(origin,text,model);
   return recent.get(keyFor(origin,text));

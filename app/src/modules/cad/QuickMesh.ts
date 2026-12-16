@@ -2,7 +2,7 @@
 // import or filename. A miss must never show an old version in a review.
 import type { BodyMesh, ModelMeshes } from './CompareLoader';
 
-const pins = [
+export const pins = [
   {
     name:'frame',count:63,bytes:3503373,inflated:6305232,
     src:'ae69890358226f229e6f0bad74a54d03234dde5981e9649f73dc29093701f11c',
@@ -44,11 +44,15 @@ function decode(pin:Pin,raw:ArrayBuffer):ModelMeshes {
   return {count:bodies.length,bodies};
 }
 
-export async function quickMesh(text:string,signal:AbortSignal,name?:string):Promise<ModelMeshes|undefined>{
+// `sized` hears the download size once the revision matches a published mesh.
+export async function quickMesh(
+  text:string, signal:AbortSignal, name?:string, sized?:(bytes:number)=>void,
+):Promise<ModelMeshes|undefined>{
   if(!text.includes('"step_blob"') || !globalThis.DecompressionStream || !globalThis.crypto?.subtle)return;
   const src=await hash(new TextEncoder().encode(text).buffer);
   const pin=pins.find(x=>src===x.src && (!name||name===x.name));
   if(!pin)return;
+  sized?.(pin.bytes);
   // Requests only identify a reviewed, public object. Never send a draft or its hash.
   const url='https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-public-v1/sha256/'+pin.digest;
   const r=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',
