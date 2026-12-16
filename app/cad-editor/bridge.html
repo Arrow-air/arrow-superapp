@@ -82,6 +82,152 @@ async function compact(result) {
   return {...result,text:sectionText(original.text,doc)};
 }
 
+// Session-only, generated paths. Never take a file path or a command from
+// the host. The editable section and its peer are hydrated independently.
+const sections={
+  frame:{label:'Frame',hash:'c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286'},
+  'mounts-and-guides':{label:'Mounts and guides',hash:'4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106'}
+};
+let context;
+function validateSource(text,section) {
+  if(typeof text!=='string'||new Blob([text]).size>8388608)throw Error('Invalid assembly source.');
+  const doc=JSON.parse(text);
+  const first=doc?.features?.[0];
+  if(doc?.format!=='solidcraft/92' || !Array.isArray(doc.features) || first?.type!=='import' ||
+     first.step_blob!=='blobs/'+section.hash+'.step' || doc.features.some((f,i)=>i && f.type==='import') ||
+     Object.keys(doc.links||{}).length)
+    throw Error('Expected a single published import for '+section.label+'.');
+}
+async function position(app) {
+  const rev=await app.request('document.revision');
+  if(!context)return rev;
+  return {...rev,location:rev.document_id===context.child?'section':
+    rev.document_id===context.root?'assembly':'other'};
+}
+function assertTarget(rev) {
+  if(context?.viewer)throw Error('The assembly is not a section draft.');
+  if(context && (!context.child || rev.document_id!==context.child))
+    throw Error('Return to '+context.label+' before saving. The assembly is not your draft.');
+}
+async function resumeSection(app) {
+  if(!context || context.viewer)throw Error('No editable section.');
+  const {root,path,component,occurrence}=context;
+  const {documents,active_document_id}=await app.execute('document.list',{});
+  if(active_document_id!==root)throw Error('Finish the current edit and return to the assembly first.');
+  const open=documents.find(d=>d.path===path);
+  if(open)await app.execute('document.activate',{document_id:open.document_id});
+  else await app.execute('component.edit_in_place',{component,path:[occurrence]});
+  // Opening a linked tab is asynchronous. SolidCraft may already be drawing
+  // the right section while the parent or an empty new tab is still active.
+  const until=Date.now()+90000;
+  do{
+    const active=(await app.execute('document.list',{})).documents.find(d=>d.active);
+    if(active?.document_id && active.document_id!==root){
+      if(active.path && active.path!==path)throw Error('Return to the original link.');
+      if(active.path===path){
+        const raw=await app.request('document.export');
+        const first=JSON.parse(raw.text)?.features?.[0];
+        if(raw.document_id===active.document_id && first?.step){
+          // The original import, its digest, and the active tab must agree.
+          const doc=await compact(raw);
+          const rev=await app.request('document.revision');
+          if(rev.document_id===raw.document_id && rev.revision===raw.revision){
+            // Native Finish Edit writes its session file and clears dirty.
+            // Compare the compact export to the first successfully opened child.
+            context.baseline??=doc.text;
+            context.child=rev.document_id;
+            return {...rev,location:'section',changed:doc.text!==context.baseline};
+          }
+        }
+      }
+    }
+    await new Promise(resolve=>setTimeout(resolve,120));
+  }while(Date.now()<until);
+  throw Error('The section did not finish opening. Return to the original link.');
+}
+// Inspect both sections at their original placements. No editable file paths,
+// active child, or section export state. The host only sees inspection data.
+async function viewAssembly(app,items,progress){
+  if(context || !Array.isArray(items) || !items.length || items.length>Object.keys(sections).length)
+    throw Error('Expected published sections.');
+  const seen=new Set();
+  for(const {key,text} of items){
+    if(typeof key!=='string' || !Object.hasOwn(sections,key) || seen.has(key))throw Error('Invalid section.');
+    seen.add(key);
+    validateSource(text,sections[key]);
+  }
+  context={viewer:true};
+  await app.execute('file.new',{name:'Caribou PT1.5'});
+  const {document_id}=await app.request('document.revision');
+  if(!document_id)throw Error('Missing assembly document.');
+  context.root=document_id;
+  for(const {key,text} of items){
+    const {label,hash}=sections[key];
+    progress('Building '+label+'…');
+    const design=await hydrate(text);
+    if(original?.hash!==hash)throw Error('Unexpected geometry for '+label+'.');
+    original=undefined;
+    const link=await app.execute('component.insert_design',{document:design,name:label,structure:true,translate:[0,0,0]});
+    if(!link.component||!link.occurrence)throw Error('Could not place '+label+'.');
+  }
+  await app.execute('view.fit',{});
+  const rev=await position(app);
+  if(rev.location!=='assembly')throw Error('Assembly is not active.');
+  await app.request('document.saved',{revision:rev.revision});
+  return rev;
+}
+// Keep this large, combined document inside the isolated editor. A local
+// backup is not an editable section and cannot be staged for publication.
+async function downloadAssembly(app){
+  if(!context?.viewer || (await position(app)).location!=='assembly')throw Error('Return to the assembly first.');
+  const doc=await app.request('document.export');
+  if(doc.document_id!==context.root || !doc.text)throw Error('Assembly is not active.');
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob([doc.text],{type:'application/json'}));
+  link.download='Caribou-PT1.5-assembly.json';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+}
+async function openAssembly(app,args,progress) {
+  if(context || !Object.hasOwn(sections,args.section))throw Error('Choose a public section.');
+  const selected=sections[args.section], peer=sections[args.section==='frame'?'mounts-and-guides':'frame'];
+  validateSource(args.text,selected);
+  validateSource(args.peer,peer);
+  const suffix='-'+crypto.randomUUID().slice(0,12)+'.sc';
+  const targetPath=selected.label+suffix;
+  // Hydrate the target last so compact() and meshes() always use its import
+  // identity and body offsets, never the assembly or its sibling.
+  const savePart=async(text,section,path)=>{
+    progress('Opening '+section.label+'…');
+    const source=await hydrate(text);
+    if(original?.hash!==section.hash)throw Error('Wrong geometry for this section.');
+    const opened=await app.request('document.import',{text:source,name:section.label});
+    if(opened.errors)throw Error('This section has feature errors.');
+    const saved=await app.execute('file.save_as',{path});
+    if(saved.path!==path)throw Error('Could not prepare the temporary section.');
+  };
+  progress('Reading '+peer.label+' for reference…');
+  const reference=await hydrate(args.peer);
+  if(original?.hash!==peer.hash)throw Error('Unexpected reference geometry.');
+  await savePart(args.text,selected,targetPath);
+  progress('Linking Caribou PT1.5…');
+  await app.execute('file.new',{name:'Caribou PT1.5'});
+  // A document-only reference has no writable file. Only the selected
+  // section needs a path for Edit in Place.
+  const placement={structure:true,translate:[0,0,0]};
+  const ref=await app.execute('component.insert_design',{document:reference,name:peer.label,...placement});
+  if(!ref.component||!ref.occurrence)throw Error('Could not place the reference section.');
+  const link=await app.execute('component.insert_design',{path:targetPath,name:selected.label,...placement});
+  if(!link.component||!link.occurrence)throw Error('Could not place the selected section.');
+  await app.execute('file.save_as',{path:'Caribou PT1.5'+suffix,cache:false});
+  await app.execute('view.fit',{});
+  const root=(await app.request('document.revision')).document_id;
+  if(!root)throw Error('Missing assembly document.');
+  context={root,component:link.component,occurrence:link.occurrence,path:targetPath,label:selected.label};
+  progress('Editing '+selected.label+' in place…');
+  return await resumeSection(app);
+}
+
 let port;
 if (parent !== window && top === parent) {
   const params = new URLSearchParams(location.search);
@@ -301,24 +447,49 @@ if (parent !== window && top === parent) {
       try {
         let result;
         switch (method) {
+          case 'viewAssembly':
+            result=await viewAssembly(app,args.items,loading=>port.postMessage({id,loading}));
+            break;
+          case 'downloadAssembly':
+            await downloadAssembly(app);
+            break;
+          case 'assembly':
+            result=await openAssembly(app,args,loading=>port.postMessage({id,loading}));
+            break;
+          case 'resume':
+            result=await resumeSection(app);
+            break;
           case 'import':
+            if(context)throw Error('Close the assembly before opening a different document.');
             if (typeof args?.text !== 'string' || new Blob([args.text]).size > 8388608)
               throw Error('Expected a SolidCraft JSON document up to 8 MiB.');
             result = await app.request('document.import', { text: await hydrate(args.text), name: String(args.name) });
             break;
           case 'set':
+            if(context)assertTarget(await position(app));
             result = await app.execute('parameters.change', { name: String(args.name), expression: String(args.expression) });
             break;
           case 'display': {
             const start=await app.request('document.revision');
+            assertTarget(start);
             if(!original || args.revision!==start.revision || args.document_id!==start.document_id)
               throw Error('Display capture unavailable.');
             await meshes(id,start);
             return;
           }
-          case 'export': result = await compact(await app.request('document.export')); break;
-          case 'revision': result = await app.request('document.revision'); break;
-          case 'saved': result = await app.request('document.saved', {revision: args.revision}); break;
+          case 'export': {
+            if(context)assertTarget(await position(app));
+            const doc=await app.request('document.export');
+            assertTarget(doc);
+            result=await compact(doc);
+            if(context)result.changed=result.text!==context.baseline;
+            break;
+          }
+          case 'revision': result=await position(app); break;
+          case 'saved':
+            if(context)assertTarget(await position(app));
+            result=await app.request('document.saved', {revision: args.revision});
+            break;
           case 'inspect': result = await app.inspect({timeline:'summary', bodies:'names'}); break;
           default: throw Error('Unknown CAD operation.');
         }

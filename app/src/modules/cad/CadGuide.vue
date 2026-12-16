@@ -13,11 +13,11 @@ function toggle(){
 }
 const entries = computed(()=>({
   start: props.draftOnly ? [
-    ['Choose a section','Use Edit a copy in the browser or Download .sc for SolidCraft on your computer.'],
+    ['Choose a section','Select a part or section. Choose Edit a copy in the browser or Download .sc for SolidCraft desktop.'],
     ['Save privately','Finish your sketch, describe your edit and choose Review draft. From desktop use Import desktop changes.'],
     ['Share your file','Drafts stay in this browser. Download the draft .sc to send to a maintainer. Publishing is off here.']
   ] : [
-    ['Make a copy','Choose Edit a copy on a design. The original stays unchanged.'],
+    ['Make a copy','Select a part or design, then choose Edit a copy. The original stays unchanged.'],
     ['Review your edit','Choose Review draft. Check the dimensions and explain what changed and why.'],
     ['Ask for review','Invited contributors can check geometry and open a public pull request (PR). Otherwise, download your draft to share it.']
   ],
