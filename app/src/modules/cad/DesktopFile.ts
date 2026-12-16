@@ -1,10 +1,11 @@
-// Only the two reviewed Caribou imports. A file never chooses a URL, repository or write path.
+// Only the reviewed Caribou imports. A file never chooses a URL, repository or write path.
 // ZIP and STEP bytes are processed in a disposable worker, not in Vue, Git or IndexedDB.
 import { unzipSync, zipSync } from 'fflate';
 
 export const parts = {
   frame: { hash:'c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286', bytes:8373427 },
   'mounts-and-guides': { hash:'4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106', bytes:2883878 },
+  'landing-gear': { hash:'83b2e96486040ffd8e614f7e18fb79b7eedbb3fd4af8d57b7194c065bbc40d2f', bytes:2796169 },
 } as const;
 type Part = keyof typeof parts;
 const store = 'https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-public-v1/sha256/';

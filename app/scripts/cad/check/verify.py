@@ -21,7 +21,11 @@ STORE = "https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-publ
 SECTIONS = {
     "frame": ("c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286", 8373427),
     "mounts-and-guides": ("4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106", 2883878),
+    "landing-gear": ("83b2e96486040ffd8e614f7e18fb79b7eedbb3fd4af8d57b7194c065bbc40d2f", 2796169),
 }
+# Only this exact, reviewed source may introduce the third section. Once it
+# exists, every PR must compare against the actual base, as for the other two.
+GEAR_BASELINE = "8ad0e7f832d3c2632974f7d7cd8238835d851a85f0ad886bf9170fd53d9fac2a"
 ARCHIVES = {
     "x86_64": "abd7690ea9cd1671af403e697f42891189dad7faa8f4b9b0d418243ec17dd8fb",
     "aarch64": "9bf3b74eaedd19c92c71233380f94105ca33e30d91c9d4dbe67ebce000a7b456",
@@ -163,7 +167,7 @@ def git(*args):
     return subprocess.check_output(["git", *args], timeout=60)
 
 
-def snapshot(commit, name):
+def snapshot(commit, name, *, allow_missing=False):
     found = []
     for folder in FOLDERS:
         path = folder + name + ".json"
@@ -174,6 +178,8 @@ def snapshot(commit, name):
         obj = entry.split()[2].decode("ascii")
         ensure(int(git("cat-file", "-s", obj)) <= MAX, "Design too large.")
         found.append(git("cat-file", "blob", obj))
+    if allow_missing and not found:
+        return None
     ensure(len(found) == 1, "Expected exactly one copy of each section.")
     return found[0]
 
@@ -183,12 +189,16 @@ def ci(base, head):
     print("Rebuilding exact PR head", head, "against", base, flush=True)
     files = git("diff", "--no-renames", "--name-only", "-z", base, head, "--", *FOLDERS).split(b"\0")
     allowed = {(d + n + ".json").encode() for d in FOLDERS for n in SECTIONS}
-    ensure(all(not f or f in allowed for f in files), "Only the two approved sections are supported.")
+    ensure(all(not f or f in allowed for f in files), "Only approved sections are supported.")
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         install(root)
         for name in SECTIONS:
-            report = rebuild(root, name, snapshot(head, name), snapshot(base, name))
+            raw = snapshot(head, name)
+            before = snapshot(base, name, allow_missing=name == "landing-gear")
+            if before is None:
+                ensure(name == "landing-gear" and sha(raw) == GEAR_BASELINE, "Unreviewed section baseline.")
+            report = rebuild(root, name, raw, before)
             print(json.dumps(report), flush=True)
     print("Rebuild only. Fit, tolerances, materials and engineering acceptance require human review.")
 

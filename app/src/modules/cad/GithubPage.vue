@@ -43,7 +43,7 @@ const publishedSections=computed(()=>caribou
   ? pt15.filter(s=>index.value?.designs.some(d=>d.name===s.key)).map(s=>s.key) : []);
 const context=computed<AssemblyContext|undefined>(()=>{
   const f=frame.value;
-  if(publishedSections.value.length!==pt15.length || route.query.pr || !f?.base || f.solo || f.practice || !isSection(f.name))return;
+  if(!publishedSections.value.includes('frame') || !publishedSections.value.includes('mounts-and-guides') || route.query.pr || !f?.base || f.solo || f.practice || !isSection(f.name))return;
   return {name:f.name,sha:f.base,read:readSection};
 });
 const editorOrigin=new URL(import.meta.env.VITE_CAD_ORIGIN || 'https://cad-editor.arrowair.com').origin;
@@ -66,7 +66,7 @@ function finishPractice(){exercise.value=undefined;sampleBase.value='';}
 
 const error=ref(''), working=ref(false), loading=ref(false), name=ref(''), pr=ref('');
 const busy=computed(()=>working.value || loading.value);
-const draftOnly=computed(()=>!!index.value?.staleAt || candidate.value || !!auth.value?.reviewer || !(auth.value?.configured || auth.value?.dual));
+const draftOnly=computed(()=>draft.value?.name==='landing-gear' || !!index.value?.staleAt || candidate.value || !!auth.value?.reviewer || !(auth.value?.configured || auth.value?.dual));
 const conflict=ref(false);
 let revision:string|null=null;
 let loadId=0;
@@ -194,7 +194,7 @@ async function load(){
       candidate.value=caribou && !listing.designs.length && /^[a-f0-9]{40}$/.test(pendingSha || '');
       if(candidate.value) {
         listing.base_sha=pendingSha;
-        listing.designs=Object.keys(sections).map(name=>({ name, path:path(name) }));
+        listing.designs=Object.keys(sections).filter(name=>name!=='landing-gear').map(name=>({ name, path:path(name) }));
       }
       index.value=listing;
       await checkBase();
@@ -247,7 +247,7 @@ async function readAt(name:string,sha:string) {
   return data.document;
 }
 // Coalesce the viewer, desktop and editor reads for the same immutable source.
-// Only the two published sections are eligible. No draft text is stored here.
+// Only published sections are eligible. No draft text is stored here.
 const sources=new Map<string,Promise<string>>();
 async function readSection(name:string,sha:string) {
   if(!caribou || !isSection(name) || !/^[a-f0-9]{40}$/.test(sha))throw Error('Choose a Caribou section.');

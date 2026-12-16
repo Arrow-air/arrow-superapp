@@ -48,3 +48,34 @@ test('waits for the active airframe tab, not an empty document or another revisi
   },()=>{});
   assert.equal(polls,3);assert.equal(r.location,'assembly');assert.equal(r.internal,true);
 });
+
+test('the 173-body release requires all three exact sources, including landing gear',async t=>{
+  const pins={
+    frame:'ae69890358226f229e6f0bad74a54d03234dde5981e9649f73dc29093701f11c',
+    'mounts-and-guides':'0b6a72255ca5b104e1a5ddeeeed010aee750ec95b1f8c29267d7ace3610c3bd3',
+    'landing-gear':'8ad0e7f832d3c2632974f7d7cd8238835d851a85f0ad886bf9170fd53d9fac2a',
+  };
+  const items=Object.keys(pins).map(key=>({key,text:key}));
+  const release='81606ebb482f8c429a0f91a6a33cca0429c46189def4071bcdfa0206973bbed8';
+  assert(bridge.includes(release) && editor.includes(release));
+  t.mock.method(crypto.subtle,'digest',async(_,bytes)=>
+    Uint8Array.from(Buffer.from(pins[new TextDecoder().decode(bytes)]||'00','hex')).buffer);
+  assert.equal(await airframeCache([...items].reverse()),release);
+  assert.equal(await airframeCache(items.slice(1)),'');
+  assert.equal(await airframeCache([...items,items[0]]),'');
+  for(const item of items)
+    assert.equal(await airframeCache(items.map(x=>x===item?{...x,text:'changed'}:x)),'');
+});
+
+test('the gear release will not report ready on the previous tab or an incomplete timeline',async()=>{
+  let polls=0;
+  const code=bridge.slice(bridge.indexOf('const objects ='),bridge.indexOf('let port;'));
+  const open=runInNewContext(code+';readyAirframe',{setTimeout:fn=>fn()});
+  const timeline=['01_Frame','06_Mounts_and_guides','07_Landing_gear'].map(name=>({name}));
+  const r=await open({
+    inspect:async()=>({bodies:Array(++polls===1?83:173),timeline:timeline.slice(0,polls<3?2:3)}),
+    execute:async command=>command==='view.fit'?{}:{documents:[{name:'Caribou-PT15-Airframe',document_id:'ok',active:true}]},
+    request:async()=>({document_id:'ok',revision:3})
+  },()=>{},true);
+  assert.equal(polls,3);assert.equal(r.internal,true);
+});
