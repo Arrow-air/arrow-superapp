@@ -1,11 +1,13 @@
 import { computed, ref } from 'vue';
 import { remote } from '../lib/backend';
+import { entryFor, loadWork, trusted, work, type WorkItem, type WorkUpdate } from '../modules/growth/work';
+import { loadClaims, myClaims, type Claim } from '../modules/home/claims';
 
 // What's new for you across every app, in one place (the bell in the top bar).
-// The demo shows sample activity; live, this is empty until the backend sends
-// notifications. Each one links to where it happened and carries its app's
+// Work board decisions and lapsing claims are real, live and in the demo; the
+// demo adds sample activity from the other apps. Each one links to where it happened and carries its app's
 // accent, so the list reads by app at a glance.
-export interface Notice { id: string; app: string; accent: string; text: string; when: string; to: string }
+export interface Notice { id: string; app: string; accent: string; text: string; when: string; to: string; /** For ordering, newest first. */ t?: number }
 
 const sample: Notice[] = [
   { id: 'n1', app: 'DAO Voting', accent: 'var(--indigo-9)', text: 'Voting opened on “Ratify moving Arrow’s votes”', when: '2h', to: '/dao/proposals' },
@@ -14,7 +16,50 @@ const sample: Notice[] = [
   { id: 'n4', app: 'Quiver', accent: 'var(--blue-9)', text: 'A bounty you follow was claimed', when: '2d', to: '/quiver/work' },
 ];
 
-export const notices = computed<Notice[]>(() => (remote ? [] : sample));
+// Yours, worked out from what the app already reads (Gavin, Dec 16): the
+// Senate's decisions on your Work board entries, and claims of yours with
+// under a day left that you haven't logged. A decision's id is its place in
+// the entry's history, which only ever grows, so each one is new once.
+const HOUR = 3_600_000;
+const tick = ref(Date.now());
+if (typeof window !== 'undefined') setInterval(() => { tick.value = Date.now(); }, 5 * 60_000);
+
+const ago = (t: number) => { const h = (tick.value - t) / HOUR; return h < 24 ? 'today' : `${Math.round(h / 24)}d`; };
+const quoted = (w: WorkItem) => `“${w.title}”`;
+function decision(w: WorkItem, u: WorkUpdate) {
+  const lv = /^Level (\d)/.exec(u.text);
+  if (lv) return `${quoted(w)} was paid, at level ${lv[1]}`;
+  if (u.text.startsWith('Backed')) return `The Senate backed ${quoted(w)}: go ahead`;
+  if (u.text.startsWith('Not for now')) return `${quoted(w)} is not for now; the note says why`;
+  return `The Senate wants to talk over ${quoted(w)}`;
+}
+const decisions = computed<Notice[]>(() => (trusted.value ? work.items.filter((w) => w.by === 'me') : []).flatMap((w) =>
+  w.updates.flatMap((u, i) => (u.senate ? [{
+    id: `work:${w.id}:${i}`, app: 'Work board', accent: 'var(--jade-9)', text: decision(w, u),
+    when: ago(Date.parse(u.at)), to: `/?s=work&work=${w.id}`, t: Date.parse(u.at),
+  }] : []))));
+
+const CLAIM_WHAT: Record<Claim['kind'], (ref: string) => string> = {
+  review: (r) => `the review of ${r.replace('#', ' #')}`, support: () => 'a support message', thread: () => 'a thread',
+};
+const lapsing = computed<Notice[]>(() => myClaims.value.flatMap((c) => {
+  const left = Date.parse(c.until) - tick.value;
+  if (left <= 0 || left > 24 * HOUR || entryFor(c.kind, c.ref)) return [];
+  const h = Math.max(1, Math.round(left / HOUR));
+  return [{
+    id: `claim:${c.kind}:${c.ref}:${c.until}`, app: c.kind === 'review' ? 'Reviews' : 'Support', accent: 'var(--amber-9)',
+    text: `Your claim on ${CLAIM_WHAT[c.kind](c.ref)} lapses in ${h} h: log it, or take it again`,
+    when: `${h}h left`, to: c.kind === 'review' ? '/?s=reviews' : '/?s=inbox', t: tick.value,
+  }];
+}));
+
+/** Reads what the notices are worked out from; the bell calls it once it's on screen. */
+export function loadNotices() { void loadClaims(); if (trusted.value) void loadWork(); }
+
+export const notices = computed<Notice[]>(() => [
+  ...[...lapsing.value, ...decisions.value].sort((a, b) => (b.t ?? 0) - (a.t ?? 0)),
+  ...(remote ? [] : sample),
+]);
 const seen = ref(new Set<string>(JSON.parse(localStorage.getItem('arrow.seen') ?? '[]')));
 export const unread = computed(() => notices.value.filter((n) => !seen.value.has(n.id)).length);
 export function markAllSeen() {
