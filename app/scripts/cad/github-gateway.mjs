@@ -18,11 +18,15 @@ const redirect=(res,url)=>{res.writeHead(303,{Location:url});res.end();};
 // Writes need the session's token and the account the person confirmed on the page.
 const WRITES=['propose','discuss','submit-fork'];
 const ROUTES=['verify-fork','list','read','review','status',...WRITES];
+// Handled by the publisher (publishing.mjs), which also reads the Arrow sign-in.
+const PUBLISHING=['publish-options','publish','check','accept-cla'];
+const BLOCKED='This GitHub account can’t use Arrow’s Shared CAD.';
 // Sign-in returns to the same CAD page (e.g. ?pr=12), never to another path or origin.
 const back=(project,path)=>typeof path==='string' && path.length<=200 &&
   new RegExp('^/'+project+'/overview/cad(\\?[A-Za-z0-9&=._-]{1,160})?$').test(path) ? path : '/'+project+'/overview/cad';
 
-export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch,allowedUsers,personalFork=false,publish,projects=GITHUB_PROJECTS,reviewers,reader,pilot=false}) {
+// blocked: actors ("github:<id>", publishing.mjs actorList) refused on every route, from sign-in on.
+export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch,allowedUsers,personalFork=false,publish,projects=GITHUB_PROJECTS,reviewers,reader,pilot=false,blocked=new Set()}) {
   const configured=!!(clientId && secret);
   if(!origin || new URL(origin).origin!==origin || configured && !origin.startsWith('https://'))
     throw Error('Configure the precise public origin (HTTPS required for sign-in).');
@@ -54,6 +58,11 @@ export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch
       if(url.origin!==origin || !url.pathname.startsWith(prefix)) return json(res,404,{error:'Not found'});
       const route=url.pathname.slice(prefix.length);
       const {sid,current}=currentSession(req);
+      if(current?.id!==undefined && blocked.has('github:'+current.id)){
+        // Blocked after signing in: end the session and refuse the request.
+        session(res,sid,null,0);
+        return json(res,403,{error:BLOCKED});
+      }
       if(req.method==='GET' && route==='callback' && configured) {
         const code=url.searchParams.get('code');
         if(!current?.state || url.searchParams.get('state')!==current.state || !code)
@@ -67,6 +76,10 @@ export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch
         const token=r.ok && (await r.json()).access_token;
         if(typeof token!=='string'||!token)throw Error('Authorization declined');
         const {login,id}=await githubCad({token,fetchImpl}).identity();
+        if(blocked.has('github:'+id)){
+          session(res,sid,null,0);
+          return json(res,403,{error:BLOCKED});
+        }
         if(allowedUsers && !allowedUsers.has(String(id))){
           if(current.project==='caribou' && reviewers?.until>Date.now() && reviewers.ids.includes(String(id))){
             // Invitation only. Keep neither the access token nor any publishing identity.
@@ -102,7 +115,7 @@ export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch
           return json(res,403,{error:'Reviewer access is limited to reading Caribou and editing local drafts.'});
       }
       if(pilot && route==='discuss')return json(res,403,{error:'Discuss this proposal on GitHub during the pilot.'});
-      if(publish && ['publish-options','publish','check'].includes(route)){
+      if(publish && PUBLISHING.includes(route)){
         try {
           const result=await publish({route,args,current,auth:req.headers.authorization});
           return json(res,200,result);

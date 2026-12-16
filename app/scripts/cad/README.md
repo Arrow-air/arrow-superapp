@@ -10,7 +10,7 @@
 
 Drafts are local to this browser and origin, one per project. They are not a cloud backup or a private Git branch. Download a **.sc** copy before clearing site data, changing devices or moving from preview to production. To continue, use **Import desktop changes** in the destination browser. Keep the original until you see **Saved in this browser**. A stale tab cannot overwrite or discard a newer draft. If you see a conflict, download your copy first and copy any notes, then choose **Reopen saved draft**.
 
-**Contributor pilot:** Choose **Submit through Arrow** with your Arrow account or **My GitHub fork** after connecting GitHub. Select **Check geometry** to send the design (not the STEP object) to Arrow for a temporary rebuild. It does not create a branch. Check the summary and warnings. **Open public PR** is a separate confirmation. A change of model, revision or account needs a fresh check. Results expire after 15 minutes. Arrow submissions use an Arrow member identity in production. Fork submissions require a personal GitHub fork with the app installed on it. Both create a public branch and PR only after confirmation. Check existing PRs after interrupted submissions. Review by PR number here; maintainers merge on GitHub, not in the editor.
+**Propose this change:** a saved draft shows one place to turn it into a pull request. Signed in to Arrow, **Submit through Arrow** is the default: no GitHub account needed. Accept Arrow's contributor agreement (CLA) once in the app, then choose whether the PR credits your Arrow name or stays anonymous. **Use my GitHub account** opens the PR under your GitHub name, one step at a time: connect GitHub, sign Arrow's CLA, create your fork, install Arrow's app on the fork; each step completes when GitHub reports it. Then **Check geometry** sends the design (not the STEP object) to Arrow for a temporary rebuild. It does not create a branch. Check the summary and warnings. **Open public PR** is a separate confirmation that shows the exact credit line. A change of model, revision or account needs a fresh check. Results expire after 15 minutes. Check existing PRs after interrupted submissions. Who may propose: [Publishing rollout](#publishing-rollout). Review by PR number here; maintainers merge on GitHub, not in the editor.
 
 **Storage:** [project-caribou](https://github.com/Arrow-air/project-caribou) holds the manifest and editable JSON in `pt1.5/cad/` (at the root `cad/` before the move; the app reads both). The isolated editor verifies the two public STEP objects and the optional combined cache by length and SHA-256. It strips unchanged STEP data from section proposals. GitHub accepts only edits to existing sections with unchanged import references through this workflow. Use that repository's `pt1.5/cad/restore.py` for local packages. No CAD bucket key, private assembly or supplier file belongs in this app.
 
@@ -79,10 +79,43 @@ Deploy the **check/** directory, with `scripts/cad/solidcraft.json` copied next 
 
 ### Publishing rollout
 
-Pilot: set `CAD_PUBLISHING=pilot` and `CAD_PILOT_ACTORS` (comma-separated `member:<16 hex tag>` or `github:<numeric ID>`, from separately verified identities). A reviewer invitation is not a publishing invitation. Keep a single replica. The pilot supports explicit proposals, not in-app review writes. Unset `CAD_PUBLISHING` and redeploy to restore the read-only site. A general launch requires a separate decision.
+`CAD_PUBLISHING` decides who can propose changes from the app:
 
-1. Before enabling publication, check the GitHub App callback `https://app.arrowair.com/api/cad/github/callback`. Supply runtime-only secrets to the trusted server, never client build variables: `CAD_GITHUB_CLIENT_ID`, `CAD_GITHUB_CLIENT_SECRET`, `CAD_APP_KEY_B64` (base64 PEM), `CAD_ARROW_AUTH_URL` (HTTPS origin) and `CAD_ARROW_ANON_KEY` (publishable, not service role). Set `CAD_PUBLISHING=dual` only when both identities are ready. Verify a real member and an unauthenticated session. The public upstream grant gets contents read and PR write; the separate submissions fork gets contents write. Sign-in sessions are in memory: use one replica, reconnect after restarts.
-2. Recheck normal sign-in, the session bridge, project switching, draft recovery and both submission options. Get approval for one public end-to-end engineering PR. For rollback unset `CAD_PUBLISHING` and restart to disable writes, or revert the app release. Preserve the immutable objects needed by public revisions.
+- **unset** (or any other value): read-only. Viewing, local drafts and downloads only.
+- **`pilot`**: only the identities in `CAD_PILOT_ACTORS`, under the same rules as `open`. This is production today.
+- **`open`**: everyone the rules below allow. Decision d-86f23: only once Phase 1 of the Shared CAD plan is done. `dual`, the earlier name, means the same.
+
+Identities (in `CAD_PILOT_ACTORS` and `CAD_BLOCKED_ACTORS`, comma-separated): `github:<numeric GitHub ID>` (`gh api users/<login> --jq .id`) or `member:<16 hex tag>`, the tag in an "Arrow member <tag>" credit. A reviewer invitation is not a publishing invitation.
+
+The rules, in every mode:
+
+- **Submit through Arrow** (decision d-90416): signed in to Arrow, a workspace member (`sa_members`), and an acceptance of the current CLA text on the account. The app shows the pinned text ([`src/modules/cad/cla/`](../../src/modules/cad/cla/), with its source and SHA-256 in `cla.json`) and records the acceptance with `sa_cad_accept_cla` (migration `20261217003000_sa_cad_cla.sql`). The PR credits the member's Arrow display name, or "Arrow member <tag>" if they choose to stay anonymous. A display name that is still the account's email default is never published; those members are credited by tag. A new CLA text needs a new migration as well as new `cla.json` and `cla.mjs` values (`test/cla.test.mjs` keeps them in step).
+- **Use my GitHub account**: a connected GitHub account on Arrow's CLA list (`https://www.arrowair.com/api/v1/cla?checkContributor=<login>`, the list cla-bot reads), a public fork named `<login>/project-<project>`, and Arrow's GitHub App installed on that fork with contents write. The server asks the CLA list itself (5 s timeout; a signature is reused for 10 minutes, a refusal for 10 seconds). If the list doesn't answer, nothing is submitted.
+- What can change: Caribou's Frame, Mounts and guides, and Landing gear once it is on project-caribou `main` (Caribou #79). Existing sections only, each after a passing geometry check.
+- At most 10 geometry checks and submissions per identity an hour (in memory), and at most 3 open CAD PRs per person on the upstream repository, counted before anything is written. Through Arrow, a member's PRs are the ones from the submissions fork that carry their hidden marker: an HMAC, keyed from `CAD_APP_KEY_B64`, of their identity and the branch. Only this server can match it, so it doesn't link a member's named and anonymous PRs. With your own GitHub account, your PRs are the ones you opened from a `cad/` branch.
+- Every PR says "Proposed by <credit> via Arrow Shared CAD", and so does its commit. Neither ever holds an email address. Right after GitHub numbers the PR, its description gets "Review in 3D: https://app.arrowair.com/#/<project>/overview/cad?pr=<n>", and Arrow's installation adds the `cad` label (both covered by the app's `pull_requests: write`). Neither is required: the PR stands without them. GitHub creates the label on first use if it doesn't exist; create it on the repository beforehand to choose its colour.
+- `CAD_BLOCKED_ACTORS` is refused on every route: a blocked GitHub account can't connect to Shared CAD, an existing session ends on its next request, and a blocked member can't see the options, accept the CLA, check or publish.
+
+Before the first deploy of this version:
+
+1. Take a database backup, run `supabase/tests/sa_cad_cla_test.sql` with the migration in one rolled-back transaction (the command is at the top of the test), then apply `supabase/migrations/20261217003000_sa_cad_cla.sql`. Without the table, Submit through Arrow reports that it can't check the agreement and submits nothing.
+2. Check the GitHub App callback `https://app.arrowair.com/api/cad/github/callback`. Supply runtime-only secrets to the trusted server, never client build variables: `CAD_GITHUB_CLIENT_ID`, `CAD_GITHUB_CLIENT_SECRET`, `CAD_APP_KEY_B64` (base64 PEM), `CAD_ARROW_AUTH_URL` (HTTPS origin), `CAD_ARROW_ANON_KEY` (publishable, not service role) and `CAD_CHECK_TOKEN`. The public upstream grant gets contents read and PR write; the separate submissions fork gets contents write. Sign-in sessions and the hourly limits are in memory: keep a single replica; people reconnect GitHub after a restart.
+3. Recheck normal sign-in, the session bridge, project switching, draft recovery and both ways to propose.
+
+**Pilot:** `CAD_PUBLISHING=pilot` and `CAD_PILOT_ACTORS`. The pilot supports explicit proposals, not in-app review writes.
+
+**Opening up (after Phase 1):**
+
+1. Set `CAD_PUBLISHING=open`. `CAD_PILOT_ACTORS` is then ignored; keep `CAD_BLOCKED_ACTORS` (empty is fine). Redeploy.
+2. In a clean browser: signed out, Submit through Arrow asks you to sign in; a member who hasn't accepted the CLA sees the agreement; a GitHub account that isn't on the CLA list stops at the CLA step. Then one real proposal from an account without write access to the project, through to a merged PR.
+
+**Rollback:** set `CAD_PUBLISHING=pilot` again (with `CAD_PILOT_ACTORS`), or unset it for read-only, and redeploy. New proposals stop at once; open PRs stay on GitHub; drafts are untouched. To undo this version entirely, revert the app release. The CLA table can stay: nothing else reads it.
+
+#### Handling spam
+
+1. Close the PR on GitHub with a one-line reason. Lock the conversation if it keeps going.
+2. Block the account on GitHub (Arrow-air organization settings → Moderation → Blocked users), so it can't open PRs or comment anywhere in Arrow-air. For a wave, set temporary interaction limits on the repository.
+3. Add its identity to `CAD_BLOCKED_ACTORS` and redeploy: `github:<id>` for a PR opened with someone's own GitHub account, `member:<tag>` for one submitted through Arrow. An anonymous credit shows the tag. For a named credit, a lead can compute it from the member's account: `select 'member:' || left(encode(sha256(convert_to('arrow-cad/member/' || user_id::text, 'UTF8')), 'hex'), 16) from sa_members where display_name = '<name>';`
 
 ### Invited team review
 

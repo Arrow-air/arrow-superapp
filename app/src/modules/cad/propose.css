@@ -1,0 +1,26 @@
+/* Shared by the Propose this change components: PublishChoice, GithubSetup and ClaAcceptance. */
+p, li { font-size: 14px; line-height: 1.55; }
+p { margin: 6px 0; color: var(--fg-muted); }
+h3 { margin: 0 0 8px; font-size: 16px; font-weight: 600; }
+h4 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+a { color: var(--accent-text); text-decoration: underline; }
+code { font: 12px var(--font-mono); color: var(--fg-2); }
+button, .button {
+  display: inline-flex; align-items: center; gap: 6px; margin: 4px 8px 4px 0; padding: 8px 12px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: inherit;
+  font: inherit; font-size: 13px; text-decoration: none; cursor: pointer;
+}
+button:hover, .button:hover { border-color: var(--border-strong); background: var(--surface-hover); }
+button.primary, .button.primary { color: white; background: #4055bd; border-color: #5169cd; font-weight: 550; }
+button.primary:hover, .button.primary:hover { background: #354cab; }
+button:disabled { opacity: .55; cursor: not-allowed; }
+button.link { padding: 0; margin: 0; border: 0; background: none; color: var(--accent-text); text-decoration: underline; font-size: inherit; }
+input[type=text], input:not([type]), textarea {
+  display: block; width: 100%; margin-top: 4px; padding: 8px 10px; border: 1px solid var(--border);
+  border-radius: 8px; background: var(--surface); color: inherit; font: inherit; font-size: 14px;
+}
+input[type=checkbox], input[type=radio] { width: 16px; height: 16px; margin: 0; accent-color: #455acb; flex: none; }
+[role=alert] { color: var(--red-11, #cd5348); }
+@media (max-width: 560px) {
+  button:not(.link), .button { min-height: 40px; }
+}

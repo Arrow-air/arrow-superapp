@@ -1,0 +1,14 @@
+{
+  "title": "Arrow Air Contributor License Agreement",
+  "file": "arrow-cla.md",
+  "sha256": "301c134bbc45ceb60c870ff83367b1a84922193e2b753eae96ccf54adb64f31f",
+  "signing_page": "https://www.arrowair.com/docs/contributing/cla",
+  "source": {
+    "url": "https://github.com/Arrow-air/website/blob/2cc496840802ec7ec3d2d63e0d4baee42c0aced7/src/components/CLA/CLAText.tsx",
+    "repository": "Arrow-air/website",
+    "path": "src/components/CLA/CLAText.tsx",
+    "commit": "2cc496840802ec7ec3d2d63e0d4baee42c0aced7",
+    "sha256": "5c0ef10175dedf146a21f6c70c175a236ef0a74ed397e15ded253f509f2a969f"
+  },
+  "conversion": "Copied 2026-12-16 from the source file above (unchanged on staging and main since that commit). Paragraphs and the document's own list numbering (1-6, i-vi) kept; HTML entities decoded; no words changed."
+}

@@ -1,5 +1,14 @@
 // Browser side of the same-origin /api/cad/github/ gateway (scripts/cad/github-gateway.mjs).
-export interface Pull { number: number; title: string; url: string; head_sha: string }
+export interface Pull {
+  number: number; title: string; url: string; head_sha: string;
+  // A proposal just opened through Arrow's publisher (scripts/cad/publishing.mjs):
+  mode?: 'managed' | 'personal';
+  /** The PR's 3D review page in this app, also linked from the PR description. */
+  review_url?: string | null;
+  /** GitHub waits for a maintainer to start the checks (first-time contributor). */
+  first_pr?: boolean;
+  labels?: string[];
+}
 export interface Review extends Pull { name: string; path?: string; base_sha: string; before: string | null; after: string }
 export interface Index { staleAt?:number; repo: string; base_sha: string; designs: { name: string; path: string }[]; pulls: Pull[] }
 export interface Check { name: string; status: string; conclusion: string | null; url: string | null }
@@ -19,7 +28,8 @@ export interface Posted { event: Verdict; head_sha: string; url: string; moved: 
 
 export async function gh<T>(project: string, action: string, args: Record<string, unknown> = {}): Promise<T> {
   const headers:Record<string,string>={'Content-Type':'application/json'};
-  if(action==='publish-options'||((action==='publish'||action==='check')&&args.mode==='managed')){
+  // The publisher reads the Arrow sign-in for these: publishing options, the CLA, and managed submissions.
+  if(action==='publish-options'||action==='accept-cla'||((action==='publish'||action==='check')&&args.mode==='managed')){
     const {sb}=await import('../../lib/backend');
     const token=(await sb?.auth.getSession())?.data.session?.access_token;
     if(token)headers.Authorization='Bearer '+token;

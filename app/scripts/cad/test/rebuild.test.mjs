@@ -53,3 +53,30 @@ test('rebuild failure or inconsistent report never gives approval',async()=>{
     t.extra=x;await assert.rejects(gate.check('a',args));assert.throws(()=>gate.receipt('a',args));
   }
 });
+
+test('landing gear: checked like frame and mounts once it is on main; refused while it is not', async () => {
+  const gear = { ...f, file: 'Landing gear.step', step_blob: 'blobs/' + 'e'.repeat(64) + '.step' };
+  const before = { ...d, features: [gear] };
+  const args = { project: 'caribou', name: 'landing-gear', base_sha: sha, document: str({ ...before, params: [{ name: 'x', expr: '2 mm' }] }) };
+  const checked = [];
+  const gate = (onMain) => rebuildGate({
+    token: 'test',
+    read: async (method) => {
+      if (method === 'list') return { base_sha: sha };
+      if (!onMain) throw Object.assign(Error('Cannot open this revision. Refresh or review it on GitHub.'), { status: 400 });
+      return { sha, document: str(before) };
+    },
+    fetchImpl: async (url, options) => {
+      checked.push(url);
+      return Response.json({ version: pin.version, section: 'landing-gear', bodies: 90, features: 1, warnings: 0, volume_mm3: 7,
+        sha256: createHash('sha256').update(options.body).digest('hex') });
+    },
+  });
+  await assert.rejects(gate(false).check('a', args), /Cannot open this revision/);
+  assert.equal(checked.length, 0);
+  const ready = gate(true);
+  assert.equal((await ready.check('a', args)).bodies, 90);
+  assert.deepEqual(checked, ['https://cad-check.arrowair.com/rebuild/landing-gear']);
+  assert.equal(ready.receipt('a', args).bodies, 90);
+  await assert.rejects(ready.check('a', { ...args, name: 'wing' }), /existing Caribou section/);
+});
