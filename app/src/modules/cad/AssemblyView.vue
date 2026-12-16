@@ -126,7 +126,7 @@ onBeforeUnmount(()=>{
         <span class="count" role="status">{{failure?'3D unavailable':(ready===total?'':ready+'/'+total+' loaded · ')+shown+(shown===1?' body':' bodies')}}</span>
       </div>
       <button class="accent launch" :disabled="disabled||manual" aria-haspopup="dialog"
-        title="Inspect and measure the full assembly in SolidCraft" @click="action('open')">
+        title="Open the full airframe in SolidCraft" @click="action('open')">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
           <path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/>
         </svg>
