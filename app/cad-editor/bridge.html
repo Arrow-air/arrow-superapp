@@ -1,0 +1,338 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<title>Arrow · SolidCraft</title>
+<style>body{margin:0}iframe{display:block;width:100vw;height:100vh;border:0}</style>
+<iframe title="SolidCraft" allow="fullscreen"></iframe>
+<script type="module">
+// Serve only on the isolated CAD origin. The inner frame is the stock app;
+// no Arrow accounts, credentials, storage keys or general command proxy here.
+const host = 'https://app.arrowair.com';
+const frame = document.querySelector('iframe');
+// Only the two reviewed public imports. A PR cannot choose a URL or add
+// arbitrary objects. STEP bytes live only inside this isolated runtime.
+const objects = new Map([
+  ['c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286',8373427],
+  ['4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106',2883878],
+]);
+let original, bodyOffsets;
+async function verify(bytes,hash) {
+  if(bytes.byteLength!==objects.get(hash))throw Error('Incorrect STEP size.');
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+  if(Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('')!==hash)
+    throw Error('Incorrect STEP checksum.');
+}
+async function hydrate(text) {
+  const doc=JSON.parse(text);
+  const imports=doc.features.filter(f=>f.type==='import');
+  const f=imports[0];
+  original=undefined;
+  bodyOffsets=doc.body_offsets||{};
+  if(!imports.some(i=>i.step_blob||i.records_blob))return text;
+  const hash=/^blobs\/([0-9a-f]{64})\.step$/.exec(f.step_blob)?.[1];
+  if(imports.length!==1||!objects.has(hash)||f.records!=null||f.records_blob||f.step!=='')
+    throw Error('This import is not part of the open PT1.5 baseline.');
+  const response=await fetch('https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-public-v1/sha256/'+hash,
+    {credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(45000)});
+  if(!response.ok||Number(response.headers.get('Content-Length'))!==objects.get(hash))
+    throw Error('The PT1.5 geometry is unavailable. Try again.');
+  const bytes=await response.arrayBuffer();
+  await verify(bytes,hash);
+  original={text,hash,id:f.id,file:f.file,name:doc.name,ref:f.step_blob};
+  f.step=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+  delete f.step_blob;
+  return JSON.stringify(doc);
+}
+// Preserve untouched top-level fields verbatim, including decimal formatting.
+// Changed feature and parameter arrays get one entry per line, as in the source.
+function sectionText(text,doc) {
+  const stable=value=>JSON.stringify(value,(_k,v)=>v && typeof v==='object' && !Array.isArray(v)
+    ? Object.fromEntries(Object.keys(v).sort().map(key=>[key,v[key]])) : v);
+  const original=JSON.parse(text);
+  const keys=Object.keys(doc).sort();
+  const fields=new Map();
+  for(const part of text.trim().slice(1,-1).split(/,\n(?=  "[a-z_]+": )/)){
+    const m=/^\s*"([a-z_]+)": ([\s\S]+)$/.exec(part);
+    if(m)fields.set(m[1],m[2].trim());
+  }
+  const lines=keys.map(key=>{
+    const v=doc[key];
+    let raw=stable(v);
+    if(fields.has(key)&&raw===stable(original[key]))raw=fields.get(key);
+    else if(['features','params'].includes(key)&&Array.isArray(v)&&v.length)
+      raw='[\n    '+v.map(stable).join(',\n    ')+'\n  ]';
+    return '  '+JSON.stringify(key)+': '+raw;
+  });
+  const result='{\n'+lines.join(',\n')+'\n}\n';
+  // Never borrow bytes if another editor used a different source layout.
+  try { if(stable(JSON.parse(result))===stable(doc))return result; } catch { /* use a fresh document */ }
+  return JSON.stringify(doc,null,2)+'\n';
+}
+async function compact(result) {
+  if(!original)return result;
+  const doc=JSON.parse(result.text);
+  const imports=doc.features.filter(f=>f.type==='import');
+  const f=imports[0];
+  if(imports.length!==1||f.id!==original.id||f.file!==original.file||!f.step||
+    f.records!=null||f.records_blob||Object.keys(doc.links||{}).length)
+    throw Error('Keep the original import and add features on top of it.');
+  await verify(new TextEncoder().encode(f.step),original.hash);
+  f.step='';f.step_blob=original.ref;doc.name=original.name;
+  delete doc.links;
+  return {...result,text:sectionText(original.text,doc)};
+}
+
+let port;
+if (parent !== window && top === parent) {
+  const params = new URLSearchParams(location.search);
+  const part = params.get('part');
+  const packaged = part && /^[a-z0-9-]{1,35}$/.test(part);
+  const stamp=params.get('draft');
+  const draft=stamp && /^(?:[0-9a-f]{64}|[0-9a-f]{40})$/.test(stamp) ? 'drafts/'+part+'/'+stamp : part;
+  const url = packaged ? '/cad-preview/' + draft + '.sc' : '';
+  frame.src = '/?embed=editor' + (url ? '&open='+encodeURIComponent(url) : params.has('sample') ? '&sample' : '') +
+    (isSecureContext ? '' : '&webgl');
+  const timer = setInterval(() => {
+    const app = frame.contentWindow.solidcraft;
+    if (!app || port) return;
+    clearInterval(timer);
+    const pipe = new MessageChannel();
+    port = pipe.port1;
+    // model.mesh is read-only and capped per body (16,384 triangles). An over-budget
+    // body retries at a coarser chord; its tolerance travels with it so the viewer
+    // can say so. A body that still fails is reported, never dropped silently.
+    const column=t=>Array.isArray(t)&&t.length===4&&t.every(c=>Array.isArray(c)&&c.length===4&&c.every(Number.isFinite))&&
+      Math.abs(t[0][3])+Math.abs(t[1][3])+Math.abs(t[2][3])<1e-9&&Math.abs(t[3][3]-1)<1e-9 ? t.flat() : null;
+    const times=(a,b)=>Array.from({length:16},(_,i)=>{const c=i>>2,r=i&3;return a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3]});
+    function placements(tree,bodies) {
+      // component.list gives column-major transforms per occurrence, not
+      // per component. Named instances share a local mesh. Match their
+      // full occurrence paths; never guess which transform to use.
+      const components=new Map(tree.components.map(c=>[c.id,c]));
+      const root=tree.components.find(c=>c.parent==null)?.id;
+      const byComponent=new Map(), names=new Set(bodies.map(b=>b.name));
+      const identity=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
+      let visited=0;
+      function walk(id,path,matrix,depth) {
+        if(++visited>32768||depth>64||path.length>8192)throw Error('Assembly exceeds the review limit.');
+        const instances=byComponent.get(id)||[];
+        instances.push({path,matrix});byComponent.set(id,instances);
+        for(const o of components.get(id)?.children||[]){
+          const relative=column(o.transform);
+          if(!relative)throw Error('Invalid assembly transform.');
+          walk(o.component,path?path+'/'+o.name:o.name,times(matrix,relative),depth+1);
+        }
+      }
+      walk(root,'',identity,0);
+      const result=new Map();
+      // SolidCraft gives the unqualified body name to one occurrence.
+      // Assign it only when every other occurrence has an exact match.
+      return (name,id)=>{
+        if(!result.has(name)){
+          const all=byComponent.get(id)||[];
+          const qualified=all.map(o=>[name+' ('+o.path+')',o.matrix]);
+          const remainder=qualified.filter(([key])=>!names.has(key));
+          if(remainder.length!==1||new Set(qualified.map(([key])=>key)).size!==all.length)return null;
+          result.set(name,remainder[0][1]);
+          for(const [key,m] of qualified)if(names.has(key))result.set(key,m);
+        }
+        return result.get(name);
+      };
+    }
+    async function read(name) {
+      let tolerance=0.05, reason='No mesh';
+      for(let attempt=0;attempt<6;attempt++) {
+        try { return {mesh:await app.execute('model.mesh',{body:name,tolerance}),tolerance}; }
+        catch(e) {
+          reason=String(e?.message||e).slice(0,160);
+          const over=/(\d+) (?:triangles|vertices),? at most (\d+)/.exec(reason);
+          if(!over||tolerance>=20)break;
+          const ratio=over[1]/over[2];
+          tolerance=Math.min(20,tolerance*(ratio>8?10:ratio>2?4:2.5));
+        }
+      }
+      return {reason,tolerance};
+    }
+    async function meshes(request, capture) {
+      const bodies=(await app.inspect({timeline:false,bodies:true})).bodies;
+      const world=placements(await app.execute('component.list',{}),bodies);
+      const masters=new Map(), originals=new Set(bodies.map(b=>b.name));
+      const out=[],transfer=[];
+      let tick=performance.now();
+      for(let i=0;i<bodies.length;i++) {
+        const {name,visible}=bodies[i];
+        let base=name;
+        // Only resolve an occurrence label with an actual source body.
+        for(let at=name.lastIndexOf(' (');at>0;at=name.lastIndexOf(' (',at-1)) {
+          const candidate=name.slice(0,at);
+          if(name.endsWith(')')&&originals.has(candidate)&&name.slice(at+2).includes(':')){
+            base=candidate;break;
+          }
+        }
+        if(!masters.has(base))masters.set(base,await read(base));
+        const {mesh,tolerance,reason}=masters.get(base);
+        if(base!==name)world(base,mesh?.component);
+        const item={name,visible:visible!==false,tolerance};
+        // STEP imports can have a per-body correction in addition to
+        // occurrence placement. Apply it in local space before placement.
+        const placement=mesh?.frame==='component-local-mm' ? world(name,mesh.component) : null;
+        const offset=bodyOffsets?.[base];
+        const m=placement && offset ? (column(offset) && times(placement,column(offset))) : placement;
+        const n=mesh?.positions?.length||0, faces=mesh?.triangles||[];
+        if(!mesh||!m||!n) { item.error=mesh ? 'Placement unknown' : reason; out.push(item); continue; }
+        const positions=new Float32Array(n*3), index=new (n<65536?Uint16Array:Uint32Array)(faces.length*3);
+        let bad=false;
+        for(let j=0;j<n;j++) {
+          const [x,y,z]=mesh.positions[j];
+          positions[j*3]=m[0]*x+m[4]*y+m[8]*z+m[12];
+          positions[j*3+1]=m[1]*x+m[5]*y+m[9]*z+m[13];
+          positions[j*3+2]=m[2]*x+m[6]*y+m[10]*z+m[14];
+          if(!Number.isFinite(x+y+z))bad=true;
+        }
+        for(let j=0;j<faces.length;j++) for(let k=0;k<3;k++) {
+          const v=faces[j][k];
+          if(!(v>=0&&v<n))bad=true;
+          index[j*3+k]=v;
+        }
+        if(bad) { item.error='Invalid mesh'; out.push(item); continue; }
+        Object.assign(item,{positions,index});out.push(item);transfer.push(positions.buffer,index.buffer);
+        if(performance.now()-tick>32) {
+          if(!capture) port.postMessage({request,progress:[i+1,bodies.length]});
+          await new Promise(resolve=>setTimeout(resolve,0));
+          tick=performance.now();
+        }
+      }
+      if(capture) {
+        const end=await app.request('document.revision');
+        if(capture.document_id!==end.document_id || capture.revision!==end.revision)
+          throw Error('Model changed during capture.');
+        port.postMessage({id:request,result:{count:bodies.length,bodies:out}},transfer);
+      } else port.postMessage({request,count:bodies.length,meshes:out},transfer);
+    }
+    // Standalone revisions arrive on the trusted parent's message port, never in URLs.
+    const inline = !part && params.get('mesh')==='inline';
+    if (packaged || inline) {
+      // No raw package or arbitrary command channel. Editable single-STEP sections
+      // export only to the trusted parent frame; the parent strips the STEP locally.
+      let first, initialized=false, reading=false;
+      const editable=['landing-gear','frame','mounts-and-guides','sensors','harness'];
+      const edit=params.get('edit')==='1' && editable.includes(part);
+      // Compare views get display triangles only: no document, package or commands.
+      const meshing=inline || (!edit && params.get('mesh')==='1' && editable.includes(part));
+      async function snapshot(request,initial=false) {
+        const doc=await app.request('document.export');
+        if(doc.text.length>20000000) throw Error('Document too large');
+        const parsed=JSON.parse(doc.text);
+        if(!parsed.features?.some(f=>f.type==='import' && f.step?.length)) {
+          if(initial)return false;
+          throw Error('Import missing');
+        }
+        const details=await app.inspect({timeline:'summary',bodies:'names'});
+        const rev=await app.request('document.revision');
+        if(rev.document_id!==doc.document_id || rev.revision!==doc.revision) {
+          if(initial)return false;
+          throw Error('Changed while saving');
+        }
+        first=rev;
+        port.postMessage({request,initial,count:details.bodies.length,errors:details.timeline.filter(f=>f.error).length,
+          document:parsed,revision:rev.revision});
+        return true;
+      }
+      port.onmessage=async({data})=>{
+        if(inline && data.method==='load' && !initialized && !reading){
+          reading=true;
+          try{
+            if(typeof data.text!=='string'||new Blob([data.text]).size>8388608)throw Error();
+            const r=await app.request('document.import',{text:await hydrate(data.text),name:'Review'});
+            const info=await app.inspect({timeline:'summary',bodies:'names'});
+            const count=info.bodies.length;
+            if(!count || count>4096 || r.errors || info.timeline.some(f=>f.error))throw Error();
+            initialized=true;
+            port.postMessage({count,errors:0});
+          }catch{port.postMessage({error:'Could not rebuild the design.'});}
+          finally{reading=false;}
+          return;
+        }
+        if(meshing && initialized && data.method==='mesh' && !reading) {
+          reading=true;
+          try { await meshes(data.request); }
+          catch { port.postMessage({request:data.request,error:'Unable to read the model meshes.'}); }
+          finally { reading=false; }
+          return;
+        }
+        if(!edit||!initialized)return;
+        try {
+          if(data.method==='snapshot')await snapshot(data.request);
+          if(data.method==='ack' && data.revision===first?.revision){
+            const rev=await app.request('document.revision');
+            if(rev.revision===data.revision && rev.document_id===first.document_id)
+              await app.request('document.saved',{revision:rev.revision});
+          }
+        }catch{port.postMessage({conflict:true,request:data.request});}
+      };
+      async function check() {
+        try {
+          if (initialized) {
+            const current = await app.request('document.revision');
+            if (current.document_id!==first.document_id || current.revision!==first.revision) {
+              const changed=await app.inspect({timeline:false,bodies:false});
+              if(changed.dirty || current.document_id!==first.document_id)port.postMessage({changed:true});
+              first=current;
+            }
+          } else {
+            const info=await app.inspect({timeline:'summary',bodies:'names'});
+            if(info.bodies?.length){
+              if(edit) initialized=await snapshot(0,true);
+              else {
+                first=await app.request('document.revision'); initialized=true;
+                port.postMessage({count:info.bodies.length,errors:info.timeline.filter(f=>f.error).length});
+              }
+            }
+          }
+          setTimeout(check,900);
+        } catch { port.postMessage({error:'Unable to read the model.'}); }
+      }
+      parent.postMessage('arrow.package.v1',host,[pipe.port2]);
+      if(!inline)void check();
+      return;
+    }
+    port.onmessage = async ({ data }) => {
+      const { id, method, args } = data;
+      try {
+        let result;
+        switch (method) {
+          case 'import':
+            if (typeof args?.text !== 'string' || new Blob([args.text]).size > 8388608)
+              throw Error('Expected a SolidCraft JSON document up to 8 MiB.');
+            result = await app.request('document.import', { text: await hydrate(args.text), name: String(args.name) });
+            break;
+          case 'set':
+            result = await app.execute('parameters.change', { name: String(args.name), expression: String(args.expression) });
+            break;
+          case 'display': {
+            const start=await app.request('document.revision');
+            if(!original || args.revision!==start.revision || args.document_id!==start.document_id)
+              throw Error('Display capture unavailable.');
+            await meshes(id,start);
+            return;
+          }
+          case 'export': result = await compact(await app.request('document.export')); break;
+          case 'revision': result = await app.request('document.revision'); break;
+          case 'saved': result = await app.request('document.saved', {revision: args.revision}); break;
+          case 'inspect': result = await app.inspect({timeline:'summary', bodies:'names'}); break;
+          default: throw Error('Unknown CAD operation.');
+        }
+        port.postMessage({ id, result });
+      } catch (e) { port.postMessage({ id, error: String(e.message || e) }); }
+    };
+    parent.postMessage('arrow.cad.v1', host, [pipe.port2]);
+  }, 150);
+  // Loading a large model runtime over a VPN can take several minutes.
+  // Keep listening until the editor is ready or the frame goes away.
+  window.addEventListener('pagehide',()=>clearInterval(timer),{once:true});
+  window.addEventListener('message',e=>{
+    if (e.source===frame.contentWindow && e.origin===location.origin && e.data?.type==='cad-startup-error')
+      parent.postMessage(e.data,host);
+  });
+}
+</script>

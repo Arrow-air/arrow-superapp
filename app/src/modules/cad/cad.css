@@ -1,0 +1,62 @@
+.cad { max-width: 1190px; margin: 0 auto; padding: clamp(14px, 3vw, 38px); overflow-wrap: anywhere; font-size: 13px; }
+.row, header, .brand, button, .design, .metrics, aside a, .lab { display: flex; align-items: center; gap: 9px; }
+header, .row {flex-wrap:wrap}
+header { justify-content: space-between; margin-bottom: 24px; }
+a { text-decoration: none; color: var(--fg); }
+a:hover, a:focus-visible { color:var(--accent-text); }
+.title,.brand { font-size: 17px; font-weight: 600; letter-spacing: -.02em; }
+.brand {color:var(--accent-text)}
+.lab { color: var(--amber-11); font-size: 12px; }
+.layout { display:grid; grid-template-columns: minmax(0,1fr) minmax(205px,27%); gap: 24px; }
+.content {display:grid;gap:16px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.box { border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+article,.box.compose { padding: clamp(14px,2vw,24px); }
+article:first-child { background:linear-gradient(117deg,var(--indigo-a3), transparent 75%); }
+h2,h3,p { margin:0; }
+h2 { font-size: 23px; line-height:1.2; letter-spacing:-.03em; margin: 12px 0 6px; font-weight: 600; }
+h3 { display:flex; align-items:center; justify-content:space-between; font-size:14px; font-weight:600; margin-bottom: 12px; }
+p,small { color: var(--fg-muted); font-size:12px; }
+p {margin:5px 0}
+.lede { margin: 26px 0 18px; }
+code { font: 12px var(--font-mono); color: var(--fg-2); }
+button,.upload,input,select,textarea { font:inherit; color:inherit; background:var(--surface); border-radius:8px; border: 1px solid var(--border); padding:7px 12px; max-width:100%; }
+button,.upload,select {cursor:pointer}
+button:hover,.upload:hover {border-color:var(--border-strong);background:var(--surface-hover)}
+button.primary { color: white; background:#4055bd; border-color: #5169cd; font-weight: 550; }
+button.primary:hover { background:#354cab; }
+button:disabled { opacity:.55; cursor:not-allowed; }
+select { color:var(--fg); font-size:12px; padding:6px 8px; }
+input,textarea {width:100%;margin-top:4px;resize:vertical}
+.upload { position:relative; overflow:hidden; }
+.upload input { position:absolute; inset:0; opacity:0; cursor:pointer; }
+.upload:focus-within {outline:2px solid var(--accent)}
+.metrics {font:12px var(--font-mono);color:var(--fg-2);margin-top:15px;flex-wrap:wrap}
+.actions {margin-top:18px}
+.compose {display:grid;gap:10px;margin-top:14px}
+.compose button { justify-self:start; }
+.prose {white-space:pre-wrap;margin:10px 0}
+.design {padding:18px;gap:16px}
+.design + .design,.note,.line { border-top:1px solid var(--border); }
+.design p,aside p { margin:1px 0; }
+.design:hover,aside a:hover {background:var(--surface-hover)}
+.grow {flex:1;min-width:0}
+aside h3 {padding:4px 10px;margin-bottom:6px}
+aside h3:not(:first-child) {margin-top:26px}
+aside a {justify-content:space-between; padding:10px; border-radius:9px; margin:2px 0;}
+aside a.chosen {background:var(--surface-active);color:var(--accent-text)}
+aside > p {padding-left:10px}
+.state {font-size:11px; font-weight:600; line-height:1; border-radius:16px; padding:6px 9px; text-transform:capitalize; color:var(--accent-text); background:var(--indigo-a3)}
+.open,.after {color:var(--jade-11, #58c69d)}
+.open { background:var(--jade-a3,#20ad7a12) }
+.closed {color:var(--fg-2);background:var(--surface-hover)}
+.line {width:100%;background:none;border:0;border-radius:0;text-align:left;padding:10px 0;gap:14px}
+.line + .line { border-top:1px solid var(--border) }
+.line small {margin-left:auto;text-align:right}
+.note {padding-top:12px}
+.delta {display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;padding:10px 0;border-top:1px solid var(--border);align-items:center}
+.before {color:var(--red-11,#d56457)}
+.error,.warning,.empty {padding:14px; margin:12px 0; background:var(--surface-hover);border-radius:10px}
+.error {color:var(--red-11,#d56457)}
+.warning {color:var(--amber-11)}
+@media(max-width:980px) { .layout {grid-template-columns:minmax(0,1fr)} aside { border-top:1px solid var(--border);padding-top:12px } }
+@media(max-width:560px) { .design {gap:9px;padding:10px}.design code{display:none} .line {flex-wrap:wrap;gap:6px}h2 {font-size:19px}.line small{margin-left:0} }

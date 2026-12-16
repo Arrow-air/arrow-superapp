@@ -5,7 +5,7 @@ import type { IconName } from './icons';
 
 /** What renders in the content slot. Zones get the zone page with its threads. */
 export type PageKind =
-  | 'zone' | 'gate' | 'release' | 'model' | 'pcbs' | 'grants' | 'summary' | 'catalog' | 'bom' | 'work' | 'prs' | 'people' | 'sources' | 'threads' | 'suggested' | 'decisions'
+  | 'zone' | 'gate' | 'release' | 'model' | 'cad' | 'pcbs' | 'grants' | 'summary' | 'catalog' | 'bom' | 'work' | 'prs' | 'people' | 'sources' | 'threads' | 'suggested' | 'decisions'
   // Longshot's own views
   | 'ls-summary' | 'ls-bom' | 'ls-github' | 'ls-guide';
 
