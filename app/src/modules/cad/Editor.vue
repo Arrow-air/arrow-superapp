@@ -16,7 +16,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ copy: []; close: []; baseline: [text: string]; inspected: [] }>();
 const production = location.origin === 'https://app.arrowair.com';
-const origin = new URL(import.meta.env.VITE_CAD_ORIGIN || 'https://cad-preview-editor.arrowair.com').origin;
+const origin = new URL(import.meta.env.VITE_CAD_ORIGIN || 'https://cad-editor.arrowair.com').origin;
 const dialog = ref<HTMLDialogElement>();
 const frame = ref<HTMLIFrameElement>();
 const status = ref('Starting SolidCraft · large first download');
@@ -168,7 +168,8 @@ async function save() {
     if ((props.mode === 'edit' && !doc.dirty && !dirty.value && doc.revision === revision) ||
         (props.desktopBase && doc.text===props.text))
       throw Error('No finished changes yet. Finish your sketch or feature first.');
-    if(!doc.errors) await capture(doc.text,doc);
+    if(doc.errors)throw Error('Resolve the feature errors before reviewing this design.');
+    await capture(doc.text,doc);
     await props.save(doc.text, message.value.trim());
     dirty.value = false;
     await request('saved', { revision: doc.revision }).catch(() => {});

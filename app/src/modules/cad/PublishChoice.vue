@@ -84,7 +84,7 @@ async function submit(){
     </template>
     <p v-if="notice" role="alert">{{notice}}</p>
     <button v-if="!loading&&(!ready||notice)" type="button" :disabled="blocked" @click="refresh">Check access</button>
-    <template v-if="!managed && login">
+    <template v-if="project!=='caribou' && !managed && login">
       <button type="button" class="manual" :disabled="blocked" :aria-expanded="manual" @click="manual=!manual">{{manual?'Hide manual steps':'Already committed your branch?'}}</button>
       <ForkSteps v-if="manual" v-bind="props" :login="login" @working="emit('working',$event)" @published="emit('published',$event)"/>
     </template>

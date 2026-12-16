@@ -15,7 +15,7 @@ const entries = computed(()=>({
   start: props.draftOnly ? [
     ['Choose a section','Use Edit a copy in the browser or Download .sc for SolidCraft on your computer.'],
     ['Save privately','Finish your sketch, describe your edit and choose Review draft. From desktop use Import desktop changes.'],
-    ['Share your file','Drafts stay in this browser. Download the draft .sc to send to a maintainer. This preview cannot open a PR.']
+    ['Share your file','Drafts stay in this browser. Download the draft .sc to send to a maintainer. Publishing is off here.']
   ] : [
     ['Make a copy','Choose Edit a copy on a design. The original stays unchanged.'],
     ['Review your edit','Choose Review draft. Check the dimensions and explain what changed and why.'],
@@ -33,7 +33,7 @@ const entries = computed(()=>({
   review: [
     ['Inspect the change','Check the title, changed parameters and features. The summary is not a fit or safety check.'],
     ['Compare in 3D','For edits, switch Before, After and Overlay. Drag to orbit and use the wheel to zoom.'],
-    ['Give feedback','Read the checks and comments. Review the latest version before you post. An approval is not a merge.']
+    ['Give feedback',props.draftOnly?'Read checks and comments here. Follow the GitHub link to discuss the change.':'Review the latest version before you post. An approval is not a merge.']
   ],
   private: [
     ['Choose a section','Try Landing gear or Frame. The full assembly is for viewing. Add features over the fixed imports.'],

@@ -3,7 +3,7 @@
 // Unsent review comments sit in sessionStorage for the tab (they survive the sign-in round trip).
 
 export interface StoredDraft {
-  version: 1; project: string; repo: string; name: string; base_sha: string;
+  revision?: string; version: 1; project: string; repo: string; name: string; base_sha: string;
   before: string | null; document: string; title: string; body: string; summary: boolean; saved_at: number;
 }
 
@@ -20,16 +20,6 @@ function db() {
   }).catch(e => { opening = undefined; throw e; });
   return opening;
 }
-async function run<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest | undefined): Promise<T | undefined> {
-  const d = await db();
-  return new Promise((ok, fail) => {
-    const t = d.transaction(STORE, mode);
-    const req = fn(t.objectStore(STORE));
-    t.oncomplete = () => ok(req?.result as T | undefined);
-    t.onerror = () => fail(t.error || Error('Draft not saved'));
-    t.onabort = () => fail(t.error || Error('Draft not saved'));
-  });
-}
 function valid(d: any, project: string): StoredDraft | null {
   const text = (v: unknown, n: number) => typeof v === 'string' && v.length <= n;
   if (!d || d.version !== 1 || d.project !== project || !text(d.repo, 200) || !text(d.title, 160) || !text(d.body, 20000) ||
@@ -39,26 +29,63 @@ function valid(d: any, project: string): StoredDraft | null {
   return { ...d, summary: d.summary !== false, saved_at: Number(d.saved_at) || 0 };
 }
 
-/** The saved draft for this project, or null. Unreadable storage counts as no draft. */
-export async function loadDraft(project: string) {
-  try { return valid(await run('readonly', s => s.get(project)), project); } catch { return null; }
+type Content = Omit<StoredDraft,'version'|'saved_at'|'revision'>;
+export class DraftConflict extends Error {
+  constructor(){ super('Another tab changed or removed the draft. This copy has not overwritten it.'); }
 }
-/** Saves the draft; false if this browser cannot keep it (private mode, quota, blocked). */
-export async function saveDraft(d: Omit<StoredDraft, 'version' | 'saved_at'>) {
-  try { await run('readwrite', s => s.put({ ...d, version: 1, saved_at: Date.now() }, d.project)); return true; }
-  catch { return false; }
+function revision() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), b=>b.toString(16).padStart(2,'0')).join('');
 }
-// Atomic insert: another tab can create a draft during a desktop import or web edit.
-export async function addDraft(d: Omit<StoredDraft,'version'|'saved_at'>) {
-  try {
-    await run('readwrite',s=>s.add({ ...d, version:1, saved_at:Date.now() }, d.project));
-  } catch {
-    throw Error('Could not save a new draft. Check for a draft in another tab or allow browser storage, then retry.');
+
+// All reads and conditional writes, including upgrading an old unstamped draft,
+// run in a single transaction. An older tab cannot update, resurrect or delete a
+// newer record, even when the name and millisecond timestamp happen to match.
+type Change = {type:'load'} | {type:'remove'; expected:string} |
+  {type:'save'; expected:string|null; data:Content};
+async function change(project:string, op:Change):Promise<StoredDraft|null> {
+  const database=await db();
+  return new Promise((resolve,reject)=>{
+    const tx=database.transaction(STORE,'readwrite');
+    const store=tx.objectStore(STORE);
+    const read=store.get(project);
+    let result:StoredDraft|null=null;
+    tx.oncomplete=()=>resolve(result);
+    tx.onabort=()=>reject(tx.error || Error('Storage unavailable'));
+    read.onsuccess=()=>{
+      try {
+        const current=valid(read.result,project);
+        if(op.type==='load'){
+          result=current;
+          if(current && !current.revision){
+            current.revision=revision();
+            store.put(current,project);
+          }
+          return;
+        }
+        if(op.expected===null ? read.result!==undefined : !op.expected || current?.revision!==op.expected)
+          throw new DraftConflict();
+        if(op.type==='remove')store.delete(project);
+        else {
+          result={...op.data,version:1,saved_at:Date.now(),revision:revision()};
+          store.put(result,project);
+        }
+      } catch(e) { reject(e);tx.abort(); }
+    };
+  });
+}
+
+export const loadDraft=(project:string)=>change(project,{type:'load'});
+export async function saveDraft(data:Content, expected:string|null) {
+  return (await change(data.project,{type:'save',data,expected}))!.revision!;
+}
+export async function addDraft(data:Content) {
+  try { return await saveDraft(data,null); }
+  catch(e) {
+    if(e instanceof DraftConflict)throw Error('Check for a draft in another tab. Download your changes before reopening the saved draft.');
+    throw Error('Cannot save in this browser. Download a copy and check site storage.');
   }
 }
-export async function dropDraft(project: string) {
-  try { await run('readwrite', s => s.delete(project)); } catch { /* nothing kept */ }
-}
+export const dropDraft=(project:string,expected:string)=>change(project,{type:'remove',expected});
 
 const noteKey = (project: string, pr: number) => 'arrow.cad.note.' + project + '.' + pr;
 export function loadNote(project: string, pr: number) {

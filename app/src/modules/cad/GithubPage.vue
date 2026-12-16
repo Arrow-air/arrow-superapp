@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch, nextTick, onBeforeUnmount, onMounted } from 'vue';
-import { useRoute, onBeforeRouteLeave } from 'vue-router';
+import { useRoute, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
 import PublishChoice from './PublishChoice.vue';
 import ForkSteps from './ForkSteps.vue';
 import CadGuide from './CadGuide.vue';
@@ -11,7 +11,7 @@ import GitChangeSummary from './GitChangeSummary.vue';
 import GitPullStatus from './GitPullStatus.vue';
 import { gh, type Index, type Pull, type Review } from './GitApi';
 import { downloadDesktop, importDesktop } from './DesktopTransfer';
-import { addDraft, dropDraft, loadDraft, saveDraft } from './GitDraft';
+import { DraftConflict, addDraft, dropDraft, loadDraft, saveDraft } from './GitDraft';
 import { markdown, summarize } from './GitSummary';
 import { cadFile, cadFolder, downloadJson, parseDesign, short } from './repository';
 import Icon from '../../frame/Icon.vue';
@@ -53,7 +53,12 @@ function practice(){
 }
 function finishPractice(){exercise.value=undefined;sampleBase.value='';}
 
-const error=ref(''), busy=ref(false), name=ref(''), pr=ref('');
+const error=ref(''), working=ref(false), loading=ref(false), name=ref(''), pr=ref('');
+const busy=computed(()=>working.value || loading.value);
+const draftOnly=computed(()=>!!index.value?.staleAt || candidate.value || !!auth.value?.reviewer || !(auth.value?.configured || auth.value?.dual));
+const conflict=ref(false);
+let revision:string|null=null;
+let loadId=0;
 let leaving=false;
 const validName=computed(()=>/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name.value) &&
   !index.value?.designs.some(d=>d.name===name.value));
@@ -71,40 +76,60 @@ const editor=computed(()=>{
   const {base:_,...props}=frame.value;
   return props;
 });
-const publishable=computed(()=>!!index.value && !candidate.value && !auth.value?.reviewer && !!draft.value && (!!auth.value?.login||!!auth.value?.dual) && !base.value && !!draft.value.title &&
+const publishable=computed(()=>!!index.value && !draftOnly.value && !auth.value?.reviewer && !conflict.value && saved.value==='saved' && !!draft.value && (!!auth.value?.login||!!auth.value?.dual) && !base.value && !!draft.value.title &&
   draft.value.document!==draft.value.before && description.value.length<=20000);
 
 async function run(fn:()=>Promise<void>){
   if(busy.value)return;
-  error.value='';busy.value=true;
+  error.value='';working.value=true;
   try {await fn();}catch(e){error.value=e instanceof Error?e.message:String(e);}
-  finally{busy.value=false;}
+  finally{working.value=false;}
 }
 // Serialize snapshots: an older autosave must never win against a sign-in flush.
 let timer=0, generation=0;
-let writes=Promise.resolve(true);
+let writes=Promise.resolve();
+function stale(){
+  conflict.value=true;
+  saved.value='memory';
+}
+async function checkOtherTab(){
+  const expected=revision;
+  if(!draft.value || !expected || saved.value!=='saved'||working.value)return;
+  try {
+    const current=await loadDraft(project);
+    if(expected===revision && saved.value==='saved' && !working.value && current?.revision!==expected)stale();
+  }catch { /* A failed check cannot authorize a write. */ }
+}
+function reopenSaved(){
+  if(!confirm('Reopen the draft saved in this browser? Unsaved changes in this tab will be lost. Download this copy first.'))return;
+  leaving=true;location.reload();
+}
 async function persist(check=false){
   clearTimeout(timer);timer=0;
   const d=draft.value;
-  if(!d)return;
+  if(!d || conflict.value)return;
   const ticket=++generation;
   const snapshot={project,repo:d.repo,name:d.name,base_sha:d.base_sha,before:d.before,
     document:d.document,title:d.title,body:d.body,summary:d.summary};
-  const previous=writes;
-  writes=previous.then(()=>saveDraft(snapshot));
-  let ok=await writes;
-  if(ok && check){
-    const read=await loadDraft(project);
-    ok=!!read && read.document===snapshot.document && read.before===snapshot.before &&
-      read.body===snapshot.body && read.title===snapshot.title && read.name===snapshot.name &&
-      read.base_sha===snapshot.base_sha && read.summary===snapshot.summary;
-  }
+  let ok=false;
+  writes=writes.then(async()=>{
+    if(conflict.value)return;
+    try {
+      revision=await saveDraft(snapshot,revision);
+      ok=true;
+      if(check && (await loadDraft(project))?.revision!==revision)throw new DraftConflict();
+    }catch(e){
+      ok=false;
+      if(e instanceof DraftConflict)stale();
+    }
+  });
+  await writes;
   if(ticket!==generation || draft.value!==d)return;
   saved.value=ok?'saved':'memory';
   if(ok)savedAt.value=Date.now();
 }
-watch(()=>draft.value && [draft.value.title,draft.value.body,draft.value.summary],(now,old)=>{
-  if(!now||!old)return;
+watch(()=>draft.value && [draft.value,draft.value.title,draft.value.body,draft.value.summary],(now,old)=>{
+  if(!now||!old||now[0]!==old[0]||conflict.value)return;
   saved.value=''; generation++;
   // The shell can remount immediately at a responsive breakpoint. Start a
   // save on the first input and coalesce subsequent keystrokes behind it.
@@ -124,25 +149,37 @@ async function checkBase(){
     const {document}=await gh<{document:string}>(project,'read',{name:d.name,sha:i.base_sha});
     if(document!==d.before) reason=path(d.name)+' changed on main since your draft started.';
   }
+  if(draft.value!==d || index.value!==i)return;
   base.value={state:reason?'conflict':'movable',main:i.base_sha,reason};
 }
 function rebase(){
   if(!draft.value||base.value?.state!=='movable')return;
   draft.value.base_sha=base.value.main;base.value=undefined;void persist();
 }
-function load(){
+// Reads can overlap (back/forward, fast PR changes). Only the newest route
+// may render, set inspection state, report an error or finish loading.
+async function load(){
+  if(working.value)return;
+  const ticket=++loadId, requested=route.query.pr;
+  const obsolete=()=>ticket!==loadId || route.query.pr!==requested;
+  loading.value=true;error.value='';inspected.value='';
   compare.value=false;review.value=undefined;published.value=undefined;
-  void run(async()=>{
-    auth.value=await gh(project,'session');
-    if(route.query.pr){
-      const r=await gh<Review>(project,'review',{number:Number(route.query.pr)});
+  try {
+    const session=await gh<typeof auth.value>(project,'session');
+    if(obsolete())return;
+    auth.value=session;
+    if(requested){
+      const number=Number(requested);
+      if(!Number.isSafeInteger(number)||number<=0)throw Error('Enter a valid PR number.');
+      const r=await gh<Review>(project,'review',{number});
+      if(obsolete())return;
+      if(r.number!==number)throw Error('Wrong pull request returned. Refresh the page.');
       parseDesign(r.after);
       if(r.before)parseDesign(r.before);
       review.value=r;
     }else {
       const listing=await gh<Index>(project,'list');
-      // A preview build may pin a reviewed commit until the first baseline lands.
-      // This never changes main or enables publication against the candidate.
+      if(obsolete())return;
       candidate.value=caribou && !listing.designs.length && /^[a-f0-9]{40}$/.test(pendingSha || '');
       if(candidate.value) {
         listing.base_sha=pendingSha;
@@ -151,7 +188,8 @@ function load(){
       index.value=listing;
       await checkBase();
     }
-  });
+  }catch(e){if(!obsolete())error.value=e instanceof Error?e.message:String(e);}
+  finally{if(ticket===loadId)loading.value=false;}
 }
 function connect(){
   void run(async()=>{
@@ -181,10 +219,10 @@ function edit(slug:string,preview:boolean) {
 }
 async function desktopTask(label:string,fn:()=>Promise<void>){
   if(busy.value)return;
-  busy.value=true;transfer.value=label;desktopHint.value='';desktopError.value='';error.value='';
+  working.value=true;transfer.value=label;desktopHint.value='';desktopError.value='';error.value='';
   try {await fn();}
   catch(e){desktopError.value=e instanceof Error?e.message:'Transfer failed. Keep your original file and try again.';}
-  finally{busy.value=false;transfer.value='';}
+  finally{working.value=false;transfer.value='';}
 }
 async function readSection(name:string,sha:string) {
   if(!caribou || !Object.hasOwn(sections,name))throw Error('Choose a Caribou section.');
@@ -207,11 +245,14 @@ function bringBack(event:Event){
   const listed=index.value;
   if(!file || !listed || draft.value || !restoredDraftChecked.value)return;
   void desktopTask('Checking your file on this device…',async()=>{
-    const result=await importDesktop(file,name=>readSection(name,listed.base_sha));
+    const result=await importDesktop(file,name=>{
+      if(!listed.designs.some(d=>d.name===name))throw Error('This section is not available in the current library. Keep the original file.');
+      return readSection(name,listed.base_sha);
+    });
     if(index.value!==listed || draft.value || route.query.pr)throw Error('The page changed. Choose your file again.');
     const d={...result,repo:listed.repo,base_sha:listed.base_sha,title:'Update '+sections[result.name],body:'',summary:true};
     await writes;
-    await addDraft({project,...d});
+    revision=await addDraft({project,...d});
     draftVersion.value++;saved.value='saved';savedAt.value=Date.now();restored.value=false;
     draft.value=d;
     desktopHint.value='Desktop changes saved in this browser. Compare them below. Nothing has been published.';
@@ -246,7 +287,7 @@ async function stage(document:string,message:string){
     title:message||d?.title||(caribou?'Update '+sections[f.name]:'Add '+f.name),body:d?.body||'',summary:d?.summary??true};
   if(caribou && !d){
     await writes;
-    await addDraft({project,...next});
+    revision=await addDraft({project,...next});
     saved.value='saved';savedAt.value=Date.now();
   }
   draftVersion.value++;
@@ -264,7 +305,9 @@ async function publishedDraft(pr:Pull){
   published.value=pr;
   // Keep display data for the newly opened PR only in this tab, keyed by exact text.
   draft.value=undefined;name.value='';saved.value='';
-  await dropDraft(project);
+  try { if(revision)await dropDraft(project,revision); }
+  catch { error.value='PR opened. The browser draft changed or could not be cleared. Reopen the library to check it.'; }
+  revision=null;
 }
 function publish(){
   if(auth.value?.personalFork||auth.value?.dual)return;
@@ -277,27 +320,40 @@ function publish(){
     await publishedDraft(pr);
   });
 }
-function discard(){
-  if(busy.value || !confirm('Discard this local draft? Download it first if you need a copy.'))return;
-  clearTimeout(timer);generation++;
-  clearDisplays();draft.value=undefined;saved.value='';base.value=undefined;desktopHint.value='';desktopError.value='';
-  writes=writes.then(async()=>{await dropDraft(project);return true;});
+async function discard(){
+  if(busy.value || conflict.value || !confirm('Discard this local draft? Download it first if you need a copy.'))return;
+  working.value=true;
+  clearTimeout(timer);timer=0;generation++;
+  try{
+    await writes;
+    if(conflict.value)return;
+    if(revision)await dropDraft(project,revision);
+    revision=null;
+    clearDisplays();draft.value=undefined;saved.value='';base.value=undefined;desktopHint.value='';desktopError.value='';
+  }catch(e){
+    if(e instanceof DraftConflict)stale();
+    else error.value='Could not clear browser storage. Your draft is still here.';
+  }finally{working.value=false;}
 }
 // A saved draft stays in this browser; only an unsaved one needs a warning.
 const unsaved=()=>!!draft.value && saved.value!=='saved' && !leaving;
 function warn(e:BeforeUnloadEvent){if(unsaved()){e.preventDefault();e.returnValue=true;}}
-onBeforeRouteLeave(()=>!busy.value && (!unsaved() || confirm('Leave and lose this unsaved draft? Download it first if you need a copy.')));
+onBeforeRouteUpdate(()=>!working.value);
+onBeforeRouteLeave(()=>!working.value && (!unsaved() || confirm('Leave and lose this unsaved draft? Download it first if you need a copy.')));
 onMounted(async()=>{
   window.addEventListener('beforeunload',warn);
-  const d=await loadDraft(project);
+  window.addEventListener('focus',checkOtherTab);
+  const d=await loadDraft(project).catch(()=>{error.value='Browser storage unavailable. Download a copy before closing.';return null;});
   restoredDraftChecked.value=true;
   if(d && !draft.value){
+    revision=d.revision!;
     draft.value={repo:d.repo,name:d.name,before:d.before,document:d.document,title:d.title,body:d.body,base_sha:d.base_sha,summary:d.summary};
     saved.value='saved';savedAt.value=d.saved_at;restored.value=true;
     await checkBase().catch(()=>{});
   }
 });
 onBeforeUnmount(()=>{
+  loadId++;window.removeEventListener('focus',checkOtherTab);
   window.removeEventListener('beforeunload',warn);clearTimeout(timer);
   if(draft.value && saved.value!=='saved')void persist();
 });
@@ -313,23 +369,24 @@ watch(()=>route.query.pr,load,{immediate:true});
       </div>
       <div class="row" v-if="auth">
         <span v-if="auth.login">@{{ auth.login }}</span>
-        <button v-if="auth.configured" :disabled="busy" @click="connect">{{ auth.login?'Disconnect':'Connect GitHub' }}</button>
-        <span class="state" v-if="!auth.configured">GitHub · read only</span>
+        <button v-if="auth.configured && !draftOnly" :disabled="busy" @click="connect">{{ auth.login?'Disconnect':'Connect GitHub' }}</button>
+        <span class="state" v-if="draftOnly">Local drafts · GitHub read only</span>
         <button :disabled="busy" @click="load">Refresh</button>
       </div>
     </header>
-    <p v-if="auth?.reviewer" class="banner">Team preview · Drafts stay in this browser. Share feedback on the <a href="https://github.com/Arrow-air/project-caribou/pull/76" target="_blank" rel="noopener">baseline PR ↗</a>.</p>
+    <p v-if="auth?.reviewer" class="banner">Team preview · Drafts stay in this browser. Download a copy to share it.</p>
     <p class="banner" v-if="auth?.personalFork">Private CAD preview · Practice is local. Public PRs and comments go to real GitHub repositories.</p>
+    <p v-if="index?.staleAt && !route.query.pr" class="banner" role="status">GitHub is unavailable. Showing the last verified snapshot from {{ new Date(index.staleAt).toLocaleString() }}. Refresh before sharing.</p>
     <p class="error" role="alert" v-if="error">{{ error }}</p>
     <p v-if="candidate" class="banner"><a href="https://github.com/Arrow-air/project-caribou/pull/76" target="_blank" rel="noopener">Baseline under review ↗</a> · Explore and draft now. This preview does not create branches or publish changes.</p>
     <p v-if="busy && !transfer" role="status">Contacting GitHub…</p>
     <CadGuide v-if="!exercise && !published" :key="route.query.pr?'review':draft?'draft':'start'"
-      :mode="route.query.pr?'review':draft?'draft':'start'" :draft-only="!!auth?.reviewer || candidate" :can-practice="!route.query.pr && !draft"
+      :mode="route.query.pr?'review':draft?'draft':'start'" :draft-only="draftOnly" :can-practice="!route.query.pr && !draft"
       :ready="restoredDraftChecked && !busy" @practice="practice"/>
     <div v-if="exercise" class="stack">
       <article class="box">
         <span class="state">Practice · 2 of 2</span><h2>Compare the two plates</h2>
-        <p>Toggle Before and After, then use Overlay to see what moved. For a real edit, this is where you’d describe it and request a review.</p>
+        <p>Toggle Before and After, then use Overlay to see what moved. {{ draftOnly ? 'For a real edit, save a local draft and download it to share.' : 'For a real edit, describe the change and request a review.' }}</p>
         <div class="row actions">
           <button class="primary" @click="finishPractice">Finish practice</button>
           <button @click="frame={practice:true,name:'Practice plate',text:exercise.after,mode:'create'}">Try another width</button>
@@ -350,7 +407,7 @@ watch(()=>route.query.pr,load,{immediate:true});
     <template v-else-if="route.query.pr">
       <p v-if="draft" class="banner">Your local draft <strong>{{ draft.name }}</strong> is {{ saved==='saved'?'saved in this browser':'open in this tab' }}.
         <RouterLink :to="url()">Resume draft →</RouterLink></p>
-      <div v-if="review" class="stack">
+      <div v-if="review && review.number===Number(route.query.pr)" class="stack">
         <article class="box">
           <a :href="review.url" target="_blank" rel="noopener">GitHub #{{ review.number }} ↗</a>
           <h2>{{ review.title }}</h2>
@@ -364,7 +421,7 @@ watch(()=>route.query.pr,load,{immediate:true});
         </article>
         <DesignCompare v-if="compare && review.before" :key="review.head_sha" :before="review.before" :after="review.after" @inspected="inspected=review.head_sha"/>
         <GitChangeSummary :before="review.before"  :after="review.after"/>
-        <GitPullStatus :project="project" :number="review.number" :head="review.head_sha" :login="auth?.login??null"
+        <GitPullStatus :key="review.head_sha+':'+review.number" :project="project" :number="review.number" :head="review.head_sha" :login="auth?.login??null"
           :configured="!!auth?.configured" :inspected="inspected===review.head_sha" @connect="connect" @reload="load"/>
       </div>
     </template>
@@ -373,6 +430,7 @@ watch(()=>route.query.pr,load,{immediate:true});
         <div class="row"><span class="state">Local draft · not published</span>
           <small v-if="saved==='saved'">{{ restored?'Restored · ':'' }}Saved in this browser{{ savedAt?' '+new Date(savedAt).toLocaleTimeString():'' }}</small>
           <small v-else-if="!saved">Saving…</small>
+          <small v-else-if="conflict" class="warn" role="alert">Another tab changed or removed the saved draft. This copy is not saved. Download it before reopening. <button type="button" @click="reopenSaved">Reopen saved draft</button></small>
           <small v-else-if="saved==='memory'" class="warn">Not saved: this browser blocks local storage. Download a copy.</small></div>
         <h2 ref="draftStatus" tabindex="-1">{{ sections[draft.name] || draft.name }}</h2>
         <p v-if="transfer || desktopHint" role="status">{{ transfer || desktopHint }}</p>
@@ -383,36 +441,35 @@ watch(()=>route.query.pr,load,{immediate:true});
         <p v-else-if="base" class="warning" role="alert">Main moved to {{ short(base.main) }}. {{ base.reason }}
           Download your draft, open the latest version and reapply your change.</p>
         <form class="compose" @submit.prevent="publish">
-          <label>{{ auth?.reviewer || candidate ? 'Draft title' : 'PR title' }}<input :disabled="busy" v-model.trim="draft.title" required maxlength="160"></label>
+          <label>{{ draftOnly ? 'Draft title' : 'PR title' }}<input :disabled="busy" v-model.trim="draft.title" required maxlength="160"></label>
           <label>Description<textarea :disabled="busy" :value="draft.body" @input="draft.body=($event.target as HTMLTextAreaElement).value" rows="3" maxlength="20000" placeholder="Why this change? How did you check it?"></textarea></label>
           <label class="check"><input type="checkbox" :disabled="busy" v-model="draft.summary"> Add the engineering change summary to the description</label>
           <details v-if="draft.summary && notice"><summary>Preview the generated summary</summary><pre>{{ notice }}</pre></details>
           <p v-if="description.length>20000" class="warn">The description is over 20,000 characters. Shorten it or leave out the summary.</p>
-          <p v-if="auth?.reviewer || candidate">This review preview saves drafts only. Download your .sc file to share it with a maintainer. No GitHub branch has been created.</p>
-          <p v-else-if="!auth?.configured && !auth?.dual">GitHub publishing is off on this preview. Keep editing here or download a copy.</p>
+          <p v-if="draftOnly">Saved drafts stay in this browser. Download a copy to share or move to another computer. Publishing is off; no branch or PR has been created.</p>
           <p v-else-if="!auth?.login && !auth?.dual">Publishing needs a connected GitHub account. Your draft stays in this browser while you sign in.</p>
           <p v-else-if="!auth?.personalFork && !auth?.dual">This will create a public branch on your fork and propose the change to Arrow. It won’t merge anything.
             <a :href="'https://github.com/'+draft.repo+'/fork'" target="_blank" rel="noopener">Set up your fork on GitHub ↗</a>
           </p>
           <div class="row">
-            <button type="button" :disabled="busy" @click="frame={mode:'create',text:draft.document,name:draft.name,base:draft.base_sha}">Keep editing</button>
+            <button type="button" :disabled="busy || conflict" @click="frame={mode:'create',text:draft.document,name:draft.name,base:draft.base_sha}">Keep editing</button>
             <button v-if="caribou" type="button" :disabled="busy" @click="download(draft.name)">Download draft .sc</button>
             <button type="button" @click="downloadJson(draft.document,draft.name)">Download JSON</button>
-            <button v-if="!candidate && !auth?.reviewer && auth?.login && !auth.personalFork && !auth.dual" class="primary" :disabled="busy || !publishable">Open public PR</button>
-            <button v-else-if="!candidate && !auth?.reviewer && auth?.configured && !auth.login && !auth.dual" type="button" class="primary" :disabled="busy" @click="connect">Connect GitHub to publish</button>
-            <button type="button" :disabled="busy" @click="discard">Discard</button>
+            <button v-if="!draftOnly && auth?.login && !auth.personalFork && !auth.dual" class="primary" :disabled="busy || !publishable">Open public PR</button>
+            <button v-else-if="!draftOnly && auth?.configured && !auth.login && !auth.dual" type="button" class="primary" :disabled="busy" @click="connect">Connect GitHub to publish</button>
+            <button type="button" :disabled="busy || conflict" @click="discard">Discard</button>
           </div>
         </form>
       </article>
       <DesignCompare defer v-if="draft.before" :key="draftVersion" :before="draft.before" :after="draft.document"/>
       <GitChangeSummary :before="draft.before" :after="draft.document"/>
-      <PublishChoice v-if="auth?.dual && !candidate && !auth?.reviewer" :project="project" :login="auth.login" :name="draft.name" :file="path(draft.name)" :document="draft.document"
+      <PublishChoice v-if="auth?.dual && !draftOnly" :project="project" :login="auth.login" :name="draft.name" :file="path(draft.name)" :document="draft.document"
         :existing="draft.before!==null" :base="draft.base_sha" :title="draft.title" :description="description"
-        :busy="busy" :allowed="publishable" @connect="connect" @working="busy=$event" @published="publishedDraft"/>
+        :busy="busy" :allowed="publishable" @connect="connect" @working="working=$event" @published="publishedDraft"/>
       <article v-else-if="!caribou && auth?.personalFork && auth.login" class="box">
         <ForkSteps :project="project" :login="auth.login" :name="draft.name" :document="draft.document"
           :existing="draft.before!==null" :base="draft.base_sha" :title="draft.title" :description="description"
-          :busy="busy" :allowed="publishable" @working="busy=$event" @published="publishedDraft"/>
+          :busy="busy" :allowed="publishable" @working="working=$event" @published="publishedDraft"/>
       </article>
     </div>
     <div v-else-if="index" class="layout">
@@ -420,8 +477,8 @@ watch(()=>route.query.pr,load,{immediate:true});
         <article class="box">
           <code>{{ candidate ? 'Review' : 'main' }} / {{ short(index.base_sha) }}</code>
           <h2>{{ caribou ? 'Caribou PT1.5 · CAD beta' : 'SolidCraft designs' }}</h2>
-          <p v-if="caribou" class="intro">Choose <b>Edit a copy</b> to work in your browser, or <b>Download .sc</b> for SolidCraft desktop. The original stays unchanged.</p>
-          <p v-if="caribou">Frame and mounts only. Fusion history is not included. Material labels are unverified. Not a manufacturing release.</p>
+          <p v-if="caribou" class="intro">Drafts are saved only in this browser when you choose <b>Review draft</b>. Choose <b>Edit a copy</b> to work in your browser, or <b>Download .sc</b> for SolidCraft desktop. The original stays unchanged.</p>
+          <p v-if="caribou">{{ index.designs.length===1 ? 'Mounts and guides only. The frame is pending source confirmation.' : 'Frame and mounts only.' }} Fusion history is not included. Material labels are unverified. Not a manufacturing release.</p>
           <p v-if="!index.designs.length">No designs under <code>{{ cadFolder(project) }}</code> yet. Existing build123d sources stay in place.</p>
           <div class="row design" v-for="d of index.designs" :key="d.name">
             <strong class="grow">{{ caribou ? sections[d.name] || d.name : d.name }}</strong>

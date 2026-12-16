@@ -22,7 +22,7 @@ const ROUTES=['verify-fork','list','read','review','status',...WRITES];
 const back=(project,path)=>typeof path==='string' && path.length<=200 &&
   new RegExp('^/'+project+'/overview/cad(\\?[A-Za-z0-9&=._-]{1,160})?$').test(path) ? path : '/'+project+'/overview/cad';
 
-export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch,allowedUsers,personalFork=false,publish,projects=GITHUB_PROJECTS,reviewers}) {
+export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch,allowedUsers,personalFork=false,publish,projects=GITHUB_PROJECTS,reviewers,reader}) {
   const configured=!!(clientId && secret);
   if(!origin || new URL(origin).origin!==origin || configured && !origin.startsWith('https://'))
     throw Error('Configure the precise public origin (HTTPS required for sign-in).');
@@ -130,6 +130,8 @@ export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch
       if((WRITES.includes(route) || route==='verify-fork') && (!current?.token||args.confirmLogin!==current.login))
         return json(res,403,{error:'Connect GitHub and confirm the publishing account again.'});
       try {
+        if(reader && ['list','read','review','status'].includes(route))
+          return json(res,200,await reader(route,args));
         const result=await githubCad({token:current?.token,fetchImpl}).call(route,args);
         return json(res,200,result);
       }catch(e){

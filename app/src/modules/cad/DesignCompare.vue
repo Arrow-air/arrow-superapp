@@ -5,7 +5,7 @@ import CompareView from './CompareView.vue';
 import type { CompareMode } from './CompareScene';
 const props=defineProps<{ before:string; after:string; defer?:boolean }>();
 const emit=defineEmits<{ inspected:[] }>();
-const origin=new URL(import.meta.env.VITE_CAD_ORIGIN || 'https://cad-preview-editor.arrowair.com').origin;
+const origin=new URL(import.meta.env.VITE_CAD_ORIGIN || 'https://cad-editor.arrowair.com').origin;
 const mode=ref<CompareMode>('overlay'), status=ref('Preparing comparison…'), failed=ref(false), serial=ref(0);
 const active=ref(!props.defer || (hasDisplay(origin,props.before) && hasDisplay(origin,props.after)));
 const complete=ref(false);

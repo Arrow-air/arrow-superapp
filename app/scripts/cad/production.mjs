@@ -6,11 +6,35 @@ import {readFileSync} from 'node:fs';
 import {githubGateway} from './github-gateway.mjs';
 import {configuredPublisher} from './publishing.mjs';
 
+// Production never spends the host's anonymous GitHub quota or forwards
+// browser credentials to the reader. Only the isolated service holds an app key.
+export function relay(secret,fetchImpl=fetch){
+  return async(method,args)=>{
+    const unavailable=()=>Object.assign(Error('The CAD library is temporarily unavailable. Your local drafts are still here.'),{status:503});
+    if(!secret || !['list','read','review','status'].includes(method) || args.project!=='caribou')throw unavailable();
+    const query={method,project:'caribou'};
+    if(method==='read')Object.assign(query,{name:args.name,sha:args.sha});
+    if(method==='review'||method==='status')query.number=args.number;
+    let res;
+    try {
+      res=await fetchImpl('https://cad-reader.arrowair.com/read',{
+        method:'POST',redirect:'error',signal:AbortSignal.timeout(55000),
+        headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json'},
+        body:JSON.stringify(query)
+      });
+    }catch{throw unavailable();}
+    if(res.status===429)throw Object.assign(Error('Too many CAD requests. Retry shortly.'),{status:429});
+    if(res.status===400)throw Object.assign(Error('Cannot open this revision. Refresh or review it on GitHub.'),{status:400});
+    if(!res.ok)throw unavailable();
+    try{return await res.json();}catch{throw unavailable();}
+  };
+}
+
 export function production(env) {
   const staticConfig=JSON.parse(readFileSync(new URL('../../public/serve.json',import.meta.url),'utf8'));
   const origin='https://app.arrowair.com';
   const publish=configuredPublisher(env);
-  const gateway=githubGateway({origin,publish,projects:['caribou'],clientId:publish && env.CAD_GITHUB_CLIENT_ID,
+  const gateway=githubGateway({origin,publish,reader:relay(env.CAD_READER_TOKEN),projects:['caribou'],clientId:publish && env.CAD_GITHUB_CLIENT_ID,
     secret:publish && env.CAD_GITHUB_CLIENT_SECRET});
   let minute=0, calls=0;
   return async (req,res)=>{
