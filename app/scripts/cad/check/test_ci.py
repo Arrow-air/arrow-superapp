@@ -59,6 +59,18 @@ class CiSectionsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "removed"):
             verify.ci(base, head)
 
+    def test_unreviewed_native_section_is_not_a_baseline(self):
+        base = self.commit({"frame": "{}", "mounts-and-guides": "{}"}, "base")
+        head = self.commit({"power": "{}"}, "unapproved native import")
+        with self.assertRaisesRegex(ValueError, "Unreviewed section"):
+            verify.ci(base, head)
+
+    def test_removing_a_native_section_fails(self):
+        base = self.commit({"frame": "{}", "mounts-and-guides": "{}", "sensors": "{}"}, "base")
+        head = self.commit({"sensors": None}, "drop sensors")
+        with self.assertRaisesRegex(ValueError, "removed"):
+            verify.ci(base, head)
+
     def test_required_sections_must_exist(self):
         base = self.commit({"frame": "{}"}, "base")
         head = self.commit({}, "head")

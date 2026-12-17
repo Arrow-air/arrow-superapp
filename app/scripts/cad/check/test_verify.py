@@ -40,6 +40,19 @@ class RebuildTest(unittest.TestCase):
             self.assertEqual(report["bodies"], count)
             self.assertEqual(report["sha256"], verify.sha(raw))
 
+    def test_published_aircraft_sections(self):
+        # The superapp check lands before the companion Caribou change.
+        for name in verify.DETAILS:
+            if not any((Path(os.environ["CARIBOU_ROOT"]) / d / (name + ".json")).is_file()
+                       for d in verify.FOLDERS):
+                continue
+            raw = self.source(name)
+            with self.subTest(section=name):
+                data = verify.parse(name, raw)
+                data["features"][0]["records_blob"] = "blobs/" + "0" * 64 + ".records"
+                with self.assertRaises(ValueError):
+                    verify.parse(name, json.dumps(data, separators=(",", ":")).encode())
+
     def test_reject_before_cli(self):
         raw = self.source("frame")
         self.assertRaises(ValueError, verify.parse, "mounts-and-guides", raw)

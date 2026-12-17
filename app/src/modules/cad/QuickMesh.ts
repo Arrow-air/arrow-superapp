@@ -1,5 +1,6 @@
 // Published *display only* triangles. Match the whole Git document, not just the
 // import or filename. A miss must never show an old version in a review.
+import details from './details.json' with { type: 'json' };
 import type { BodyMesh, ModelMeshes } from './CompareLoader';
 
 export const pins = [
@@ -62,4 +63,28 @@ export async function quickMesh(
   if(buf.byteLength!==pin.bytes||await hash(buf)!==pin.digest)return;
   const stream=new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
   return decode(pin,await new Response(stream).arrayBuffer());
+}
+
+/** Assembly overview only. A single indexed mesh per section, with an exclusive
+ * end-index for each body. Never feed the simplified triangles to a CAD diff. */
+export async function detailPreview(name:keyof typeof details, text:string, signal:AbortSignal, sized:(bytes:number)=>void) {
+  const pin=details[name];
+  if(!globalThis.crypto?.subtle||await hash(new TextEncoder().encode(text).buffer)!==pin.src)return;
+  sized(pin.meshBytes);
+  const res=await fetch('/cad/pt15/'+pin.preview+'.bin',{
+    signal:AbortSignal.any([signal,AbortSignal.timeout(30000)]),credentials:'omit',redirect:'error'
+  });
+  if(!res.ok)return;
+  const compressed=await res.arrayBuffer();
+  if(compressed.byteLength!==pin.meshBytes || await hash(compressed)!==pin.preview)return;
+  const raw=await new Response(new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  if(raw.byteLength!==pin.inflated)return;
+  const length=new DataView(raw).getUint32(0,true), offset=4+Math.ceil(length/4)*4;
+  const info=JSON.parse(new TextDecoder().decode(new Uint8Array(raw,4,length)));
+  const rows:[string,number,number?][]=info.rows;
+  if(info.k!==Number(pin.idx)||info.approx!==pin.markers||rows.length!==pin.count||
+     offset+info.v*12+info.i*4!==raw.byteLength||rows.at(-1)?.[1]!==info.i||
+     rows.some(([n,end],i)=>!n||end%3||end<=(rows[i-1]?.[1]??0)))return;
+  return {name,visible:true,tolerance:0,rows,positions:new Float32Array(raw,offset,info.v*3),
+    index:new Uint32Array(raw,offset+info.v*12,info.i)};
 }

@@ -11,7 +11,8 @@ export const GITHUB_PROJECTS = [...GITHUB_REPOS.keys()];
 export const HASHED_PROJECTS = new Set(['caribou']);
 // Caribou PT1.5 sections people can propose changes to through Arrow. Each must also exist at the
 // proposal's base commit: the landing gear only once it is on project-caribou main.
-export const CARIBOU_SECTIONS = ['frame', 'mounts-and-guides', 'landing-gear'];
+export const CARIBOU_SECTIONS = ['frame', 'mounts-and-guides', 'landing-gear',
+  'propulsion', 'power', 'avionics', 'sensors', 'harness', 'fasteners', 'longshot'];
 // Where each repository keeps its Shared CAD sections. New designs go in the first folder;
 // older revisions may hold a section in a later one. Caribou keeps one folder per prototype
 // iteration, so its PT1.5 sections live in pt1.5/cad/. They sat at the root before that.

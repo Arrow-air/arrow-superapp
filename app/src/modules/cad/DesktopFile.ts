@@ -1,9 +1,20 @@
 // Only the reviewed Caribou imports. A file never chooses a URL, repository or write path.
 // ZIP and STEP bytes are processed in a disposable worker, not in Vue, Git or IndexedDB.
-import { unzipSync, zipSync } from 'fflate';
+import { Zip, ZipDeflate, unzipSync, zipSync } from 'fflate';
 import solidcraft from '../../../scripts/cad/solidcraft.json' with { type: 'json' };
 
+import details from './details.json' with { type: 'json' };
+
+export const emptyStep='blobs/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.step';
+const aircraftStore='https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-assemblies-v1/sha256/d6b85169ed3b3230012ad8705862fff5f37db8cb23ec5bb912ff138e3a4e5819';
+const aircraftSize=98855958;
+const aircraftHash='d6b85169ed3b3230012ad8705862fff5f37db8cb23ec5bb912ff138e3a4e5819';
+function detailParts() {
+  return Object.fromEntries(Object.entries(details).map(([key,item])=>[key,{hash:item.records,bytes:item.bytes}])) as
+    Record<keyof typeof details,{hash:string;bytes:number}>;
+}
 export const parts = {
+  ...detailParts(),
   frame: { hash:'c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286', bytes:8373427 },
   'mounts-and-guides': { hash:'4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106', bytes:2883878 },
   'landing-gear': { hash:'83b2e96486040ffd8e614f7e18fb79b7eedbb3fd4af8d57b7194c065bbc40d2f', bytes:2796169 },
@@ -14,11 +25,17 @@ const MAX = 8 * 1024 * 1024;
 const enc = new TextEncoder();
 const decode = (v:Uint8Array) => new TextDecoder('utf-8',{fatal:true}).decode(v);
 const invalid = 'Choose the .sc design saved by SolidCraft, not a ZIP folder, STEP or JSON file.';
-const different = 'This isn’t a supported Caribou section. Download Frame or Mounts and guides here and edit that copy.';
+const different = 'This isn’t a supported Caribou section. Download a section here and edit that copy.';
 const stale = 'This copy doesn’t match the current parts or placements. Keep your file, download a fresh copy and reapply the edit.';
 const damaged = 'The file is incomplete or damaged. Save a new .sc copy in SolidCraft and try again.';
 const unsupported = 'Keep the original assembly and add features to it. External files and replacement imports aren’t supported.';
-const ref = (key:Part) => 'blobs/'+parts[key].hash+'.step';
+const records=(key:Part)=>Object.hasOwn(details,key);
+const ref = (key:Part) => 'blobs/'+parts[key].hash+(records(key)?'.records':'.step');
+export function matchesSection(key:Part, first:any) {
+  return first?.type==='import' && first.step==='' && first.records==null && (records(key)
+    ? first.step_blob===emptyStep && first.records_blob===ref(key) && Array.isArray(first.link_faces)
+    : first.step_blob===ref(key) && first.records_blob===undefined && first.link_faces===undefined);
+}
 const keys = Object.keys(parts) as Part[];
 const stable = (value:unknown) => JSON.stringify(value,(_k,v)=> v && typeof v==='object' && !Array.isArray(v)
   ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])) : v);
@@ -38,10 +55,10 @@ function checkFormat(format:unknown) {
 function design(text:string, key:Part) {
   requireFile(enc.encode(text).length<=MAX, 'This design exceeds 8 MiB of editing data. Try a smaller edit.');
   const doc = JSON.parse(text, (k,v)=>{
-    if(['__proto__','prototype','constructor','links','linked','link','records_blob','link_faces'].includes(k)
+    if(['__proto__','prototype','constructor','links','linked','link'].includes(k)
       && !(k==='links' && v && Object.keys(v).length===0)) throw Error(unsupported);
     if(typeof v==='number' && !Number.isFinite(v))throw Error(damaged);
-    if(typeof v==='string' && (v.includes('\0') || (v.startsWith('blobs/') && k!=='step_blob')))throw Error(unsupported);
+    if(typeof v==='string' && (v.includes('\0') || (v.startsWith('blobs/') && k!=='step_blob' && k!=='records_blob')))throw Error(unsupported);
     return v;
   });
   checkFormat(doc?.format);
@@ -52,14 +69,13 @@ function design(text:string, key:Part) {
     ids.add(f.id);
   }
   const [first] = doc.features;
-  requireFile(first?.type==='import' && first.step==='' && first.step_blob===ref(key) &&
-    first.records==null && !doc.features.slice(1).some((f:any)=>f.type==='import'),unsupported);
+  requireFile(matchesSection(key,first) && !doc.features.slice(1).some((f:any)=>f.type==='import'),unsupported);
   // Do not accept paths, linked documents or embedded payloads hidden in later features.
   function check(o:unknown,depth:number) {
     requireFile(depth<100, damaged);
     if(!o || typeof o!=='object')return;
     for(const [k,v] of Object.entries(o)) {
-      if(o!==first && (k==='file'||k==='step'||k==='records'||k.endsWith('_blob')))throw Error(unsupported);
+      if(o!==first && (k==='file'||k==='step'||k==='records'||k==='link_faces'||k.endsWith('_blob')))throw Error(unsupported);
       check(v,depth+1);
     }
   }
@@ -76,24 +92,102 @@ async function verify(key:Part, data:Uint8Array<ArrayBuffer>) {
     'The original geometry changed. Download a fresh copy and add your edits without replacing the import.');
 }
 
+async function fetchBytes(request:typeof fetch,url:string,bytes:number,range?:string) {
+  const res = await request(url,{headers:range?{Range:range}:undefined,credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'});
+  requireFile(res.ok && !!res.body,'The model is unavailable. Please try the download again.');
+  const reader = res.body.getReader();
+  // Some caches ignore Range and send the entire object.
+  const payload = new Uint8Array(range&&res.status===200?aircraftSize:bytes);
+  let offset = 0;
+  for(;;){
+    const {done,value} = await reader.read();
+    if(done)break;
+    if(offset+value.byteLength>payload.length){await reader.cancel();throw Error(damaged);}
+    payload.set(value,offset);
+    offset+=value.byteLength;
+  }
+  requireFile(offset===payload.length,damaged);
+  return payload;
+}
+
+async function checkDigest(data:Uint8Array<ArrayBuffer>, expected:string){
+  const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',data));
+  requireFile(Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('')===expected,damaged);
+}
+
+// Only for the one SHA-verified release. Forward already-deflated members
+// (over 500 MB raw) into a new .sc without inflating, changing or retaining
+// their geometry. Never use this path for user-provided ZIPs.
+export async function aircraftPackage(section?:{key:Part;text:string},request:typeof fetch=fetch) {
+  let text:string;
+  let data:Uint8Array<ArrayBuffer>;
+  let record:typeof details[keyof typeof details]|undefined;
+  if(section){
+    requireFile(Object.hasOwn(details,section.key),different);
+    design(section.text,section.key);
+    record=details[section.key as keyof typeof details];
+    const {start,length,compressed}=record;
+    const bytes=await fetchBytes(request,aircraftStore,length,'bytes='+start+'-'+(start+length-1));
+    data=bytes.length===length?bytes:bytes.slice(start,start+length);
+    await checkDigest(data,compressed);
+    text=section.text;
+  } else {
+    data=await fetchBytes(request,aircraftStore,aircraftSize);
+    await checkDigest(data,aircraftHash);
+    const source=unzipSync(data,{filter:e=>e.name==='document.json'});
+    const doc=JSON.parse(decode(source['document.json']));
+    doc.name='Caribou-PT15-Work';
+    // Occurrence paths in this exact file. No components removed or suppressed.
+    doc.visibility={hidden_bodies:[],hidden_origin:[],hidden_sketches:[],shown_sketches:[],
+      hidden_occurrences:[[591,701,702,703,704,705],[591,701,702,703,704,716],[591,701,702,703,1006,1007],[591,701,702,703,1006,1018],[591,701,702,703,1308,1309],[591,701,702,703,1308,1320],[591,701,702,703,1610,1611],[591,701,702,703,1610,1622],[591,701,702,703,1912,1913],[591,701,702,703,1912,1924],[591,701,702,703,2214,2215],[591,701,702,703,2214,2226],[2522,3686,3687,3688,3689],[2522,3686,3687,3688,3693],[2522,3686,3687,3688,4477],[2522,3686,3687,3688,4950,4951],[6627]]};
+    text=JSON.stringify(doc);
+  }
+  const output:Uint8Array[]=[];
+  const zip=new Zip((err,chunk)=>{if(err)throw err;output.push(chunk);});
+  function forward(filename:string,compressed:Uint8Array,crc:number,size:number){
+    const entry={filename,compression:8,crc,size,ondata:(_err:unknown,_data:Uint8Array,_last:boolean)=>{}};
+    zip.add(entry);
+    entry.ondata(null,compressed,true);
+  }
+  if(section&&record){
+    forward(ref(section.key),data,record.crc,record.bytes);
+    const step=new ZipDeflate(emptyStep);
+    zip.add(step);step.push(new Uint8Array(),true);
+  }else{
+    const view=new DataView(data.buffer);
+    let members=0;
+    for(let p=0;view.getUint32(p,true)===0x04034b50;){
+      requireFile(view.getUint16(p+6,true)===0 && view.getUint16(p+8,true)===8,damaged);
+      const nameLength=view.getUint16(p+26,true);
+      const filename=decode(data.subarray(p+30,p+30+nameLength));
+      const start=p+30+nameLength+view.getUint16(p+28,true);
+      const end=start+view.getUint32(p+18,true);
+      if(filename.startsWith('blobs/')){
+        forward(filename,data.subarray(start,end),view.getUint32(p+14,true),view.getUint32(p+22,true));
+        members++;
+      }
+      p=end;
+    }
+    requireFile(members===11,damaged);
+  }
+  for(const [name,value] of [['document.json',text],['container.json','{"format":"solidcraft-container/1"}']]){
+    const entry=new ZipDeflate(name);
+    zip.add(entry);entry.push(enc.encode(value),true);
+  }
+  zip.end();
+  const result=new Uint8Array(output.reduce((n,b)=>n+b.length,0));
+  let offset=0;
+  for(const chunk of output){result.set(chunk,offset);offset+=chunk.length;}
+  return result;
+}
+
 export async function desktopPackage(name:string, text:string, request:typeof fetch=fetch) {
   const key = keys.find(k=>k===name);
   requireFile(key, different);
   design(text,key);
   const item = parts[key];
-  const res = await request(store+item.hash,{credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'});
-  requireFile(res.ok && !!res.body,'The model is unavailable. Please try the download again.');
-  const reader = res.body.getReader();
-  const geometry = new Uint8Array(item.bytes);
-  let offset = 0;
-  for(;;){
-    const {done,value} = await reader.read();
-    if(done)break;
-    if(offset+value.byteLength>geometry.length){await reader.cancel();throw Error(damaged);}
-    geometry.set(value,offset);
-    offset+=value.byteLength;
-  }
-  requireFile(offset===item.bytes,damaged);
+  if(records(key))return aircraftPackage({key,text},request);
+  const geometry=await fetchBytes(request,store+item.hash,item.bytes);
   await verify(key,geometry);
   return zipSync({
     [ref(key)]:geometry,
@@ -104,7 +198,7 @@ export async function desktopPackage(name:string, text:string, request:typeof fe
 
 export async function openDesktop(file:File) {
   requireFile(/\.sc$/i.test(file.name) && file.size>=22,invalid);
-  requireFile(file.size<=32*1024*1024,'This file exceeds 32 MiB. Save just one Caribou section.');
+  requireFile(file.size<=64*1024*1024,'This file exceeds 64 MiB. Save just one Caribou section.');
   const bytes = new Uint8Array(await file.arrayBuffer());
   requireFile(bytes[0]===80 && bytes[1]===75 && bytes[2]===3 && bytes[3]===4,invalid);
   const entries = new Map<string,number>();
@@ -117,6 +211,7 @@ export async function openDesktop(file:File) {
     requireFile((compression===0 && size===originalSize) || compression===8,damaged);
     if(name==='document.json')requireFile(originalSize<=MAX,damaged);
     else if(name==='container.json')requireFile(originalSize<=512,damaged);
+    else if(name===emptyStep)requireFile(originalSize===0 && size<=8,damaged);
     else {
       const match = keys.find(k=>ref(k)===name);
       requireFile(match && !key,different);
@@ -126,6 +221,7 @@ export async function openDesktop(file:File) {
     return true;
   }});
   requireFile(key && data['document.json'] && data['container.json'],different);
+  requireFile(records(key)===entries.has(emptyStep),different);
   for(const [name,v] of Object.entries(data))requireFile(v.byteLength===entries.get(name),damaged);
   requireFile(JSON.parse(decode(data['container.json']))?.format==='solidcraft-container/1',invalid);
   const document = decode(data['document.json']);

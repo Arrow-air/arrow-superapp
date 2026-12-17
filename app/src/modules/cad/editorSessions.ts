@@ -1,11 +1,17 @@
 // How a Caribou section opens for editing: in place in the assembly, with the other section beside it
 // for reference (bridge.html 'assembly'). The editor session (Editor.vue) and the page's background
 // open (EditorEngine.prepare) both use this, so a background open has the key Edit asks for.
+import { nativeFile } from './DesktopTransfer';
+import { isDetail } from './assembly';
 import { sections, type AssemblyContext } from './assembly';
 import { sessionKey, type OpenSpec } from './editorEngine';
 
 export async function sectionSession(context: AssemblyContext, text: string, onLoading?: (text: string) => void): Promise<OpenSpec> {
   const { name, sha, read } = context;
+  if(isDetail(name))return {
+    key:await sessionKey('assembly',name,sha,text),reusable:false,
+    open:async request=>request('native',{section:name,file:await nativeFile({name,text})},onLoading),
+  };
   return {
     key: await sessionKey('assembly', name, sha, text),
     reusable: true,
