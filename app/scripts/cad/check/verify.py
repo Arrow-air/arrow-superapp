@@ -52,46 +52,94 @@ VERSION = PIN["version"]
 FORMAT = PIN["format"]  # newest solidcraft/N the pinned release saves; every older format opens too
 MAX = 2 * 1024**2
 STORE = "https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-public-v1/sha256/"
+# Each published section's accepted geometry objects, {digest: bytes}: its import in the 16 Dec
+# baseline, then in the 17 Dec one (Julius's STEP, the last import from Fusion). A document's own
+# import names which; nothing else is accepted. The app's src/modules/cad/releases.ts holds the same.
 SECTIONS = {
-    "frame": ("c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286", 8373427),
-    "mounts-and-guides": ("4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106", 2883878),
-    "landing-gear": ("83b2e96486040ffd8e614f7e18fb79b7eedbb3fd4af8d57b7194c065bbc40d2f", 2796169),
+    "frame": {"c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286": 8373427,
+              "0f66c4162ffb75825a98ced725011976f0fee678287e9e15fbf3417a78bedb00": 12867367},
+    "mounts-and-guides": {"4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106": 2883878,
+                          "d5417e9ae958ee76a9bd387714f9011a82ac7bf2187b4d8424e0228a4099e7b1": 1449435},
+    "landing-gear": {"83b2e96486040ffd8e614f7e18fb79b7eedbb3fd4af8d57b7194c065bbc40d2f": 2796169,
+                     "71e0ce469625b860b422f488417d26b9875fea5c656154a890229025a3c54575": 7844412},
 }
-# The other seven imports are native geometry in the immutable full release.
-ARCHIVE = 'd6b85169ed3b3230012ad8705862fff5f37db8cb23ec5bb912ff138e3a4e5819'
-ARCHIVE_BYTES = 98855958
+# The other seven imports are native geometry in an immutable complete release. Each release:
+# its archive digest -> (bytes, {section: record}). An unchanged section's record is in both.
 ASSEMBLIES = 'https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-assemblies-v1/sha256/'
+RELEASES = {
+    "d6b85169ed3b3230012ad8705862fff5f37db8cb23ec5bb912ff138e3a4e5819": (98855958, {
+        "propulsion": "502185dc449322b73944ef4c9524c5d4c19bd09ff607f33320ab4e85e83e0906",
+        "power": "2b4fac92c3705147bbe4e0805e7a0ce5e71f826cce92e63e53ae639a4365253b",
+        "avionics": "facb04c3069a55eccbf6968c662e3b11ad17a377e8bad3c83af81495c2673d1c",
+        "sensors": "fd1f5f5075a3907c20873aba288f022b824ce56a77716472436d334cf885bbdf",
+        "harness": "68602eb1b75449730fa102aaf5fa1e0b93bc9983982b0294b66a57531d05dc7a",
+        "fasteners": "8030edef86f60e10817a89df3b45a1d6924943dff43e97cdbe84ed60edda22f6",
+        "longshot": "640e92867d07f97334a30c252ec946ed383e3d64fd2d58ae2e2a6ec2b139ba85",
+    }),
+    "75aab957b69cd4ed6b333f31ec34f9d86c1812713623c168615ce31038a7d559": (90577024, {
+        "propulsion": "502185dc449322b73944ef4c9524c5d4c19bd09ff607f33320ab4e85e83e0906",
+        "power": "9fb80777a14af1102a3b1d2e37c825eb84ddfc2b8518fdecfb0d2691eaab22dd",
+        "avionics": "facb04c3069a55eccbf6968c662e3b11ad17a377e8bad3c83af81495c2673d1c",
+        "sensors": "fd1f5f5075a3907c20873aba288f022b824ce56a77716472436d334cf885bbdf",
+        "harness": "68602eb1b75449730fa102aaf5fa1e0b93bc9983982b0294b66a57531d05dc7a",
+        "fasteners": "c1380d34578b2648d44022ca9a7098c1898b46fa5b8716f196be0b2013088101",
+        "longshot": "640e92867d07f97334a30c252ec946ed383e3d64fd2d58ae2e2a6ec2b139ba85",
+    }),
+}
 EMPTY = hashlib.sha256(b"").hexdigest()
-# Record, bytes, reviewed source, digest of sheet/flat-body exceptions
+# Native section -> {record: (bytes, reviewed source, digest of sheet/flat-body exceptions)}
 # (name, open flag and zero-width axes). Never permit new ones.
 DETAILS = {
-    "propulsion": ("502185dc449322b73944ef4c9524c5d4c19bd09ff607f33320ab4e85e83e0906", 111266912,
-                   "4251f15b9388e043ffbe26366fe7039caaf932a7ee2b17ef6e052403fcbfbfa6",
-                   "9f2f1f067332f51388de1fd4d90fa9ac8b619f7be5537eb1030f72e570a2e2c4"),
-    "power": ("2b4fac92c3705147bbe4e0805e7a0ce5e71f826cce92e63e53ae639a4365253b", 139403313,
-              "156947659e46474bdcd06e3c39af1b6bebb7127bae5adc62dffed8cd63c2f8e5",
-              "bec60019224a4f96ca034baf601ff1295a8a8449660b8873a50309337f0f19d4"),
-    "avionics": ("facb04c3069a55eccbf6968c662e3b11ad17a377e8bad3c83af81495c2673d1c", 128929779,
-                 "61e7557f987c5189d7ef2100730e950b7e8dd02242efddf7fd4e0017e86c12f4",
-                 "0c70e9e248e6664672656760331916e9cc6b212b2ba635f4fcdcc1185ce3add0"),
-    "sensors": ("fd1f5f5075a3907c20873aba288f022b824ce56a77716472436d334cf885bbdf", 7790123,
-                "a005024552619b79fe937b7180ae8cfc1a7c270e9781624263c07834a8bb9a71",
-                "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"),
-    "harness": ("68602eb1b75449730fa102aaf5fa1e0b93bc9983982b0294b66a57531d05dc7a", 19949581,
-                "cd549469887d5142bd28badbef836730dd10e0fdc9314cd91d30f07792b397ba",
-                "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"),
-    "fasteners": ("8030edef86f60e10817a89df3b45a1d6924943dff43e97cdbe84ed60edda22f6", 55902823,
-                  "501cba36e10bbf8731beb80b75a6d9f43bfce65b569feeb18d94f535d094546f",
-                  "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"),
-    "longshot": ("640e92867d07f97334a30c252ec946ed383e3d64fd2d58ae2e2a6ec2b139ba85", 46970323,
-                 "280437140f95a37f5bc128f15836276515b1bf435e3bfabd2c8cedf4a82b08b9",
-                 "21be79d9d0c523ff3c24934a31c2ef4e189e47158a13ac689eb7ca46bd79863f"),
+    "propulsion": {"502185dc449322b73944ef4c9524c5d4c19bd09ff607f33320ab4e85e83e0906": (
+        111266912, "4251f15b9388e043ffbe26366fe7039caaf932a7ee2b17ef6e052403fcbfbfa6",
+        "9f2f1f067332f51388de1fd4d90fa9ac8b619f7be5537eb1030f72e570a2e2c4")},
+    "power": {"2b4fac92c3705147bbe4e0805e7a0ce5e71f826cce92e63e53ae639a4365253b": (
+        139403313, "156947659e46474bdcd06e3c39af1b6bebb7127bae5adc62dffed8cd63c2f8e5",
+        "bec60019224a4f96ca034baf601ff1295a8a8449660b8873a50309337f0f19d4"),
+              "9fb80777a14af1102a3b1d2e37c825eb84ddfc2b8518fdecfb0d2691eaab22dd": (
+        146007280, "5778613a8e914d8cdc1fb44a3f4d7e2d7c052b80708eec69df5ecc4c035696da",
+        "3dbdcc5ce74feb48358182517099ac8e2c993e1b4b8475cdf4119d6cf8b9b331")},
+    "avionics": {"facb04c3069a55eccbf6968c662e3b11ad17a377e8bad3c83af81495c2673d1c": (
+        128929779, "61e7557f987c5189d7ef2100730e950b7e8dd02242efddf7fd4e0017e86c12f4",
+        "0c70e9e248e6664672656760331916e9cc6b212b2ba635f4fcdcc1185ce3add0")},
+    "sensors": {"fd1f5f5075a3907c20873aba288f022b824ce56a77716472436d334cf885bbdf": (
+        7790123, "a005024552619b79fe937b7180ae8cfc1a7c270e9781624263c07834a8bb9a71",
+        "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945")},
+    "harness": {"68602eb1b75449730fa102aaf5fa1e0b93bc9983982b0294b66a57531d05dc7a": (
+        19949581, "cd549469887d5142bd28badbef836730dd10e0fdc9314cd91d30f07792b397ba",
+        "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945")},
+    "fasteners": {"8030edef86f60e10817a89df3b45a1d6924943dff43e97cdbe84ed60edda22f6": (
+        55902823, "501cba36e10bbf8731beb80b75a6d9f43bfce65b569feeb18d94f535d094546f",
+        "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"),
+                  "c1380d34578b2648d44022ca9a7098c1898b46fa5b8716f196be0b2013088101": (
+        25700801, "71bfa0dddfc26f8676522241798f78cb684715d4e79f6666da3e9af8f1200717",
+        "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945")},
+    "longshot": {"640e92867d07f97334a30c252ec946ed383e3d64fd2d58ae2e2a6ec2b139ba85": (
+        46970323, "280437140f95a37f5bc128f15836276515b1bf435e3bfabd2c8cedf4a82b08b9",
+        "21be79d9d0c523ff3c24934a31c2ef4e189e47158a13ac689eb7ca46bd79863f")},
 }
-SECTIONS.update({k: v[:2] for k, v in DETAILS.items()})
+SECTIONS.update({k: {record: v[0] for record, v in records.items()} for k, records in DETAILS.items()})
 
 # Only this exact, reviewed source may introduce the third section. Once it
 # exists, every PR must compare against the actual base, as for the other two.
 GEAR_BASELINE = "8ad0e7f832d3c2632974f7d7cd8238835d851a85f0ad886bf9170fd53d9fac2a"
+# The move to the 17 Dec baseline (Julius's STEP): only the exact reviewed 17 Dec source may
+# replace a section's import, and only over a base that still imports the 16 Dec object: the
+# reviewed 16 Dec source, or that source with edits merged on top (pilot PR #84 on the battery
+# guides, say), which the 17 Dec source supersedes. (16 Dec source, 17 Dec source) per section.
+# Afterwards every PR compares against its actual base again, so the imports stay as they are.
+REBASELINE = {
+    "frame": ("ae69890358226f229e6f0bad74a54d03234dde5981e9649f73dc29093701f11c",
+              "5b083ee98c8ce611654362e0e0aa6a57a41ed7d2e4447237169533fa83337fe1"),
+    "mounts-and-guides": ("0b6a72255ca5b104e1a5ddeeeed010aee750ec95b1f8c29267d7ace3610c3bd3",
+                          "c29d8e9afc9c06c0cf510c22be10888caefe7ebd35da98b18fb932a6c6a77ddd"),
+    "landing-gear": ("8ad0e7f832d3c2632974f7d7cd8238835d851a85f0ad886bf9170fd53d9fac2a",
+                     "43edd06edc78bec12030cbbdb43ffa22197f572e46baa1ebd74ea287f7bf8bc9"),
+    "power": ("156947659e46474bdcd06e3c39af1b6bebb7127bae5adc62dffed8cd63c2f8e5",
+              "5778613a8e914d8cdc1fb44a3f4d7e2d7c052b80708eec69df5ecc4c035696da"),
+    "fasteners": ("501cba36e10bbf8731beb80b75a6d9f43bfce65b569feeb18d94f535d094546f",
+                  "71bfa0dddfc26f8676522241798f78cb684715d4e79f6666da3e9af8f1200717"),
+}
 # Linux CLI archive digests by machine (platform.machine()), for the checker and CI.
 ARCHIVES = {key.removeprefix("linux-"): digest for key, digest in PIN["cli"].items() if key.startswith("linux-")}
 FOLDERS = ("pt1.5/cad/solidcraft/", "cad/solidcraft/")
@@ -152,21 +200,24 @@ def install_cli(root, pin=None):
 
 
 def records(root):
-    archive = root / ARCHIVE
-    if not archive.is_file():
-        with urllib.request.urlopen(ASSEMBLIES + ARCHIVE, timeout=120) as response:
-            data = response.read(ARCHIVE_BYTES + 1)
-        ensure(len(data) == ARCHIVE_BYTES and sha(data) == ARCHIVE, "Aircraft checksum failed")
-        archive.write_bytes(data)
-    ensure(archive.stat().st_size == ARCHIVE_BYTES and sha(archive.read_bytes()) == ARCHIVE,
-           "Aircraft checksum failed")
-    with zipfile.ZipFile(archive) as package:
-        for digest, size, *_ in DETAILS.values():
-            member = "blobs/" + digest + ".records"
-            ensure(package.getinfo(member).file_size == size, "Unexpected record length")
-            blob = package.read(member)
-            ensure(sha(blob) == digest, "Record checksum failed")
-            (root / digest).write_bytes(blob)
+    """Every native record of every complete release, extracted from its checked archive."""
+    for archive, (size, held) in RELEASES.items():
+        path = root / archive
+        if not path.is_file():
+            with urllib.request.urlopen(ASSEMBLIES + archive, timeout=120) as response:
+                data = response.read(size + 1)
+            ensure(len(data) == size and sha(data) == archive, "Aircraft checksum failed")
+            path.write_bytes(data)
+        ensure(path.stat().st_size == size and sha(path.read_bytes()) == archive, "Aircraft checksum failed")
+        with zipfile.ZipFile(path) as package:
+            for section, record in held.items():
+                if (root / record).is_file() and sha((root / record).read_bytes()) == record:
+                    continue
+                member = "blobs/" + record + ".records"
+                ensure(package.getinfo(member).file_size == DETAILS[section][record][0], "Unexpected record length")
+                blob = package.read(member)
+                ensure(sha(blob) == record, "Record checksum failed")
+                (root / record).write_bytes(blob)
     (root / EMPTY).write_bytes(b"")
 
 
@@ -174,19 +225,45 @@ def install(root):
     # No URL, executable, digest or object name comes from a contributor.
     install_cli(root)
     records(root)
-    for name, (digest, size) in SECTIONS.items():
+    for name, objects in SECTIONS.items():
         if name in DETAILS:
             continue
-        with urllib.request.urlopen(STORE + digest, timeout=60) as r:
-            data = r.read(size + 1)
-        ensure(len(data) == size and sha(data) == digest, "STEP checksum failed")
-        (root / digest).write_bytes(data)
+        for digest, size in objects.items():
+            with urllib.request.urlopen(STORE + digest, timeout=60) as r:
+                data = r.read(size + 1)
+            ensure(len(data) == size and sha(data) == digest, "STEP checksum failed")
+            (root / digest).write_bytes(data)
 
 
 def unique(pairs):
     d = dict(pairs)
     ensure(len(d) == len(pairs), "Duplicate JSON keys")
     return d
+
+
+def geometry(section, doc):
+    """(digest, bytes) of the accepted object this document's import names, else ValueError."""
+    first = doc.get("features", [{}])[0] if isinstance(doc.get("features"), list) and doc["features"] else {}
+    detail = section in DETAILS
+    ref = first.get("records_blob") if detail else first.get("step_blob")
+    for digest, size in SECTIONS[section].items():
+        if ref == "blobs/" + digest + (".records" if detail else ".step"):
+            return digest, size
+    raise ValueError("Keep the original aircraft import." if detail else "Keep the original STEP import.")
+
+
+def rebaseline(section, before, raw):
+    """True for the reviewed move to the 17 Dec baseline: the head is exactly the reviewed 17 Dec source
+    and the base still imports another accepted object (the 16 Dec one), with or without edits on it."""
+    if section not in REBASELINE or sha(raw) != REBASELINE[section][1]:
+        return False
+    if sha(before) == REBASELINE[section][0]:
+        return True
+    try:
+        old = geometry(section, json.loads(before.decode("utf-8")))[0]
+    except (ValueError, AttributeError, TypeError, IndexError, KeyError):
+        return False  # not an accepted import at base: compared with its base as always
+    return old != geometry(section, json.loads(raw.decode("utf-8")))[0]
 
 
 def parse(section, raw):
@@ -199,10 +276,10 @@ def parse(section, raw):
            "Missing or excessive features.")
     first = items[0]
     detail = section in DETAILS
-    step = EMPTY if detail else SECTIONS[section][0]
+    step = EMPTY if detail else geometry(section, doc)[0]
     if detail:
-        ensure(first.get("records_blob") == "blobs/" + SECTIONS[section][0] + ".records"
-               and first.get("records") is None and isinstance(first.get("link_faces"), list),
+        geometry(section, doc)
+        ensure(first.get("records") is None and isinstance(first.get("link_faces"), list),
                "Keep the original aircraft import.")
     ensure(first.get("type") == "import" and not first.get("suppressed")
            and first.get("step") == "" and first.get("step_blob") == "blobs/" + step + ".step"
@@ -563,7 +640,7 @@ RELEASE = {
 
 
 def budget(section, raw, *, release_check=False):
-    if release_check and section in RELEASE and sha(raw) == DETAILS[section][2]:
+    if release_check and section in RELEASE and sha(raw) in {v[1] for v in DETAILS[section].values()}:
         return RELEASE[section]
     return POWER if section == "power" else DEFAULT
 
@@ -592,7 +669,7 @@ def compare(section, raw, before=None):
 
 def rebuild(root, section, raw, before=None, *, release_check=False):
     doc, _ = compare(section, raw, before)
-    key, size = SECTIONS[section]
+    key, size = geometry(section, doc)
     blob = (root / key).read_bytes()
     ensure(len(blob) == size and sha(blob) == key, "Invalid geometry object.")
     with tempfile.TemporaryDirectory() as td:
@@ -650,7 +727,7 @@ def rebuild(root, section, raw, before=None, *, release_check=False):
            "Unexpected sheet count.")
     if detail:
         identity = json.dumps(sorted(exceptions), separators=(",", ":")).encode()
-        ensure(sha(identity) == DETAILS[section][3], "Unexpected sheet or degenerate body.")
+        ensure(sha(identity) == DETAILS[section][key][2], "Unexpected sheet or degenerate body.")
     volume = data["total"]["volume_mm3"]
     ensure(math.isfinite(volume) and volume > 0, "Invalid solid volume.")
     return dict(version=VERSION, section=section, sha256=sha(raw), bodies=len(bodies), features=len(timeline),
@@ -697,7 +774,13 @@ def ci(base, head):
                 print(json.dumps({"section": name, "skipped": "not published at base or head"}), flush=True)
                 continue
             if before is None:
-                ensure(optional and sha(raw) == (DETAILS[name][2] if name in DETAILS else GEAR_BASELINE), "Unreviewed section baseline.")
+                reviewed = {v[1] for v in DETAILS[name].values()} if name in DETAILS else {GEAR_BASELINE, REBASELINE[name][1]}
+                ensure(optional and sha(raw) in reviewed, "Unreviewed section baseline.")
+            elif rebaseline(name, before, raw):
+                # The reviewed move to the 17 Dec baseline: a new import, rebuilt on its own.
+                # Edits merged on the 16 Dec import (if any) are superseded; the diff shows them.
+                print(json.dumps({"section": name, "baseline": "17 Dec 2026 (Julius's STEP)"}), flush=True)
+                before = None
             report = rebuild(root, name, raw, before, release_check=True)
             print(json.dumps(report), flush=True)
     print("Rebuild only. Fit, tolerances, materials and engineering acceptance require human review.")

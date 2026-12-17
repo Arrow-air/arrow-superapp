@@ -1,6 +1,6 @@
 // Published *display only* triangles. Match the whole Git document, not just the
 // import or filename. A miss must never show an old version in a review.
-import details from './details.json' with { type: 'json' };
+import { releases, type Detail, type DetailKey } from './releases.ts';
 import type { BodyMesh, ModelMeshes } from './CompareLoader';
 
 export const pins = [
@@ -18,6 +18,22 @@ export const pins = [
     name:'landing-gear',count:90,bytes:1803186,inflated:2737992,
     src:'8ad0e7f832d3c2632974f7d7cd8238835d851a85f0ad886bf9170fd53d9fac2a',
     digest:'240aa4c692b0a5d4ae1863c80a1cdb0e8726c1535ebf5f897391327373da74b9'
+  },
+  // The 17 Dec baseline (Julius's STEP, releases.ts)
+  {
+    name:'frame',count:63,bytes:3362594,inflated:5722168,
+    src:'5b083ee98c8ce611654362e0e0aa6a57a41ed7d2e4447237169533fa83337fe1',
+    digest:'7132a6f07c1ba2d5f569bdddae330c350f73c9d19adf8d364667b64e69f4fa22'
+  },
+  {
+    name:'mounts-and-guides',count:20,bytes:709341,inflated:1385736,
+    src:'c29d8e9afc9c06c0cf510c22be10888caefe7ebd35da98b18fb932a6c6a77ddd',
+    digest:'5570040ec7c7e943d573afbcdeced9128c9e0f32927a2d1bb33da51b21050909'
+  },
+  {
+    name:'landing-gear',count:43,bytes:2143194,inflated:3351340,
+    src:'43edd06edc78bec12030cbbdb43ffa22197f572e46baa1ebd74ea287f7bf8bc9',
+    digest:'55d6b9c59a093be2515c46f343e61d7a62b66f9e8d8f7a2aae406fbba9ea0b8c'
   }
 ];
 async function hash(buffer:ArrayBuffer){
@@ -67,9 +83,12 @@ export async function quickMesh(
 
 /** Assembly overview only. A single indexed mesh per section, with an exclusive
  * end-index for each body. Never feed the simplified triangles to a CAD diff. */
-export async function detailPreview(name:keyof typeof details, text:string, signal:AbortSignal, sized:(bytes:number)=>void) {
-  const pin=details[name];
-  if(!globalThis.crypto?.subtle||await hash(new TextEncoder().encode(text).buffer)!==pin.src)return;
+export async function detailPreview(name:DetailKey, text:string, signal:AbortSignal, sized:(bytes:number)=>void) {
+  if(!globalThis.crypto?.subtle)return;
+  const src=await hash(new TextEncoder().encode(text).buffer);
+  // The exact source of either release (releases.ts); anything else has no published layer.
+  const pin:Detail|undefined=releases.map(r=>r.details[name]).find(d=>d.src===src);
+  if(!pin)return;
   sized(pin.meshBytes);
   const res=await fetch('/cad/pt15/'+pin.preview+'.bin',{
     signal:AbortSignal.any([signal,AbortSignal.timeout(30000)]),credentials:'omit',redirect:'error'

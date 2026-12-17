@@ -100,8 +100,10 @@ export function applyEdits(doc, edits) {
 // Any format the pinned SolidCraft can open is accepted (solidcraft.mjs). What counts as a link is
 // design-links.mjs, which the editor's Review draft and the desktop import share.
 const BLOB_REF = { step_blob: /^blobs\/[0-9a-f]{64}\.step$/, records_blob: /^blobs\/[0-9a-f]{64}\.records$/ };
+// requested_body_names: SolidCraft's own record of imported bodies renamed (the 17 Dec frame names its
+// adapter solids after their part number); names only, walked like the rest.
 const IMPORT_KEYS = new Set(['type', 'id', 'name', 'suppressed', 'file', 'step', 'step_blob', 'records', 'records_blob',
-  'body_names', 'component', 'components', 'made_component', 'skip', 'link_faces']);
+  'body_names', 'requested_body_names', 'component', 'components', 'made_component', 'skip', 'link_faces']);
 const CHECKED = new Set(['file', 'step', 'step_blob', 'records', 'records_blob']);
 const IMPORT_ONLY = new Set(['file', 'step_blob', 'records_blob', 'link_faces']);
 const PROTO_KEYS = new Set(['__proto__', 'prototype', 'constructor']);

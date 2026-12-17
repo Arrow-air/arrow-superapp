@@ -6,22 +6,15 @@ import { findLinks, isLink, linkedSketches } from '../../../scripts/cad/design-l
 import { layoutChanges } from '../../../scripts/cad/placements.mjs';
 import solidcraft from '../../../scripts/cad/solidcraft.json' with { type: 'json' };
 
-import details from './details.json' with { type: 'json' };
+import { detailRelease, releaseByHash, releases, sectionObjects, type Detail, type Release } from './releases.ts';
 
 export const emptyStep='blobs/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.step';
-const aircraftStore='https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-assemblies-v1/sha256/d6b85169ed3b3230012ad8705862fff5f37db8cb23ec5bb912ff138e3a4e5819';
-const aircraftSize=98855958;
-const aircraftHash='d6b85169ed3b3230012ad8705862fff5f37db8cb23ec5bb912ff138e3a4e5819';
-function detailParts() {
-  return Object.fromEntries(Object.entries(details).map(([key,item])=>[key,{hash:item.records,bytes:item.bytes}])) as
-    Record<keyof typeof details,{hash:string;bytes:number}>;
-}
-export const parts = {
-  ...detailParts(),
-  frame: { hash:'c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286', bytes:8373427 },
-  'mounts-and-guides': { hash:'4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106', bytes:2883878 },
-  'landing-gear': { hash:'83b2e96486040ffd8e614f7e18fb79b7eedbb3fd4af8d57b7194c065bbc40d2f', bytes:2796169 },
-} as const;
+const assemblies='https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-assemblies-v1/sha256/';
+const details=releases[0].details;
+// Each section's accepted objects: its import in either complete release (releases.ts).
+export const parts = Object.fromEntries(
+  [...Object.keys(details),'frame','mounts-and-guides','landing-gear'].map(key=>[key,sectionObjects(key)]),
+) as Record<keyof typeof details|'frame'|'mounts-and-guides'|'landing-gear',{hash:string;bytes:number}[]>;
 type Part = keyof typeof parts;
 const store = 'https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-public-v1/sha256/';
 const MAX = 8 * 1024 * 1024;
@@ -32,11 +25,17 @@ const stale = 'This copy doesn’t match the current parts or placements. Keep y
 const older = 'If this copy is older than the section here, download a fresh copy and reapply the edit.';
 const unsupported = 'Keep the original assembly and add features to it. External files and replacement imports aren’t supported.';
 const records=(key:Part)=>Object.hasOwn(details,key);
-const ref = (key:Part) => 'blobs/'+parts[key].hash+(records(key)?'.records':'.step');
+const refOf = (key:Part, hash:string) => 'blobs/'+hash+(records(key)?'.records':'.step');
+const refs = (key:Part) => parts[key].map(o=>refOf(key,o.hash));
+// The object a section's import names, if it is one of that section's accepted objects.
+function objectOf(key:Part, first:any) {
+  const name = records(key) ? first?.records_blob : first?.step_blob;
+  return parts[key].find(o=>refOf(key,o.hash)===name);
+}
 export function matchesSection(key:Part, first:any) {
-  return first?.type==='import' && first.step==='' && first.records==null && (records(key)
-    ? first.step_blob===emptyStep && first.records_blob===ref(key) && Array.isArray(first.link_faces)
-    : first.step_blob===ref(key) && first.records_blob===undefined && first.link_faces===undefined);
+  return first?.type==='import' && first.step==='' && first.records==null && !!objectOf(key,first) && (records(key)
+    ? first.step_blob===emptyStep && Array.isArray(first.link_faces)
+    : first.records_blob===undefined && first.link_faces===undefined);
 }
 // Desktop SolidCraft projects a face's edges into a sketch made on it, saved as links that Arrow's
 // checker refuses (design-links.mjs). Say which sketches and how to fix them.
@@ -104,20 +103,19 @@ function design(text:string, key:Part) {
   return doc;
 }
 
-async function verify(key:Part, data:Uint8Array<ArrayBuffer>) {
-  const expected = parts[key];
+async function verify(expected:{hash:string;bytes:number}, data:Uint8Array<ArrayBuffer>) {
   requireFile(data.length===expected.bytes, damaged);
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256',data));
   requireFile(Array.from(hash,b=>b.toString(16).padStart(2,'0')).join('')===expected.hash,
     'The original geometry changed. Download a fresh copy and add your edits without replacing the import.');
 }
 
-async function fetchBytes(request:typeof fetch,url:string,bytes:number,range?:string) {
+async function fetchBytes(request:typeof fetch,url:string,bytes:number,range?:string,whole=bytes) {
   const res = await request(url,{headers:range?{Range:range}:undefined,credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'});
   requireFile(res.ok && !!res.body,'The model is unavailable. Please try the download again.');
   const reader = res.body.getReader();
   // Some caches ignore Range and send the entire object.
-  const payload = new Uint8Array(range&&res.status===200?aircraftSize:bytes);
+  const payload = new Uint8Array(range&&res.status===200?whole:bytes);
   let offset = 0;
   for(;;){
     const {done,value} = await reader.read();
@@ -135,26 +133,32 @@ async function checkDigest(data:Uint8Array<ArrayBuffer>, expected:string){
   requireFile(Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('')===expected,damaged);
 }
 
-// Only for the one SHA-verified release. Forward already-deflated members
+// Only for a SHA-verified complete release (releases.ts). Forward already-deflated members
 // (over 500 MB raw) into a new .sc without inflating, changing or retaining
 // their geometry. Never use this path for user-provided ZIPs. The whole
-// aircraft opens with `hidden` placements hidden (aircraftView.ts).
-export async function aircraftPackage(section?:{key:Part;text:string},request:typeof fetch=fetch,hidden:number[][]=[]) {
+// aircraft (release `hash`) opens with `hidden` placements hidden (aircraftView.ts).
+export async function aircraftPackage(section?:{key:Part;text:string},request:typeof fetch=fetch,hidden:number[][]=[],hash='') {
   let text:string;
   let data:Uint8Array<ArrayBuffer>;
-  let record:typeof details[keyof typeof details]|undefined;
+  let record:Detail|undefined;
+  let release:Release|undefined;
   if(section){
     requireFile(Object.hasOwn(details,section.key),different);
-    design(section.text,section.key);
-    record=details[section.key as keyof typeof details];
+    const doc=design(section.text,section.key);
+    // The release holding this document's own record.
+    const found=detailRelease(section.key,String(doc.features[0].records_blob).slice(6,-8));
+    requireFile(found,different);
+    ({release,detail:record}=found);
     const {start,length,compressed}=record;
-    const bytes=await fetchBytes(request,aircraftStore,length,'bytes='+start+'-'+(start+length-1));
+    const bytes=await fetchBytes(request,assemblies+release.hash,length,'bytes='+start+'-'+(start+length-1),release.bytes);
     data=bytes.length===length?bytes:bytes.slice(start,start+length);
     await checkDigest(data,compressed);
     text=section.text;
   } else {
-    data=await fetchBytes(request,aircraftStore,aircraftSize);
-    await checkDigest(data,aircraftHash);
+    release=releaseByHash(hash);
+    requireFile(release,'Choose a published release of the aircraft.');
+    data=await fetchBytes(request,assemblies+release.hash,release.bytes);
+    await checkDigest(data,release.hash);
     const source=unzipSync(data,{filter:e=>e.name==='document.json'});
     const doc=JSON.parse(decode(source['document.json']));
     doc.name='Caribou-PT15-Work';
@@ -173,7 +177,7 @@ export async function aircraftPackage(section?:{key:Part;text:string},request:ty
     entry.ondata(null,compressed,true);
   }
   if(section&&record){
-    forward(ref(section.key),data,record.crc,record.bytes);
+    forward(refOf(section.key,record.records),data,record.crc,record.bytes);
     const step=new ZipDeflate(emptyStep);
     zip.add(step);step.push(new Uint8Array(),true);
   }else{
@@ -207,13 +211,13 @@ export async function aircraftPackage(section?:{key:Part;text:string},request:ty
 export async function desktopPackage(name:string, text:string, request:typeof fetch=fetch) {
   const key = keys.find(k=>k===name);
   requireFile(key, different);
-  design(text,key);
-  const item = parts[key];
+  const doc = design(text,key);
   if(records(key))return aircraftPackage({key,text},request);
+  const item = objectOf(key,doc.features[0])!;
   const geometry=await fetchBytes(request,store+item.hash,item.bytes);
-  await verify(key,geometry);
+  await verify(item,geometry);
   return zipSync({
-    [ref(key)]:geometry,
+    [refOf(key,item.hash)]:geometry,
     'document.json':enc.encode(text),
     'container.json':enc.encode('{"format":"solidcraft-container/1"}'),
   },{level:3});
@@ -233,9 +237,9 @@ export async function openDesktop(input:File|FolderFile[]) {
     else if(name==='container.json')requireFile(size<=512,damaged);
     else if(name===emptyStep)requireFile(size===0,damaged);
     else {
-      const match = keys.find(k=>ref(k)===name);
+      const match = keys.find(k=>refs(k).includes(name));
       requireFile(match && !key,different);
-      requireFile(size===parts[match].bytes,damaged);
+      requireFile(parts[match].some(o=>refOf(match,o.hash)===name && o.bytes===size),damaged);
       key = match;
     }
   }
@@ -247,8 +251,11 @@ export async function openDesktop(input:File|FolderFile[]) {
   try { format = JSON.parse(decode(marker))?.format; } catch { /* not JSON: not SolidCraft's marker */ }
   requireFile(format==='solidcraft-container/1',notDesign);
   const document = decode(await read('document.json'));
-  design(document,key);
-  await verify(key,await read(ref(key)));
+  const doc = design(document,key);
+  // The package's geometry must be the object its own document names.
+  const item = objectOf(key,doc.features[0])!;
+  requireFile(files.has(refOf(key,item.hash)),different);
+  await verify(item,await read(refOf(key,item.hash)));
   return {name:key, document};
 }
 

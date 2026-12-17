@@ -42,31 +42,44 @@ class RebuildTest(unittest.TestCase):
             self.assertEqual(report["sha256"], verify.sha(raw))
 
     def test_native_rebuilds(self):
-        # The shared checker must work on the native sections *before* Caribou can land them.
+        # The shared checker must work on the native sections *before* Caribou can land them: every
+        # native section of every complete release, as release-section.mjs splits it from the release.
         store = Path(os.environ["CAD_STORE"])
-        archive = store / verify.ARCHIVE
-        self.assertEqual(verify.sha(archive.read_bytes()), verify.ARCHIVE)
-        with zipfile.ZipFile(archive) as package:
-            aircraft = package.read("document.json")
         split = Path(__file__).with_name("release-section.mjs")
-        # body_names lists definitions; the evaluator returns every installed occurrence.
-        expected = {key: value["count"] for key, value in json.loads(
-            (Path(__file__).resolve().parents[3] / "src/modules/cad/details.json").read_bytes()).items()}
-        self.assertEqual(expected.keys(), verify.DETAILS.keys())
-        for name, (record, _, digest, _) in verify.DETAILS.items():
-            with self.subTest(section=name):
-                raw = subprocess.check_output(["node", split, name, record], input=aircraft, timeout=30)
-                self.assertEqual(verify.sha(raw), digest)
-                ordinary = (200, 180, 2) if name == "power" else (103, 55, 2)
-                self.assertEqual(verify.budget(name, raw), ordinary)  # the HTTP worker
-                self.assertEqual(verify.budget(name, raw + b" ", release_check=True), ordinary)
-                self.assertEqual(verify.budget(name, raw, release_check=True), verify.RELEASE.get(name, ordinary))
-                start = resource.getrusage(resource.RUSAGE_CHILDREN)
-                result = verify.rebuild(store, name, raw, release_check=True)
-                end = resource.getrusage(resource.RUSAGE_CHILDREN)
-                cpu = end.ru_utime + end.ru_stime - start.ru_utime - start.ru_stime
-                self.assertEqual(result["bodies"], expected[name])
-                print(f'{name}: {result["bodies"]} bodies, {cpu:.1f} CPU seconds', flush=True)
+        app = Path(__file__).resolve().parents[3]
+        counts = {  # body_names lists definitions; the evaluator returns every installed occurrence.
+            "d6b85169ed3b3230012ad8705862fff5f37db8cb23ec5bb912ff138e3a4e5819": "src/modules/cad/details.json",
+            "75aab957b69cd4ed6b333f31ec34f9d86c1812713623c168615ce31038a7d559": "src/modules/cad/details-2026-12-17.json",
+        }
+        self.assertEqual(counts.keys(), verify.RELEASES.keys())
+        done = set()
+        for archive, (size, held) in verify.RELEASES.items():
+            self.assertEqual(verify.sha((store / archive).read_bytes()), archive)
+            details = json.loads((app / counts[archive]).read_bytes())
+            self.assertEqual(details.keys(), verify.DETAILS.keys())
+            self.assertEqual(held.keys(), verify.DETAILS.keys())
+            with zipfile.ZipFile(store / archive) as package:
+                aircraft = package.read("document.json")
+            for name, record in held.items():
+                _, digest, _ = verify.DETAILS[name][record]
+                with self.subTest(release=archive[:8], section=name):
+                    raw = subprocess.check_output(["node", split, name, record], input=aircraft, timeout=30)
+                    self.assertEqual(verify.sha(raw), digest)
+                    self.assertEqual(details[name]["records"], record)
+                    self.assertEqual(details[name]["src"], digest)
+                    if record in done:
+                        continue  # the same section in both releases: rebuilt once
+                    done.add(record)
+                    ordinary = (200, 180, 2) if name == "power" else (103, 55, 2)
+                    self.assertEqual(verify.budget(name, raw), ordinary)  # the HTTP worker
+                    self.assertEqual(verify.budget(name, raw + b" ", release_check=True), ordinary)
+                    self.assertEqual(verify.budget(name, raw, release_check=True), verify.RELEASE.get(name, ordinary))
+                    start = resource.getrusage(resource.RUSAGE_CHILDREN)
+                    result = verify.rebuild(store, name, raw, release_check=True)
+                    end = resource.getrusage(resource.RUSAGE_CHILDREN)
+                    cpu = end.ru_utime + end.ru_stime - start.ru_utime - start.ru_stime
+                    self.assertEqual(result["bodies"], details[name]["count"])
+                    print(f'{name} ({archive[:8]}): {result["bodies"]} bodies, {cpu:.1f} CPU seconds', flush=True)
 
     def test_published_aircraft_sections(self):
         for name in verify.DETAILS:
@@ -119,13 +132,14 @@ class RebuildTest(unittest.TestCase):
         raw = self.source(name)
         doc = json.loads(raw)
         occurrence = {o["id"]: o for o in doc["occurrences"]}
-        r = next(o for o in doc["occurrences"] if o["name"].endswith("[BatGuide_LB_P]:1"))
+        # "[BatGuide_LB_P]:1" in the 16 Dec baseline, "[BatGuide_LB_P]" in the 17 Dec one.
+        r = next(o for o in doc["occurrences"] if "[BatGuide_LB_P]" in o["name"])
         path = [r["id"]]
         while occurrence[path[0]]["parent"]:
             path.insert(0, next(o["id"] for o in doc["occurrences"] if o["component"] == occurrence[path[0]]["parent"]))
         label = "/".join(occurrence[i]["name"] for i in path)
         guides = sorted(n for n, c in doc["body_components"].items() if c == r["component"])
-        key, size = verify.SECTIONS[name]
+        key, size = verify.geometry(name, doc)
         with tempfile.TemporaryDirectory() as td:
             work = Path(td)
 
@@ -184,9 +198,9 @@ class RebuildTest(unittest.TestCase):
         store, name = Path(os.environ["CAD_STORE"]), "mounts-and-guides"
         raw = self.source(name)
         doc = json.loads(raw)
-        guide = next(o for o in doc["occurrences"] if o["name"].endswith("[BatGuide_LF_N]:1"))
+        guide = next(o for o in doc["occurrences"] if "[BatGuide_LF_N]" in o["name"])
         top = next(o for o in doc["occurrences"] if o["parent"] == 0)
-        key, size = verify.SECTIONS[name]
+        key, size = verify.geometry(name, doc)
         steps = [
             {"command": "component.create", "params": {"name": "Bay plate", "parent": top["component"], "activate": True}},
             {"command": "sketch.create", "params": {"plane": "XY", "offset": "-55 mm"}},

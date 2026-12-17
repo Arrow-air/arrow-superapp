@@ -12,10 +12,14 @@ const host = 'https://app.arrowair.com';
 const frame = document.querySelector('iframe');
 // Only the reviewed public imports. A PR cannot choose a URL or add
 // arbitrary objects. STEP bytes live only inside this isolated runtime.
+// The 16 Dec baseline, then the 17 Dec one (Julius's STEP): app releases.ts.
 const objects = new Map([
   ['c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286',8373427],
   ['4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106',2883878],
   ['83b2e96486040ffd8e614f7e18fb79b7eedbb3fd4af8d57b7194c065bbc40d2f',2796169],
+  ['0f66c4162ffb75825a98ced725011976f0fee678287e9e15fbf3417a78bedb00',12867367],
+  ['d5417e9ae958ee76a9bd387714f9011a82ac7bf2187b4d8424e0228a4099e7b1',1449435],
+  ['71e0ce469625b860b422f488417d26b9875fea5c656154a890229025a3c54575',7844412],
 ]);
 let original, bodyOffsets;
 async function verify(bytes,hash) {
@@ -87,9 +91,12 @@ async function compact(result) {
 // Session-only, generated paths. Never take a file path or a command from
 // the host. The editable section and its peer are hydrated independently.
 const sections={
-  frame:{label:'Frame',hash:'c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286'},
-  'mounts-and-guides':{label:'Mounts and guides',hash:'4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106'},
-  'landing-gear':{label:'Landing gear',hash:'83b2e96486040ffd8e614f7e18fb79b7eedbb3fd4af8d57b7194c065bbc40d2f'}
+  frame:{label:'Frame',hashes:['c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286',
+    '0f66c4162ffb75825a98ced725011976f0fee678287e9e15fbf3417a78bedb00']},
+  'mounts-and-guides':{label:'Mounts and guides',hashes:['4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106',
+    'd5417e9ae958ee76a9bd387714f9011a82ac7bf2187b4d8424e0228a4099e7b1']},
+  'landing-gear':{label:'Landing gear',hashes:['83b2e96486040ffd8e614f7e18fb79b7eedbb3fd4af8d57b7194c065bbc40d2f',
+    '71e0ce469625b860b422f488417d26b9875fea5c656154a890229025a3c54575']}
 };
 let context;
 // The SolidCraft release this editor runs. scripts/cad/solidcraft-pin.mjs keeps this line
@@ -107,7 +114,7 @@ function validateSource(text,section) {
   const doc=JSON.parse(text);
   const first=doc?.features?.[0];
   if(!openableFormat(doc,section.label) || !Array.isArray(doc.features) || first?.type!=='import' ||
-     first.step_blob!=='blobs/'+section.hash+'.step' || doc.features.some((f,i)=>i && f.type==='import') ||
+     !section.hashes.some(hash=>first.step_blob==='blobs/'+hash+'.step') || doc.features.some((f,i)=>i && f.type==='import') ||
      Object.keys(doc.links||{}).length)
     throw Error('Expected a single published import for '+section.label+'.');
 }
@@ -166,9 +173,15 @@ async function resumeSection(app) {
 }
 // The cache embeds two imports and their original instance trees, not external
 // subassembly links. Wait for the actual document, not the empty startup tab.
-const airframeHash='d31dddf584d27dd0b6f6d61eb92e98020679c3ff75799929f921598c69392f67';
-const gearHash='81606ebb482f8c429a0f91a6a33cca0429c46189def4071bcdfa0206973bbed8';
-async function readyAirframe(app,progress,withGear=false){
+// Each cached airframe with its body count: the 83-body pair, the 16 Dec three-section airframe
+// and the 17 Dec one (app releases.ts). The host names one of these hashes, never a URL.
+const airframes=new Map([
+  ['d31dddf584d27dd0b6f6d61eb92e98020679c3ff75799929f921598c69392f67',83],
+  ['81606ebb482f8c429a0f91a6a33cca0429c46189def4071bcdfa0206973bbed8',173],
+  ['170429d1f8744f9c8f1b77fab3201a5c2e60aeee2f8f9e554453ec052070e9b5',126],
+]);
+async function readyAirframe(app,progress,cached){
+  const withGear=airframes.get(cached)!==83;
   const expected=['01_Frame','06_Mounts_and_guides'];
   if(withGear)expected.push('07_Landing_gear');
   progress('Opening editable airframe…');
@@ -178,7 +191,7 @@ async function readyAirframe(app,progress,withGear=false){
     if(state.bodies.length){
       const {documents}=await app.execute('document.list',{});
       const active=documents.find(d=>d.active);
-      if(active?.name==='Caribou-PT15-Airframe' && state.bodies.length===(withGear?173:83) &&
+      if(active?.name==='Caribou-PT15-Airframe' && state.bodies.length===airframes.get(cached) &&
          state.timeline.length===expected.length &&
          expected.every((name,i)=>state.timeline[i].name===name && !state.timeline[i].error)){
         const first=await app.request('document.revision');
@@ -205,10 +218,10 @@ async function viewAssembly(app,items,progress,cached=false){
     validateSource(text,sections[key]);
   }
   if(cached){
-    const withGear=cached===gearHash;
-    if(!seen.has('frame') || !seen.has('mounts-and-guides') || seen.has('landing-gear')!==withGear)
+    const withGear=airframes.get(cached)!==83;
+    if(!airframes.has(cached) || !seen.has('frame') || !seen.has('mounts-and-guides') || seen.has('landing-gear')!==withGear)
       throw Error('Missing airframe section.');
-    return readyAirframe(app,progress,withGear);
+    return readyAirframe(app,progress,cached);
   }
   context={viewer:true};
   await app.execute('file.new',{name:'Caribou PT1.5'});
@@ -216,10 +229,10 @@ async function viewAssembly(app,items,progress,cached=false){
   if(!document_id)throw Error('Missing assembly document.');
   context.root=document_id;
   for(const {key,text} of items){
-    const {label,hash}=sections[key];
+    const {label,hashes}=sections[key];
     progress('Building '+label+'…');
     const design=await hydrate(text);
-    if(original?.hash!==hash)throw Error('Unexpected geometry for '+label+'.');
+    if(!hashes.includes(original?.hash))throw Error('Unexpected geometry for '+label+'.');
     original=undefined;
     const link=await app.execute('component.insert_design',{document:design,name:label,structure:true,translate:[0,0,0]});
     if(!link.component||!link.occurrence)throw Error('Could not place '+label+'.');
@@ -256,7 +269,7 @@ async function openAssembly(app,args,progress) {
   const savePart=async(text,section,path)=>{
     progress('Opening '+section.label+'…');
     const source=await hydrate(text);
-    if(original?.hash!==section.hash)throw Error('Wrong geometry for this section.');
+    if(!section.hashes.includes(original?.hash))throw Error('Wrong geometry for this section.');
     const opened=await app.request('document.import',{text:source,name:section.label});
     if(opened.errors)throw Error('This section has feature errors.');
     const saved=await app.execute('file.save_as',{path});
@@ -264,7 +277,7 @@ async function openAssembly(app,args,progress) {
   };
   progress('Reading '+peer.label+' for reference…');
   const reference=await hydrate(args.peer);
-  if(original?.hash!==peer.hash)throw Error('Unexpected reference geometry.');
+  if(!peer.hashes.includes(original?.hash))throw Error('Unexpected reference geometry.');
   await savePart(args.text,selected,targetPath);
   progress('Linking Caribou PT1.5…');
   await app.execute('file.new',{name:'Caribou PT1.5'});
@@ -301,9 +314,9 @@ async function projectionOff(app) {
   return false;
 }
 
-// The complete aircraft (the 'native' whole release, assembly.ts fullHash): which of its ten sections
+// The complete aircraft (the 'native' whole release, app releases.ts): which of its ten sections
 // show. The host names section keys, never placements: these are that file's own, as in the app's
-// aircraftView.ts. A shown section keeps its PCB component detail hidden (desktop only).
+// aircraftView.ts, for the release open (told apart by its body count). A shown section keeps its PCB component detail hidden (desktop only).
 // Hiding and showing isn't an edit. SolidCraft's full workspace keeps a browser copy of a design with
 // unsaved changes: for this aircraft that capture blocks its one thread for ~6.5 s, in the same frame
 // as the change. So the changes and "saved" go together, before that frame's autosave looks: each
@@ -313,11 +326,19 @@ async function projectionOff(app) {
 // never marked saved (the cost is one autosave). A design with unsaved edits is never marked saved.
 const aircraftSections={frame:2,'mounts-and-guides':117,'landing-gear':161,propulsion:497,power:591,
   avionics:2522,sensors:5929,harness:6241,fasteners:6627,longshot:7977};
-const aircraftDetail=[[591,701,702,703,704,705],[591,701,702,703,704,716],[591,701,702,703,1006,1007],
-  [591,701,702,703,1006,1018],[591,701,702,703,1308,1309],[591,701,702,703,1308,1320],[591,701,702,703,1610,1611],
-  [591,701,702,703,1610,1622],[591,701,702,703,1912,1913],[591,701,702,703,1912,1924],[591,701,702,703,2214,2215],
-  [591,701,702,703,2214,2226],[2522,3686,3687,3688,3689],[2522,3686,3687,3688,3693],[2522,3686,3687,3688,4477],
+const avionicsDetail=[[2522,3686,3687,3688,3689],[2522,3686,3687,3688,3693],[2522,3686,3687,3688,4477],
   [2522,3686,3687,3688,4950,4951]];
+// By the release's body count: the 16 Dec release (22,742 bodies) and the 17 Dec one (22,678).
+const aircraftDetails=new Map([
+  [22742,[[591,701,702,703,704,705],[591,701,702,703,704,716],[591,701,702,703,1006,1007],
+    [591,701,702,703,1006,1018],[591,701,702,703,1308,1309],[591,701,702,703,1308,1320],[591,701,702,703,1610,1611],
+    [591,701,702,703,1610,1622],[591,701,702,703,1912,1913],[591,701,702,703,1912,1924],[591,701,702,703,2214,2215],
+    [591,701,702,703,2214,2226],...avionicsDetail]],
+  [22678,[[591,673,674,675,676,677],[591,673,674,675,676,688],[591,673,674,675,977,978],[591,673,674,675,977,979],
+    [591,673,674,675,983,978],[591,673,674,675,983,979],[591,673,674,675,984,978],[591,673,674,675,984,979],
+    [591,673,674,675,985,978],[591,673,674,675,985,979],[591,673,674,675,986,978],[591,673,674,675,986,979],
+    ...avionicsDetail]],
+]);
 function sectionList(shown){
   if(!Array.isArray(shown)||shown.length>Object.keys(aircraftSections).length||new Set(shown).size!==shown.length||
      !shown.every(k=>typeof k==='string'&&Object.hasOwn(aircraftSections,k)))throw Error('Choose sections of the aircraft.');
@@ -332,7 +353,7 @@ async function showSections(app,shown){
   const before=context.shown;
   const off=Object.keys(aircraftSections).filter(k=>!shown.includes(k)&&(!before||before.includes(k)));
   const on=shown.filter(k=>!before||!before.includes(k));
-  const detail=aircraftDetail.filter(p=>on.some(k=>aircraftSections[k]===p[0]));
+  const detail=aircraftDetails.get(context.parts).filter(p=>on.some(k=>aircraftSections[k]===p[0]));
   const changes=[];
   if(off.length)changes.push({visible:false,paths:off.map(k=>[aircraftSections[k]])});
   if(on.length)changes.push({visible:true,paths:on.map(k=>[aircraftSections[k]])});
@@ -380,7 +401,7 @@ if (parent !== window && top === parent) {
   const draft=stamp && /^(?:[0-9a-f]{64}|[0-9a-f]{40})$/.test(stamp) ? 'drafts/'+part+'/'+stamp : part;
   const release=params.get('airframe');
   // The airframe this editor opened on load. A reset closes it, and the next assembly is linked live.
-  let cached=!part && (release===airframeHash || release===gearHash) ? release : '';
+  let cached=!part && airframes.has(release) ? release : '';
   const url = cached ? '/airframe/'+cached+'/Caribou-PT15-Airframe.sc'
     : packaged ? '/cad-preview/' + draft + '.sc' : '';
   frame.src = '/?embed=editor' + (url ? '&open='+encodeURIComponent(url) : params.has('sample') ? '&sample' : '') +
@@ -831,14 +852,14 @@ if (parent !== window && top === parent) {
                 if(!state.bodies.length)continue;
                 const names=whole?['01_Frame','06_Mounts_and_guides','07_Landing_gear',...Object.values(expected)]:[expected[args.section]];
                 if(names.some((n,i)=>state.timeline[i]?.name!==n) ||
-                  (whole&&(state.bodies.length!==22742||state.timeline.length!==10)))
+                  (whole&&(!aircraftDetails.has(state.bodies.length)||state.timeline.length!==10)))
                   throw Error('Unexpected aircraft geometry.');
                 const rev=await next.request('document.revision');
                 if(rev.document_id!==active.document_id)continue;
                 app=next;
                 // A new SolidCraft session: no face edges in new sketches here either.
                 await projectionOff(app);
-                context=whole?{root:rev.document_id,viewer:true,internal:true,aircraft:true,shown:opening}
+                context=whole?{root:rev.document_id,viewer:true,internal:true,aircraft:true,shown:opening,parts:state.bodies.length}
                   :{child:rev.document_id,label:args.section};
                 await app.execute('view.fit',{});
                 result={...rev,location:whole?'assembly':'section',internal:whole,errors:state.timeline.filter(f=>f.error).length};

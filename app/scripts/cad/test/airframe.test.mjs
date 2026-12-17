@@ -45,7 +45,7 @@ test('waits for the active airframe tab, not an empty document or another revisi
     inspect:async()=>({bodies:Array(++polls===1?0:83),timeline:[{name:'01_Frame'},{name:'06_Mounts_and_guides'}]}),
     execute:async command=>command==='view.fit'?{}:{documents:[{name:'Caribou-PT15-Airframe',document_id:'ok',active:true}]},
     request:async()=>({document_id:polls===2?'other':'ok',revision:3})
-  },()=>{});
+  },()=>{},hash);
   assert.equal(polls,3);assert.equal(r.location,'assembly');assert.equal(r.internal,true);
 });
 
@@ -76,6 +76,38 @@ test('the gear release will not report ready on the previous tab or an incomplet
     inspect:async()=>({bodies:Array(++polls===1?83:173),timeline:timeline.slice(0,polls<3?2:3)}),
     execute:async command=>command==='view.fit'?{}:{documents:[{name:'Caribou-PT15-Airframe',document_id:'ok',active:true}]},
     request:async()=>({document_id:'ok',revision:3})
-  },()=>{},true);
+  },()=>{},'81606ebb482f8c429a0f91a6a33cca0429c46189def4071bcdfa0206973bbed8');
   assert.equal(polls,3);assert.equal(r.internal,true);
+});
+
+test('the 17 Dec airframe (126 bodies) requires its own three exact sources, never the 16 Dec ones',async t=>{
+  const pins={
+    frame:'5b083ee98c8ce611654362e0e0aa6a57a41ed7d2e4447237169533fa83337fe1',
+    'mounts-and-guides':'c29d8e9afc9c06c0cf510c22be10888caefe7ebd35da98b18fb932a6c6a77ddd',
+    'landing-gear':'43edd06edc78bec12030cbbdb43ffa22197f572e46baa1ebd74ea287f7bf8bc9',
+    'old-gear':'8ad0e7f832d3c2632974f7d7cd8238835d851a85f0ad886bf9170fd53d9fac2a',
+  };
+  const items=['frame','mounts-and-guides','landing-gear'].map(key=>({key,text:key}));
+  const release='170429d1f8744f9c8f1b77fab3201a5c2e60aeee2f8f9e554453ec052070e9b5';
+  assert(bridge.includes(release) && editor.includes(release));
+  t.mock.method(crypto.subtle,'digest',async(_,bytes)=>
+    Uint8Array.from(Buffer.from(pins[new TextDecoder().decode(bytes)]||'00','hex')).buffer);
+  assert.equal(await airframeCache([...items].reverse()),release);
+  // A 17 Dec frame with the 16 Dec landing gear is neither airframe.
+  assert.equal(await airframeCache(items.map(x=>x.key==='landing-gear'?{...x,text:'old-gear'}:x)),'');
+  for(const item of items)
+    assert.equal(await airframeCache(items.map(x=>x===item?{...x,text:'changed'}:x)),'');
+});
+
+test('the 17 Dec airframe opens with 126 bodies and its three imports',async()=>{
+  let polls=0;
+  const code=bridge.slice(bridge.indexOf('const objects ='),bridge.indexOf('let port;'));
+  const open=runInNewContext(code+';readyAirframe',{setTimeout:fn=>fn()});
+  const timeline=['01_Frame','06_Mounts_and_guides','07_Landing_gear'].map(name=>({name}));
+  const r=await open({
+    inspect:async()=>({bodies:Array(++polls===1?173:126),timeline}),
+    execute:async command=>command==='view.fit'?{}:{documents:[{name:'Caribou-PT15-Airframe',document_id:'ok',active:true}]},
+    request:async()=>({document_id:'ok',revision:3})
+  },()=>{},'170429d1f8744f9c8f1b77fab3201a5c2e60aeee2f8f9e554453ec052070e9b5');
+  assert.equal(polls,2);assert.equal(r.internal,true);
 });

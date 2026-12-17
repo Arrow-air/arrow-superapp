@@ -47,7 +47,7 @@ const active=()=>{
 };
 test('native assembly rejects swapped sources, extra imports and links before opening a file',()=>{
   const {validateSource,sections}=active();
-  const feature={type:'import',step_blob:'blobs/'+sections.frame.hash+'.step'};
+  const feature={type:'import',step_blob:'blobs/'+sections.frame.hashes[0]+'.step'};
   const doc={format:'solidcraft/92',features:[feature]};
   const check=(d,section=sections.frame)=>validateSource(JSON.stringify(d),section);
   check(doc);
@@ -57,7 +57,7 @@ test('native assembly rejects swapped sources, extra imports and links before op
 });
 test('the editor opens published sources in the pinned format or older and explains newer ones',()=>{
   const {validateSource,sections}=active();
-  const doc=format=>JSON.stringify({format,features:[{type:'import',step_blob:'blobs/'+sections.frame.hash+'.step'}]});
+  const doc=format=>JSON.stringify({format,features:[{type:'import',step_blob:'blobs/'+sections.frame.hashes[0]+'.step'}]});
   validateSource(doc('solidcraft/1'),sections.frame);
   validateSource(doc('solidcraft/'+pin.format),sections.frame);
   const newer=pin.format+1;
@@ -70,7 +70,7 @@ test('the editor opens published sources in the pinned format or older and expla
 test('assembly viewer validates all source identities before loading and never acts as a section',async()=>{
   const {sections,viewAssembly,position,assertTarget,setContext,resumeSection}=active();
   const item=key=>({key,text:JSON.stringify({format:'solidcraft/92',features:[
-    {type:'import',step_blob:'blobs/'+sections[key].hash+'.step'}]})});
+    {type:'import',step_blob:'blobs/'+sections[key].hashes[0]+'.step'}]})});
   const frame=item('frame');
   for(const items of [[],[frame,frame],[{...frame,key:'other'}]])
     await assert.rejects(viewAssembly({},items),/published sections|Invalid section/);

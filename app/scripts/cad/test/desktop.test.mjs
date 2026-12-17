@@ -106,3 +106,22 @@ test('desktop: reject arbitrary archives, path traversal and a tampered STEP eve
   await assert.rejects(openDesktop(file({'container.json':strToU8('{"format":"solidcraft-container/1"}'),
     'document.json':strToU8(JSON.stringify(input)),[path]:new Uint8Array(2883878)})),/original geometry changed/);
 });
+test('desktop: a 17 Dec baseline section fetches its own object; a mixed package is refused',async()=>{
+  // Julius's STEP (releases.ts): the 17 Dec mounts import, its object and size.
+  const next='d5417e9ae958ee76a9bd387714f9011a82ac7bf2187b4d8424e0228a4099e7b1', size=1449435;
+  const doc=JSON.stringify({...base,features:[{...base.features[0],step_blob:'blobs/'+next+'.step'}]});
+  let calls=0;
+  await assert.rejects(desktopPackage(section,doc,async url=>{
+    calls++;
+    assert.equal(url,'https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-public-v1/sha256/'+next);
+    return new Response(new Uint8Array(size),{headers:{'content-length':String(size)}});
+  }),/original geometry changed/);
+  assert.equal(calls,1);
+  const file=data=>new File([zipSync(data,{level:1})],'example.sc');
+  // The 16 Dec object under a 17 Dec document: the document names geometry the package doesn't hold.
+  await assert.rejects(openDesktop(file({'container.json':strToU8('{"format":"solidcraft-container/1"}'),
+    'document.json':strToU8(doc),[path]:new Uint8Array(2883878)})),/isn’t a supported Caribou section/);
+  // The right object name at the wrong size.
+  await assert.rejects(openDesktop(file({'container.json':strToU8('{"format":"solidcraft-container/1"}'),
+    'document.json':strToU8(doc),['blobs/'+next+'.step']:new Uint8Array(2883878)})),/incomplete or damaged/);
+});

@@ -14,7 +14,7 @@ self.onmessage=async ({data})=>{
       self.postMessage({part:pending.name});
     } else {
       // The whole aircraft opens with only the sections asked for showing (aircraftView.ts).
-      const zip=data.aircraft?await aircraftPackage(undefined,fetch,hiddenOccurrences(validShown(data.shown)))
+      const zip=data.aircraft?await aircraftPackage(undefined,fetch,hiddenOccurrences(validShown(data.shown),data.release),data.release)
         :await desktopPackage(data.name,data.text);
       self.postMessage({blob:new Blob([new Uint8Array(zip)],{type:'application/octet-stream'})});
     }

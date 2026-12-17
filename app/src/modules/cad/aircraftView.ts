@@ -1,9 +1,9 @@
-// The complete Caribou PT1.5 release (assembly.ts fullHash) in the browser editor: which of its ten
+// A complete Caribou PT1.5 release (releases.ts) in the browser editor: which of its ten
 // sections show. SolidCraft's browser build draws and refines every shown part on one thread, inside
 // a 4 GB memory: zoomed in on the whole aircraft it stalls for seconds at a time. So the editor opens
 // with the light sections and the person shows the others one by one (bridge.html 'sections').
 // The placements are this exact file's: the bridge holds the same ones and checks every key.
-import type { Section } from './assembly';
+import { fullHash, type Section } from './assembly.ts';
 
 export interface AircraftSection {
   key: Section;
@@ -19,25 +19,54 @@ export interface AircraftSection {
 }
 
 const pcb = (...paths: number[][]) => paths;
-export const aircraftSections: AircraftSection[] = [
-  { key: 'frame', occurrence: 2, parts: 63, light: true },
-  { key: 'mounts-and-guides', occurrence: 117, parts: 20, light: true },
-  { key: 'landing-gear', occurrence: 161, parts: 90, light: true },
-  { key: 'propulsion', occurrence: 497, parts: 1092, light: false },
-  { key: 'power', occurrence: 591, parts: 29, light: false, detail: pcb(
-    [591, 701, 702, 703, 704, 705], [591, 701, 702, 703, 704, 716], [591, 701, 702, 703, 1006, 1007],
-    [591, 701, 702, 703, 1006, 1018], [591, 701, 702, 703, 1308, 1309], [591, 701, 702, 703, 1308, 1320],
-    [591, 701, 702, 703, 1610, 1611], [591, 701, 702, 703, 1610, 1622], [591, 701, 702, 703, 1912, 1913],
-    [591, 701, 702, 703, 1912, 1924], [591, 701, 702, 703, 2214, 2215], [591, 701, 702, 703, 2214, 2226]) },
-  { key: 'avionics', occurrence: 2522, parts: 260, light: false, detail: pcb(
-    [2522, 3686, 3687, 3688, 3689], [2522, 3686, 3687, 3688, 3693], [2522, 3686, 3687, 3688, 4477],
-    [2522, 3686, 3687, 3688, 4950, 4951]) },
-  { key: 'sensors', occurrence: 5929, parts: 20, light: false },
-  { key: 'harness', occurrence: 6241, parts: 1940, light: false },
-  { key: 'fasteners', occurrence: 6627, parts: 1288, light: false },
-  { key: 'longshot', occurrence: 7977, parts: 856, light: false },
-];
-export const aircraftParts = 22742;
+// Avionics is the same section in both releases (same occurrences).
+const avionics = pcb(
+  [2522, 3686, 3687, 3688, 3689], [2522, 3686, 3687, 3688, 3693], [2522, 3686, 3687, 3688, 4477],
+  [2522, 3686, 3687, 3688, 4950, 4951]);
+// Each complete release (releases.ts) by its SHA-256: its sections, as placed in that exact file.
+const views: Record<string, { sections: AircraftSection[]; parts: number }> = {
+  // 16 Dec (project-caribou #83)
+  d6b85169ed3b3230012ad8705862fff5f37db8cb23ec5bb912ff138e3a4e5819: { parts: 22742, sections: [
+    { key: 'frame', occurrence: 2, parts: 63, light: true },
+    { key: 'mounts-and-guides', occurrence: 117, parts: 20, light: true },
+    { key: 'landing-gear', occurrence: 161, parts: 90, light: true },
+    { key: 'propulsion', occurrence: 497, parts: 1092, light: false },
+    { key: 'power', occurrence: 591, parts: 29, light: false, detail: pcb(
+      [591, 701, 702, 703, 704, 705], [591, 701, 702, 703, 704, 716], [591, 701, 702, 703, 1006, 1007],
+      [591, 701, 702, 703, 1006, 1018], [591, 701, 702, 703, 1308, 1309], [591, 701, 702, 703, 1308, 1320],
+      [591, 701, 702, 703, 1610, 1611], [591, 701, 702, 703, 1610, 1622], [591, 701, 702, 703, 1912, 1913],
+      [591, 701, 702, 703, 1912, 1924], [591, 701, 702, 703, 2214, 2215], [591, 701, 702, 703, 2214, 2226]) },
+    { key: 'avionics', occurrence: 2522, parts: 260, light: false, detail: avionics },
+    { key: 'sensors', occurrence: 5929, parts: 20, light: false },
+    { key: 'harness', occurrence: 6241, parts: 1940, light: false },
+    { key: 'fasteners', occurrence: 6627, parts: 1288, light: false },
+    { key: 'longshot', occurrence: 7977, parts: 856, light: false },
+  ] },
+  // 17 Dec (Julius's STEP): the first CBC has the new heatsink, the other five share one definition.
+  '75aab957b69cd4ed6b333f31ec34f9d86c1812713623c168615ce31038a7d559': { parts: 22678, sections: [
+    { key: 'frame', occurrence: 2, parts: 63, light: true },
+    { key: 'mounts-and-guides', occurrence: 117, parts: 20, light: true },
+    { key: 'landing-gear', occurrence: 161, parts: 43, light: true },
+    { key: 'propulsion', occurrence: 497, parts: 1092, light: false },
+    { key: 'power', occurrence: 591, parts: 30, light: false, detail: pcb(
+      [591, 673, 674, 675, 676, 677], [591, 673, 674, 675, 676, 688],
+      [591, 673, 674, 675, 977, 978], [591, 673, 674, 675, 977, 979], [591, 673, 674, 675, 983, 978],
+      [591, 673, 674, 675, 983, 979], [591, 673, 674, 675, 984, 978], [591, 673, 674, 675, 984, 979],
+      [591, 673, 674, 675, 985, 978], [591, 673, 674, 675, 985, 979], [591, 673, 674, 675, 986, 978],
+      [591, 673, 674, 675, 986, 979]) },
+    { key: 'avionics', occurrence: 2522, parts: 260, light: false, detail: avionics },
+    { key: 'sensors', occurrence: 5929, parts: 20, light: false },
+    { key: 'harness', occurrence: 6241, parts: 1940, light: false },
+    { key: 'fasteners', occurrence: 6627, parts: 1270, light: false },
+    { key: 'longshot', occurrence: 7977, parts: 856, light: false },
+  ] },
+};
+const newest = fullHash;
+/** A release's sections (its SHA-256, assembly.ts isFullRelease), else the newest release's. */
+export const aircraftView = (release: string = newest) => views[release] ?? views[newest];
+/** Section keys and order: the same in every release. */
+export const aircraftSections: AircraftSection[] = aircraftView().sections;
+export const aircraftParts = (release?: string) => aircraftView(release).parts;
 const keys = new Set<string>(aircraftSections.map(s => s.key));
 
 export const defaultShown = (): Section[] => aircraftSections.filter(s => s.light).map(s => s.key);
@@ -51,12 +80,12 @@ export function validShown(value: unknown): Section[] {
 }
 
 /** The working copy's hidden placements: every section not shown, and the PCB detail of those shown. */
-export function hiddenOccurrences(shown: readonly Section[]): number[][] {
-  return aircraftSections.flatMap(s => shown.includes(s.key) ? s.detail ?? [] : [[s.occurrence]]);
+export function hiddenOccurrences(shown: readonly Section[], release?: string): number[][] {
+  return aircraftView(release).sections.flatMap(s => shown.includes(s.key) ? s.detail ?? [] : [[s.occurrence]]);
 }
 
-export const shownParts = (shown: readonly Section[]) =>
-  aircraftSections.reduce((n, s) => n + (shown.includes(s.key) ? s.parts : 0), 0);
+export const shownParts = (shown: readonly Section[], release?: string) =>
+  aircraftView(release).sections.reduce((n, s) => n + (shown.includes(s.key) ? s.parts : 0), 0);
 
 // The choice lasts for this browser tab's session: reopening the aircraft shows the same sections.
 const storageKey = 'arrow-cad:aircraft-sections';

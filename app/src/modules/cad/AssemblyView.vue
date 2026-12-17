@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import { CompareScene } from './CompareScene';
 import { publicDisplay, readMeshes, type ModelMeshes } from './CompareLoader';
 import { detailPreview } from './QuickMesh';
-import { isDetail, aircraftDownload } from './assembly';
+import { isDetail, aircraftDownload, aircraftMegabytes, airframeCache, isFullRelease } from './assembly';
 import { isSection, sections, type ReadSection, type Section } from './assembly';
 import { posterFor } from './posters';
 import LinkedPart, { type LinkedInfo } from './LinkedPart.vue';
@@ -43,7 +43,7 @@ const isolated=computed(()=>layers.value.filter(l=>l.visible).length===1);
 const failure=ref(''), manual=ref(false);
 // A still picture of this exact revision while the 3D loads (posters.ts), until
 // someone changes what is shown.
-const poster=ref(''), touched=ref(false);
+const poster=ref(''), touched=ref(false), release=ref('');
 const posterShown=computed(()=>
   !!poster.value && !touched.value && !failure.value && layers.value.some(l=>l.loading));
 // What is loading now, with its download size once the revision is matched.
@@ -159,6 +159,8 @@ async function firstView(){
 async function findPoster(sources:Map<Section,Promise<string>>){
   try{
     const items=await Promise.all([...sources].map(async([key,text])=>({key,text:await text})));
+    // The complete release these exact sources belong to (releases.ts), for the desktop download.
+    void airframeCache(items).then(hash=>{ if(isFullRelease(hash))release.value=hash; },()=>{});
     const url=await posterFor(items);
     // Too late once the 3D has started to appear: never cover it again.
     if(url && !signal.aborted && !layers.value.some(l=>l.names.length))poster.value=url;
@@ -292,7 +294,7 @@ onBeforeUnmount(()=>{
     <div ref="readers" class="readers" aria-hidden="true"></div>
     <div v-if="total===10" class="release">
       <span>Choose a section to save a draft. Opening all ten in SolidCraft can take 2–3 minutes. Heavy sections start hidden; show them there one at a time.</span>
-      <a :href="aircraftDownload" referrerpolicy="no-referrer">Download full PT1.5 release for SolidCraft desktop · 99 MB .sc</a>
+      <a :href="aircraftDownload(release||undefined)" referrerpolicy="no-referrer">Download full PT1.5 release for SolidCraft desktop · {{aircraftMegabytes(release||undefined)}} MB .sc</a>
     </div>
   </section>
 </template>
