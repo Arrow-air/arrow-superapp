@@ -335,12 +335,13 @@ class Budget(NamedTuple):
 DEFAULT = Budget(103, 55, 2)
 POWER = Budget(200, 180, 2)
 # Only CI can request these, and only for the exact release bytes.
-# The Linux runner exceeded 200 CPU seconds for Power, and reached
-# 105 for Avionics. Power alone peaked above 11 GB in local testing.
+# On GitHub's Linux runners Power took 301 CPU seconds and on another
+# exceeded 380; Avionics exceeded 165. Allow for host variation on these
+# fixed inputs within the 30-minute job. Power peaked above 11 GB locally.
 RELEASE = {
-    "propulsion": Budget(165, 100, 3),
-    "power": Budget(380, 270, 13),
-    "avionics": Budget(165, 100, 3),
+    "propulsion": Budget(300, 160, 3),
+    "power": Budget(640, 320, 13),
+    "avionics": Budget(300, 160, 3),
 }
 
 
