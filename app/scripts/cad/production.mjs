@@ -48,6 +48,23 @@ export function relay(secret,fetchImpl=fetch){
   };
 }
 
+// CAD requests a minute: `anonymous` shared by everyone without a GitHub session (this server doesn't
+// see client addresses), and `perSession` for each signed-in GitHub session on its own, so a flood of
+// anonymous requests can't lock contributors out of checking and proposing. Per-address limits
+// belong at the edge. allow(session) is true while the request fits.
+export function requestLimits({anonymous=300,perSession=120,now=Date.now}={}){
+  let minute=0, calls=0;
+  const sessions=new Map();
+  return session=>{
+    const at=Math.floor(now()/60000);
+    if(minute!==at){minute=at;calls=0;sessions.clear();}
+    if(!session)return ++calls<=anonymous;
+    const used=(sessions.get(session)||0)+1;
+    sessions.set(session,used);
+    return used<=perSession;
+  };
+}
+
 export function production(env) {
   const staticConfig=JSON.parse(readFileSync(new URL('../../public/serve.json',import.meta.url),'utf8'));
   const origin='https://app.arrowair.com';
@@ -58,14 +75,12 @@ export function production(env) {
   const gateway=githubGateway({origin,publish,reader,pilot:publishingMode(env.CAD_PUBLISHING)==='pilot',projects:['caribou'],
     blocked:actorList(env.CAD_BLOCKED_ACTORS),clientId:publish && env.CAD_GITHUB_CLIENT_ID,secret:publish && env.CAD_GITHUB_CLIENT_SECRET,
     images:publish?.images||null});
-  let minute=0, calls=0;
+  const allow=requestLimits();
   return async (req,res)=>{
     try {
       if (req.url.split('?')[0]==='/api/cad/version') return sendVersion(req,res);
       if (req.url.startsWith('/api/cad/')) {
-        const now=Math.floor(Date.now()/60000);
-        if(minute!==now){minute=now;calls=0;}
-        if(++calls>300){res.writeHead(429);return res.end();}
+        if(!allow(gateway.sessionOf?.(req))){res.writeHead(429);return res.end();}
         return await gateway(req,res);
       }
       await serve(req,res,{...staticConfig,public:'dist',directoryListing:false,rewrites:[{source:'**',destination:'/index.html'}]});

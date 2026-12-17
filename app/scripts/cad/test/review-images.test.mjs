@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateSync } from 'node:zlib';
-import { LIMITS, commitImages, decodePng, encodePng, imageHost, preparePictures, reencode } from '../review-images.mjs';
+import { LIMITS, commitImages, decodePng, encodePng, imageHost, oneAtATime, preparePictures, reencode } from '../review-images.mjs';
 import {
   IMAGES_BRANCH, PICTURES_HEADING, commentImagePath, hostedImage, imageUrl, picturePath, picturesSection, readPictures,
 } from '../review-pictures.mjs';
@@ -101,6 +101,31 @@ test('limits: size before decoding, pixel size from the header before inflating,
   assert(noise.length < LIMITS.picture.bytes && noise.length > LIMITS.picture.out, String(noise.length));
   await assert.rejects(reencode(b64(noise), 'picture'), /too large to attach/);
   assert.equal(LIMITS.comment.side, 2048);
+});
+
+test('cost: images are re-encoded one at a time server-wide, with a short line; level 9 only to fit a size cap', async () => {
+  let running = 0, most = 0;
+  const slow = () => oneAtATime(async () => {
+    most = Math.max(most, ++running);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    running--;
+    return 'done';
+  }, 3);
+  const three = [slow(), slow(), slow()];
+  // A fourth while three wait or run is refused at once (503), not queued without end.
+  await assert.rejects(slow(), (e) => e.status === 503 && /busy with other images/.test(e.message));
+  assert.deepEqual(await Promise.all(three), ['done', 'done', 'done']);
+  assert.equal(most, 1, 'never two at once');
+  // A failure lets the next one through.
+  await assert.rejects(oneAtATime(async () => { throw Error('bad image'); }), /bad image/);
+  assert.equal(await slow(), 'done');
+  // zlib's default level first; level 9 only when a cap isn't met, and never a bigger result.
+  const pixels = Buffer.alloc(64 * 48 * 4);
+  for (let i = 0; i < pixels.length; i++) pixels[i] = (i * 7 + (i >> 9) * 13) & 255;
+  const image = { width: 64, height: 48, channels: 4, pixels };
+  const quick = await encodePng(image), capped = await encodePng(image, { max: 1 });
+  assert(capped.length <= quick.length);
+  assert.deepEqual((await decodePng(capped, LIMITS.comment)).pixels, (await decodePng(quick, LIMITS.comment)).pixels);
 });
 
 test('decoding refuses anything but plain 8-bit truecolour PNG', async () => {
