@@ -26,9 +26,20 @@ test('desktop: designs from the pinned SolidCraft or an older one open; a newer 
     assert.throws(()=>change({...input,format}),{message:
       `This file needs a design saved by SolidCraft ${pin.version} or older. Try the browser editor instead.`});
 });
-test('desktop: independent copies, changed placements and rewritten history are not additive edits',()=>{
-  for(const patch of [{occurrences:[]},{body_components:{guide:8}},{features:[{...base.features[0],file:'wrong.step'},input.features[1]]}])
-    assert.throws(()=>change({...input,...patch}),/placements/);
+test('desktop: new parts, moves and independent placements import as the checker accepts them',()=>{
+  const fixture=name=>readFileSync(new URL('fixtures/caribou-pt15/'+name,import.meta.url),'utf8');
+  const original=fixture('mounts-and-guides.json');
+  for(const name of ['mounts-new-part.json','mounts-more-parts.json','mounts-independent.json'])
+    assert.deepEqual(JSON.parse(desktopChange(section,original,fixture(name))),JSON.parse(fixture(name)),name);
+  // A move alone is a change: the whole section 12.5 mm up.
+  const moved=JSON.parse(original);
+  moved.occurrences[0].transform[3][2]=12.5;
+  assert.equal(JSON.parse(desktopChange(section,original,JSON.stringify(moved))).occurrences[0].transform[3][2],12.5);
+});
+test('desktop: deleted placements, changed body maps and rewritten history are refused',()=>{
+  for(const [patch,message] of [[{occurrences:[]},/Keep the original placements\. If this copy is older/],
+    [{body_components:{guide:8}},/STEP offsets/],[{features:[{...base.features[0],file:'wrong.step'},input.features[1]]},/placements/]])
+    assert.throws(()=>change({...input,...patch}),message);
 });
 test('desktop: reject external links, nested files, duplicate IDs and extra imports',()=>{
   for(const feature of [{id:2,type:'import'},{id:1,type:'scale'},{id:2,type:'scale',input:{file:'other.step'}}])

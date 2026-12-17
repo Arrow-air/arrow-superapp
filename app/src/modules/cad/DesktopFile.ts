@@ -2,6 +2,7 @@
 // ZIP and STEP bytes are processed in a disposable worker, not in Vue, Git or IndexedDB.
 import { Zip, ZipDeflate, unzipSync, zipSync } from 'fflate';
 import { findLinks, isLink, linkedSketches } from '../../../scripts/cad/design-links.mjs';
+import { layoutChanges } from '../../../scripts/cad/placements.mjs';
 import solidcraft from '../../../scripts/cad/solidcraft.json' with { type: 'json' };
 
 import details from './details.json' with { type: 'json' };
@@ -28,6 +29,7 @@ const decode = (v:Uint8Array) => new TextDecoder('utf-8',{fatal:true}).decode(v)
 const invalid = 'Choose the .sc design saved by SolidCraft, not a ZIP folder, STEP or JSON file.';
 const different = 'This isn’t a supported Caribou section. Download a section here and edit that copy.';
 const stale = 'This copy doesn’t match the current parts or placements. Keep your file, download a fresh copy and reapply the edit.';
+const older = 'If this copy is older than the section here, download a fresh copy and reapply the edit.';
 const damaged = 'The file is incomplete or damaged. Save a new .sc copy in SolidCraft and try again.';
 const unsupported = 'Keep the original assembly and add features to it. External files and replacement imports aren’t supported.';
 const records=(key:Part)=>Object.hasOwn(details,key);
@@ -250,22 +252,24 @@ export async function openDesktop(file:File) {
 }
 
 // File > Save As renames the document. Compare the actual import and assembly, not that name.
-// This beta accepts additive edits, not replacement timelines or an earlier, unlinked assembly.
+// A desktop edit works on top of the section, as the browser editor does: the timeline and
+// parameters keep the base's entries and add their own, and parts and placements change only as
+// Arrow's checker allows (scripts/cad/placements.mjs): new parts, more placements, moves, Make
+// this one independent. Not a replacement timeline or an earlier assembly.
 export function desktopChange(name:string, before:string, incoming:string) {
   const key = keys.find(k=>k===name);
   requireFile(key,different);
   const base=design(before,key), doc=design(incoming,key);
   doc.name=base.name;
-  for(const field of ['units','occurrences','components','body_offsets','assembly']) {
-    requireFile(stable(base[field])===stable(doc[field]),stale);
-  }
-  for(const [body,id] of Object.entries(base.body_components??{})){
-    requireFile(doc.body_components?.[body]===id,stale);
-  }
+  requireFile(stable(base.units)===stable(doc.units),stale);
+  let layout;
+  try { layout=layoutChanges(base,doc); }
+  catch(e) { throw Error((e as Error).message+' '+older); }
   requireFile(base.features.every((v:unknown,i:number)=>stable(v)===stable(doc.features[i])),stale);
   requireFile(base.params.every((v:unknown,i:number)=>stable(v)===stable(doc.params[i])),stale);
-  requireFile(doc.features.length>base.features.length || doc.params.length>base.params.length,
-    'No new features or parameters found. Save your edit in SolidCraft, then choose the edited .sc file.');
+  requireFile(doc.features.length>base.features.length || doc.params.length>base.params.length ||
+    Object.values(layout).some(list=>list.length),
+    'No new features, parameters, parts or moves found. Save your edit in SolidCraft, then choose the edited .sc file.');
   // Keep unchanged top-level fields byte-for-byte, including decimal precision (bridge.html).
   const fields = new Map<string,string>();
   for(const part of before.trim().slice(1,-1).split(/,\n(?=  "[a-z_]+": )/)){

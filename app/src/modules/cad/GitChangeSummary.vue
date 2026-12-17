@@ -1,10 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { headline, partLabel, summarize } from './GitSummary';
+import { headline, moveText, partLabel, partText, placementCounts, summarize } from './GitSummary';
 
 const props = defineProps<{ before: string | null; after: string }>();
 const summary = computed(() => { try { return summarize(props.before, props.after); } catch { return null; } });
 const feature = (f: { name: string; type: string; id: string }) => f.name + ' · ' + f.type + ' · id ' + f.id;
+const lines = computed(() => {
+  const p = summary.value?.placements;
+  return p ? p.shared.length + p.independent.length + p.parts.length + p.moved.length + p.placed.length +
+    p.unlocked.length + p.joints.length : 0;
+});
 </script>
 
 <template>
@@ -12,13 +17,23 @@ const feature = (f: { name: string; type: string; id: string }) => f.name + ' ·
     <h3>Engineering change summary</h3>
     <p class="headline">{{ headline(summary) }}</p>
     <template v-if="summary.placements">
-      <p class="placements"><strong>Placements:</strong> {{ summary.placements.changed }} changed ·
-        {{ summary.placements.unchanged }} unchanged <span class="muted">({{ summary.placements.total }} placed bodies)</span></p>
-      <ul v-if="summary.placements.shared.length || summary.placements.independent.length" class="features">
+      <p class="placements"><strong>Placements:</strong> {{ placementCounts(summary.placements) }}
+        <span class="muted">({{ summary.placements.total }} placed bodies)</span></p>
+      <ul v-if="lines" class="features">
         <li v-for="d in summary.placements.shared" :key="'s' + d.component"><span class="tag mod">Shared</span>This edit changes all
           {{ d.placements }} placements of {{ partLabel(d) }}.</li>
         <li v-for="d in summary.placements.independent" :key="'i' + d.component"><span class="tag add">Independent</span>{{ partLabel(d) }}
           at {{ d.instance }} now has its own definition. The other placements keep the shared one.</li>
+        <li v-for="d in summary.placements.parts" :key="'n' + d.component"><span class="tag add">New part</span>{{ partLabel(d) || d.name }}
+          <span class="muted"> · {{ partText(d) }}</span></li>
+        <li v-for="m in summary.placements.moved" :key="'v' + m.occurrence"><span class="tag mod">Moved</span>{{ partLabel(m) }}<template
+          v-if="m.instance"> at {{ m.instance }}</template><span class="muted"> · {{ moveText(m) }}</span></li>
+        <li v-for="d in summary.placements.placed" :key="'p' + d.occurrence"><span class="tag add">Placed</span>{{ partLabel(d) }}
+          at {{ d.instance }}<span class="muted"> · now in {{ d.placements }} places</span></li>
+        <li v-for="g in summary.placements.unlocked" :key="'u' + g.id"><span class="tag mod">Unlocked</span>{{ g.name }}: its parts are
+          no longer held together (Unlock Contents).</li>
+        <li v-for="j in summary.placements.joints" :key="'j' + j.id"><span class="tag add">Joint</span>{{ j.name }}
+          <span class="muted"> · {{ j.kind }}</span></li>
       </ul>
     </template>
     <p class="muted">Parameters {{ summary.counts.params[0] }} → {{ summary.counts.params[1] }} · features

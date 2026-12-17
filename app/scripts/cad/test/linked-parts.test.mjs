@@ -12,6 +12,9 @@ import { markdown, summarize } from '../../../src/modules/cad/GitSummary.ts';
 const fixture = name => readFileSync(new URL('fixtures/caribou-pt15/' + name, import.meta.url), 'utf8');
 const frame = fixture('frame.json'), mounts = fixture('mounts-and-guides.json');
 const editAll = fixture('mounts-edit-all.json'), independent = fixture('mounts-independent.json');
+const newPart = fixture('mounts-new-part.json'), moreParts = fixture('mounts-more-parts.json');
+const none = { added: 0, parts: [], moved: [], placed: [], unlocked: [], joints: [] };
+const counts = p => [p.total, p.changed, p.unchanged];
 const shown = JSON.parse(fixture('display-names.json'));
 const sha256 = text => createHash('sha256').update(text).digest('hex');
 const byPart = (section, part) => [...section.definitions.values()].filter(d => d.part === part);
@@ -77,10 +80,10 @@ test('every published display body is one placement of one definition', () => {
 });
 
 test('acceptance: Edit all changes 6 of 20 placements, an independent guide 1 of 20', () => {
-  assert.deepEqual(placementChanges(mounts, editAll), {
+  assert.deepEqual(placementChanges(mounts, editAll), { ...none,
     total: 20, changed: 6, unchanged: 14,
     shared: [{ component: 22, part: 'ST-MOUNT-004', title: 'BatGuide_v4_B', placements: 6 }], independent: [] });
-  assert.deepEqual(placementChanges(mounts, independent), {
+  assert.deepEqual(placementChanges(mounts, independent), { ...none,
     total: 20, changed: 1, unchanged: 19, shared: [],
     independent: [{ component: 45, part: 'ST-MOUNT-004', title: 'BatGuide_v4_B', instance: 'BatGuide_LB_P' }] });
   // Made independent and not edited yet: that placement still changed (it has its own definition).
@@ -89,7 +92,7 @@ test('acceptance: Edit all changes 6 of 20 placements, an independent guide 1 of
   assert.equal(placementChanges(mounts, JSON.stringify(doc)).changed, 1);
   // Both: one guide made independent, then the other five edited together.
   doc.features.push({ ...JSON.parse(editAll).features.at(-1), id: 99 });
-  assert.deepEqual(Object.values(placementChanges(mounts, JSON.stringify(doc))).slice(0, 3), [20, 6, 14]);
+  assert.deepEqual(counts(placementChanges(mounts, JSON.stringify(doc))), [20, 6, 14]);
   assert.equal(placementChanges(mounts, mounts).changed, 0);
 });
 
@@ -97,7 +100,7 @@ test('counts the bodies an edit names, else the whole definition', () => {
   const doc = JSON.parse(frame);
   const add = feature => JSON.stringify({ ...doc, features: [...doc.features, { id: 999, suppressed: false, ...feature }] });
   const one = add({ type: 'scale', component: 29, bodies: ['ST-ADAPT-003-60mm_Folding_Arm_Adapter (2)'], factor: '1.01' });
-  assert.deepEqual(Object.values(placementChanges(frame, one)).slice(0, 3), [63, 6, 57]);
+  assert.deepEqual(counts(placementChanges(frame, one)), [63, 6, 57]);
   assert.equal(placementChanges(frame, add({ type: 'fillet', component: 29 })).changed, 18);
   // A body named at one placement still edits the shared definition.
   const clamp = add({ type: 'scale', component: 50, bodies: [shown.frame.names.find(n => n.startsWith('ST-CLAMP-001-60mm_Tube_Clamp ('))] });
@@ -119,4 +122,49 @@ test('the PR summary counts placements and names the shared part', () => {
   // The independent line explains the new component, the swapped placement and the rigid group.
   assert.deepEqual(summarize(mounts, independent).meta.map(m => m.label), ['format', 'next_component_color_index', 'next_id']);
   assert(summarize(mounts, editAll).meta.every(m => !['assembly', 'components', 'occurrences'].includes(m.label)));
+});
+
+test('new parts, moves, added placements, unlocked groups and joints (SolidCraft 0.67.0 drafts)', () => {
+  // A 40 x 20 x 3 mm plate as a new part, and the LF_N battery guide moved 5 mm after Unlock Contents.
+  assert.deepEqual(placementChanges(mounts, newPart), {
+    total: 21, changed: 1, added: 1, unchanged: 19, shared: [], independent: [],
+    parts: [{ component: 45, name: 'ST-MOUNT-006-Bay_Plate', part: 'ST-MOUNT-006', title: 'Bay_Plate', bodies: 1, placements: 1 }],
+    moved: [{ occurrence: 14, part: 'ST-MOUNT-003', title: 'BatGuide_v4_A', instance: 'BatGuide_LF_N',
+      translation: [5, 0, 0], distance: 5, rotation: 0 }],
+    placed: [], unlocked: [{ id: 44, name: '06_Mounts_and_guides' }], joints: [] });
+  // The plate turned, a part inside it, a 7th battery guide and a joint: three bodies added.
+  const more = placementChanges(mounts, moreParts);
+  assert.deepEqual(counts(more), [23, 0, 20]);
+  assert.equal(more.added, 3);
+  assert.deepEqual(more.parts.map(p => [p.name, p.bodies, p.placements]), [['ST-MOUNT-006-Bay_Plate', 1, 1], ['Bay plate boss', 1, 1]]);
+  assert.deepEqual(more.placed, [{ occurrence: 53, component: 22, part: 'ST-MOUNT-004', title: 'BatGuide_v4_B',
+    instance: 'ST-MOUNT-004-BatGuide_v4_B:7', placements: 7 }]);
+  assert.deepEqual(more.joints, [{ id: 54, name: 'Rigid Group 46:23', kind: 'rigid' }]);
+  assert.deepEqual(more.moved, []);
+  // A turn: the guide a quarter turn about z, where it is.
+  const turned = JSON.parse(newPart);
+  turned.occurrences.find(o => o.id === 14).transform = [[0, 1, 0, 0], [-1, 0, 0, 0], [0, 0, 1, 0], [0, -780, 0, 1]];
+  const [m] = placementChanges(mounts, JSON.stringify(turned)).moved;
+  assert.deepEqual([m.translation, m.distance, Math.round(m.rotation * 1e9) / 1e9], [[0, 0, 0], 0, 90]);
+  // An edit to a new part placed twice doesn't ask about "all placements": nobody else's part changes.
+  const twice = JSON.parse(newPart);
+  twice.occurrences.push({ ...twice.occurrences.find(o => o.id === 46), id: 49, name: 'ST-MOUNT-006-Bay_Plate:2' });
+  twice.features.push({ id: 50, type: 'fillet', component: 45, suppressed: false });
+  assert.deepEqual(placementChanges(mounts, JSON.stringify(twice)).shared, []);
+});
+
+test('the PR summary lists new parts, moves, added placements, unlocked groups and joints', () => {
+  const at = { path: 'pt1.5/cad/solidcraft/mounts-and-guides.json', base: 'a'.repeat(40) };
+  const one = markdown(summarize(mounts, newPart), at);
+  assert.match(one, /\*\*1 new part · 1 moved · 2 added · 5 settings\*\*/);
+  assert.match(one, /\*\*Placements:\*\* 1 changed · 1 added · 19 unchanged \(21 placed bodies\)/);
+  assert.match(one, /New parts:\n- `ST-MOUNT-006 Bay_Plate` · 1 body · placed once/);
+  assert.match(one, /Moved:\n- `ST-MOUNT-003 BatGuide_v4_A` at `BatGuide_LF_N` · 5 mm \(\+5, 0, 0\)\n/);
+  assert.match(one, /Unlocked \(Unlock Contents: these parts are no longer held together\):\n- `06_Mounts_and_guides`/);
+  // The layout's own lines explain the components, placements and assembly.
+  assert(summarize(mounts, newPart).meta.every(m => !['assembly', 'components', 'occurrences'].includes(m.label)));
+  const more = markdown(summarize(mounts, moreParts), at);
+  assert.match(more, /Added placements:\n- `ST-MOUNT-004 BatGuide_v4_B` at `ST-MOUNT-004-BatGuide_v4_B:7` · now in 7 places/);
+  assert.match(more, /New joints:\n- `Rigid Group 46:23` \(rigid\)/);
+  assert.match(more, /- `Bay plate boss` · 1 body · placed once/);
 });

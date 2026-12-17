@@ -169,9 +169,69 @@ class RebuildTest(unittest.TestCase):
             run(copy + fix + delete, save=work / "out.sc")
             with zipfile.ZipFile(work / "out.sc") as z:
                 draft = z.read("document.json")
-            self.assertEqual(verify.independent_placements(doc, json.loads(draft))[0][0], r["id"])
+            self.assertEqual(verify.layout_changes(doc, json.loads(draft))["independent"][0][0], r["id"])
             self.assertEqual(verify.rebuild(store, name, draft, raw)["bodies"], 20)
             self.assertEqual(report(draft), report(raw), "a body moved")
+
+    def test_new_part_and_move_with_the_pinned_cli(self):
+        """A new part and a moved one, made by the pinned SolidCraft on Caribou main (decision d-b5c91).
+
+        A 40 x 20 x 3 mm plate as a part of its own under a battery bay, then Unlock Contents (the
+        imported rigid group holds every part) and one battery guide moved 5 mm along x. The checker
+        must accept it, and exactly that guide moves and that plate appears. A SolidCraft release that
+        saves these differently fails here, on its upgrade PR.
+        """
+        store, name = Path(os.environ["CAD_STORE"]), "mounts-and-guides"
+        raw = self.source(name)
+        doc = json.loads(raw)
+        guide = next(o for o in doc["occurrences"] if o["name"].endswith("[BatGuide_LF_N]:1"))
+        top = next(o for o in doc["occurrences"] if o["parent"] == 0)
+        key, size = verify.SECTIONS[name]
+        steps = [
+            {"command": "component.create", "params": {"name": "Bay plate", "parent": top["component"], "activate": True}},
+            {"command": "sketch.create", "params": {"plane": "XY", "offset": "-55 mm"}},
+            {"command": "sketch.rectangle.two_point", "params": {"p0": [175, -790], "p1": [215, -770]}},
+            {"command": "sketch.finish", "params": {}},
+            {"command": "solid.extrude", "params": {"distance": "3 mm"}},
+            {"command": "component.activate", "params": {"component": 0}},
+            {"command": "component.unlock", "params": {"component": top["component"]}},
+            {"command": "occurrence.move", "params": {"occurrence": guide["id"], "translate": [5, 0, 0]}},
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+
+            def package(text, path):
+                with zipfile.ZipFile(path, "w") as z:
+                    z.writestr("document.json", text)
+                    z.writestr("blobs/" + key + ".step", (store / key).read_bytes())
+                    z.writestr("container.json", '{"format":"solidcraft-container/1"}')
+                return path
+
+            def bodies(text):
+                subprocess.run([store / "solidcraft-cli", "eval", package(text, work / "eval.sc"), "--quiet",
+                                "--json-out", work / "r.json"], check=True)
+                return [(round(b["volume_mm3"], 6), [round(x, 6) for x in b["center_of_mass"]])
+                        for b in json.loads((work / "r.json").read_bytes())["bodies"]]
+
+            (work / "steps.json").write_text(json.dumps(steps))
+            subprocess.run([store / "solidcraft-cli", "run", work / "steps.json", "--in", package(raw, work / "in.sc"),
+                            "--save", work / "out.sc", "--quiet"], check=True)
+            with zipfile.ZipFile(work / "out.sc") as z:
+                draft = z.read("document.json")
+            changes = verify.layout_changes(doc, json.loads(draft))
+            self.assertEqual((len(changes["parts"]), len(changes["placements"])), (1, 1))
+            self.assertEqual(changes["moved"], [guide["id"]])
+            self.assertEqual(changes["unlocked"], [g["id"] for g in doc["assembly"]["rigid_groups"]])
+            self.assertEqual(verify.rebuild(store, name, draft, raw)["bodies"], 21)
+            before, after = bodies(raw), bodies(draft)
+            added = [b for b in after if b not in before]
+            gone = [b for b in before if b not in after]
+            self.assertEqual(len(gone), 1, "exactly one body moves")
+            moved = [b for b in added if b[0] == gone[0][0]]
+            self.assertEqual(len(moved), 1)
+            self.assertEqual([round(a - b, 6) for a, b in zip(moved[0][1], gone[0][1])], [5, 0, 0])
+            plate = [b for b in added if b is not moved[0]]
+            self.assertEqual([round(b[0], 3) for b in plate], [2400])
 
     def test_failed_feature(self):
         name = "mounts-and-guides"

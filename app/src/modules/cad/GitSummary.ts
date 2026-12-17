@@ -64,21 +64,49 @@ export function summarize(before: string | null, after: string): Summary {
   }
   const kind = !b ? 'new' : before === after ? 'unchanged' : 'modified';
   const placements = kind === 'modified' ? placementChanges(before, after) : undefined;
-  // A placement made independent changes these three; its own line says what happened.
-  const layout = placements?.independent.length ? ['assembly', 'components', 'occurrences'] : [];
+  // New parts, placements, moves, independent placements, unlocked groups and joints change these
+  // three; their own lines say what happened.
+  const layout = placements && layoutLines(placements) ? ['assembly', 'components', 'occurrences'] : [];
   return { kind, params: paramChanges, added, removed, modified, reordered, meta: meta.filter(m => !layout.includes(m.label)),
     counts: { params: [b?.params.length ?? 0, a.params.length], features: [b?.features.length ?? 0, a.features.length],
       bytes: [before === null ? 0 : bytes(before), bytes(after)] },
     placements };
 }
 
+const layoutLines = (p: PlacementChanges) =>
+  p.independent.length + p.parts.length + p.moved.length + p.placed.length + p.unlocked.length + p.joints.length;
+
 // 'ST-MOUNT-004 BatGuide_v4_B'
 export const partLabel = (p: { part: string; title: string }) => [p.part, p.title].filter(Boolean).join(' ');
+
+// '5 changed · 1 added · 14 unchanged'
+export const placementCounts = (p: PlacementChanges) =>
+  p.changed + ' changed · ' + (p.added ? p.added + ' added · ' : '') + p.unchanged + ' unchanged';
+
+const plural = (n: number, one: string, many: string) => n + ' ' + (n === 1 ? one : many);
+const round = (v: number, places: number) => {
+  const r = Math.round(v * 10 ** places) / 10 ** places;
+  return Object.is(r, -0) ? 0 : r;
+};
+// '5 mm (+5, 0, 0) · turned 90°': along the placement's parent axes.
+export function moveText(m: PlacementChanges['moved'][number]) {
+  const out = [];
+  if (round(m.distance, 3)) out.push(round(m.distance, 3) + ' mm (' +
+    m.translation.map(v => (round(v, 3) > 0 ? '+' : '') + round(v, 3)).join(', ') + ')');
+  if (round(m.rotation, 2)) out.push('turned ' + round(m.rotation, 2) + '°');
+  return out.join(' · ') || 'moved less than 0.001 mm';
+}
+export const partText = (d: PlacementChanges['parts'][number]) => plural(d.bodies, 'body', 'bodies') + ' · ' +
+  (d.placements === 1 ? 'placed once' : 'placed ' + d.placements + ' times');
 
 export function headline(s: Summary) {
   if (s.kind === 'new') return 'New design · ' + s.counts.features[1] + ' features · ' + s.counts.params[1] + ' parameters';
   if (s.kind === 'unchanged') return 'No changes';
+  const p = s.placements;
   const parts = [
+    p?.parts.length && plural(p.parts.length, 'new part', 'new parts'),
+    p?.moved.length && p.moved.length + ' moved',
+    p?.placed.length && plural(p.placed.length, 'new placement', 'new placements'),
     s.params.length && s.params.length + (s.params.length === 1 ? ' parameter' : ' parameters'),
     s.added.length && s.added.length + ' added', s.removed.length && s.removed.length + ' removed',
     s.modified.length && s.modified.length + ' modified', s.reordered && 'timeline reordered',
@@ -96,11 +124,22 @@ export function markdown(s: Summary, at: { path: string; base: string }) {
     '`' + at.path + '` · ' + (s.kind === 'new' ? 'new design' : 'modified') + ' · base `' + at.base.slice(0, 12) + '`', '',
     '**' + headline(s) + '**'];
   const p = s.placements;
+  const list = (label: string, items: string[]) => {
+    if (!items.length) return;
+    lines.push('', label + ':');
+    for (const item of items.slice(0, 25)) lines.push('- ' + item);
+    if (items.length > 25) lines.push('- …and ' + (items.length - 25) + ' more');
+  };
   if (p) {
-    lines.push('', '**Placements:** ' + p.changed + ' changed · ' + p.unchanged + ' unchanged (' + p.total + ' placed bodies)');
+    lines.push('', '**Placements:** ' + placementCounts(p) + ' (' + p.total + ' placed bodies)');
     for (const d of p.shared) lines.push('', 'This edit changes all ' + d.placements + ' placements of ' + cell(partLabel(d)) + '.');
     for (const d of p.independent) lines.push('', 'Made independent: ' + cell(partLabel(d)) + ' at ' + cell(d.instance) +
       ' now has its own definition. The other placements keep the shared one.');
+    list('New parts', p.parts.map(d => cell(partLabel(d) || d.name) + ' · ' + partText(d)));
+    list('Moved', p.moved.map(m => cell(partLabel(m)) + (m.instance ? ' at ' + cell(m.instance) : '') + ' · ' + moveText(m)));
+    list('Added placements', p.placed.map(d => cell(partLabel(d)) + ' at ' + cell(d.instance) + ' · now in ' + d.placements + ' places'));
+    list('Unlocked (Unlock Contents: these parts are no longer held together)', p.unlocked.map(g => cell(g.name)));
+    list('New joints', p.joints.map(j => cell(j.name) + ' (' + plain(j.kind) + ')'));
   }
   if (s.params.length) {
     lines.push('', '| Parameter | Before | After |', '| --- | --- | --- |');
@@ -108,12 +147,6 @@ export function markdown(s: Summary, at: { path: string; base: string }) {
     if (s.params.length > 40) lines.push('', '…and ' + (s.params.length - 40) + ' more parameters.');
   }
   const feature = (f: FeatureRef) => plain(f.name) + ' (' + plain(f.type) + ', id ' + plain(f.id) + ')';
-  const list = (label: string, items: string[]) => {
-    if (!items.length) return;
-    lines.push('', label + ':');
-    for (const item of items.slice(0, 25)) lines.push('- ' + item);
-    if (items.length > 25) lines.push('- …and ' + (items.length - 25) + ' more');
-  };
   if (s.kind !== 'new') {
     list('Added features', s.added.map(feature));
     list('Removed features', s.removed.map(feature));
