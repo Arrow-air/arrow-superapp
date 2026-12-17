@@ -308,8 +308,9 @@ async function projectionOff(app) {
 // unsaved changes: for this aircraft that capture blocks its one thread for ~6.5 s, in the same frame
 // as the change. So the changes and "saved" go together, before that frame's autosave looks: each
 // change moves the revision by one, and document.saved refuses any other revision. If it is refused
-// (someone changed what shows in SolidCraft itself), the design is marked saved afterwards instead.
-// A design with the person's own unsaved edits is never marked saved.
+// (SolidCraft took the request before the changes), the design is marked saved afterwards instead,
+// but only when the revision moved by exactly these changes: a revision this didn't make itself is
+// never marked saved (the cost is one autosave). A design with unsaved edits is never marked saved.
 const aircraftSections={frame:2,'mounts-and-guides':117,'landing-gear':161,propulsion:497,power:591,
   avionics:2522,sensors:5929,harness:6241,fasteners:6627,longshot:7977};
 const aircraftDetail=[[591,701,702,703,704,705],[591,701,702,703,704,716],[591,701,702,703,1006,1007],
@@ -342,7 +343,8 @@ async function showSections(app,shown){
   await Promise.all(sent);
   context.shown=[...shown];
   const end=await app.request('document.revision');
-  if(saved && !await saved && end.document_id===start.document_id)await app.request('document.saved',{revision:end.revision});
+  if(saved && !await saved && end.document_id===start.document_id && end.revision===start.revision+changes.length)
+    await app.request('document.saved',{revision:end.revision});
   return {...end,location:'assembly',shown};
 }
 
