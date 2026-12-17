@@ -291,8 +291,8 @@ onBeforeUnmount(()=>{
     </div>
     <div ref="readers" class="readers" aria-hidden="true"></div>
     <div v-if="total===10" class="release">
-      <span>Choose a section to save a draft. Opening all ten in SolidCraft can take 2–3 minutes. Dense electronics and fasteners start hidden.</span>
-      <a :href="aircraftDownload" referrerpolicy="no-referrer">Download full PT1.5 release · 99 MB .sc</a>
+      <span>Choose a section to save a draft. Opening all ten in SolidCraft can take 2–3 minutes. Heavy sections start hidden; show them there one at a time.</span>
+      <a :href="aircraftDownload" referrerpolicy="no-referrer">Download full PT1.5 release for SolidCraft desktop · 99 MB .sc</a>
     </div>
   </section>
 </template>

@@ -93,6 +93,8 @@ export function engine(runtime) {
         }
       });
       wasm = await init({module_or_path:new Response(stream,{headers:{'Content-Type':'application/wasm'}})});
+      // How much of its 4 GB the engine holds, for the bridge's memory warning (bridge.html engineBytes).
+      window.arrowEngineMemory = wasm && wasm.memory;
     } catch(err) {
       label.textContent='SolidCraft could not start. Close and reopen to retry. '+String(err.message).slice(0,140);
       window.parent.postMessage({type:'cad-startup-error',error:label.textContent},location.origin);

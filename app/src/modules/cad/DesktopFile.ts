@@ -138,8 +138,9 @@ async function checkDigest(data:Uint8Array<ArrayBuffer>, expected:string){
 
 // Only for the one SHA-verified release. Forward already-deflated members
 // (over 500 MB raw) into a new .sc without inflating, changing or retaining
-// their geometry. Never use this path for user-provided ZIPs.
-export async function aircraftPackage(section?:{key:Part;text:string},request:typeof fetch=fetch) {
+// their geometry. Never use this path for user-provided ZIPs. The whole
+// aircraft opens with `hidden` placements hidden (aircraftView.ts).
+export async function aircraftPackage(section?:{key:Part;text:string},request:typeof fetch=fetch,hidden:number[][]=[]) {
   let text:string;
   let data:Uint8Array<ArrayBuffer>;
   let record:typeof details[keyof typeof details]|undefined;
@@ -159,8 +160,10 @@ export async function aircraftPackage(section?:{key:Part;text:string},request:ty
     const doc=JSON.parse(decode(source['document.json']));
     doc.name='Caribou-PT15-Work';
     // Occurrence paths in this exact file. No components removed or suppressed.
+    const occurrences=new Set((doc.occurrences??[]).map((o:{id:number})=>o.id));
+    requireFile(hidden.every(p=>p.length && p.every(id=>occurrences.has(id))),damaged);
     doc.visibility={hidden_bodies:[],hidden_origin:[],hidden_sketches:[],shown_sketches:[],
-      hidden_occurrences:[[591,701,702,703,704,705],[591,701,702,703,704,716],[591,701,702,703,1006,1007],[591,701,702,703,1006,1018],[591,701,702,703,1308,1309],[591,701,702,703,1308,1320],[591,701,702,703,1610,1611],[591,701,702,703,1610,1622],[591,701,702,703,1912,1913],[591,701,702,703,1912,1924],[591,701,702,703,2214,2215],[591,701,702,703,2214,2226],[2522,3686,3687,3688,3689],[2522,3686,3687,3688,3693],[2522,3686,3687,3688,4477],[2522,3686,3687,3688,4950,4951],[6627]]};
+      hidden_occurrences:hidden.map(p=>[...p])};
     text=JSON.stringify(doc);
   }
   const output:Uint8Array[]=[];

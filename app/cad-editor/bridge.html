@@ -111,6 +111,12 @@ function validateSource(text,section) {
      Object.keys(doc.links||{}).length)
     throw Error('Expected a single published import for '+section.label+'.');
 }
+// The engine's memory in bytes (stage/transfer.mjs keeps it). SolidCraft's browser build stops at
+// 4 GB, and its memory never shrinks while it runs; the app warns before that (Editor.vue).
+function engineBytes() {
+  try { const bytes=frame.contentWindow.arrowEngineMemory?.buffer?.byteLength; return Number.isSafeInteger(bytes)?bytes:undefined; }
+  catch { return undefined; }
+}
 async function position(app) {
   const rev=await app.request('document.revision');
   if(!context)return rev;
@@ -293,6 +299,51 @@ async function projectionOff(app) {
       String(e?.message||e).slice(0,200)+'). Review draft converts linked sketches.');
   }
   return false;
+}
+
+// The complete aircraft (the 'native' whole release, assembly.ts fullHash): which of its ten sections
+// show. The host names section keys, never placements: these are that file's own, as in the app's
+// aircraftView.ts. A shown section keeps its PCB component detail hidden (desktop only).
+// Hiding and showing isn't an edit. SolidCraft's full workspace keeps a browser copy of a design with
+// unsaved changes: for this aircraft that capture blocks its one thread for ~6.5 s, in the same frame
+// as the change. So the changes and "saved" go together, before that frame's autosave looks: each
+// change moves the revision by one, and document.saved refuses any other revision. If it is refused
+// (someone changed what shows in SolidCraft itself), the design is marked saved afterwards instead.
+// A design with the person's own unsaved edits is never marked saved.
+const aircraftSections={frame:2,'mounts-and-guides':117,'landing-gear':161,propulsion:497,power:591,
+  avionics:2522,sensors:5929,harness:6241,fasteners:6627,longshot:7977};
+const aircraftDetail=[[591,701,702,703,704,705],[591,701,702,703,704,716],[591,701,702,703,1006,1007],
+  [591,701,702,703,1006,1018],[591,701,702,703,1308,1309],[591,701,702,703,1308,1320],[591,701,702,703,1610,1611],
+  [591,701,702,703,1610,1622],[591,701,702,703,1912,1913],[591,701,702,703,1912,1924],[591,701,702,703,2214,2215],
+  [591,701,702,703,2214,2226],[2522,3686,3687,3688,3689],[2522,3686,3687,3688,3693],[2522,3686,3687,3688,4477],
+  [2522,3686,3687,3688,4950,4951]];
+function sectionList(shown){
+  if(!Array.isArray(shown)||shown.length>Object.keys(aircraftSections).length||new Set(shown).size!==shown.length||
+     !shown.every(k=>typeof k==='string'&&Object.hasOwn(aircraftSections,k)))throw Error('Choose sections of the aircraft.');
+  return shown;
+}
+async function showSections(app,shown){
+  if(!context?.aircraft)throw Error('Open the complete aircraft first.');
+  sectionList(shown);
+  const start=await app.request('document.revision');
+  if(start.document_id!==context.root)throw Error('Return to the aircraft first.');
+  const {dirty}=await app.inspect({timeline:false,bodies:false});
+  const before=context.shown;
+  const off=Object.keys(aircraftSections).filter(k=>!shown.includes(k)&&(!before||before.includes(k)));
+  const on=shown.filter(k=>!before||!before.includes(k));
+  const detail=aircraftDetail.filter(p=>on.some(k=>aircraftSections[k]===p[0]));
+  const changes=[];
+  if(off.length)changes.push({visible:false,paths:off.map(k=>[aircraftSections[k]])});
+  if(on.length)changes.push({visible:true,paths:on.map(k=>[aircraftSections[k]])});
+  if(detail.length)changes.push({visible:false,paths:detail});
+  // All at once, no await in between: SolidCraft takes them in this order in one frame.
+  const sent=changes.map(c=>app.execute('browser.visibility',c));
+  const saved=!dirty&&changes.length?app.request('document.saved',{revision:start.revision+changes.length}).then(()=>true,()=>false):null;
+  await Promise.all(sent);
+  context.shown=[...shown];
+  const end=await app.request('document.revision');
+  if(saved && !await saved && end.document_id===start.document_id)await app.request('document.saved',{revision:end.revision});
+  return {...end,location:'assembly',shown};
 }
 
 // Between edits the app keeps this editor running instead of loading SolidCraft again. Starting
@@ -749,6 +800,8 @@ if (parent !== window && top === parent) {
             const whole=args.section==='aircraft';
             if(context || typeof args.section!=='string' || (!whole&&!Object.hasOwn(expected,args.section)) || !(args.file instanceof Blob) ||
                args.file.size<100 || args.file.size>104857600)throw Error('Invalid aircraft file.');
+            // The sections the app's working copy shows (aircraftView.ts), for 'sections' later.
+            const opening=whole&&args.shown!==undefined?[...sectionList(args.shown)]:undefined;
             const previous=app;
             window.takeArrowFile=()=>{
               delete window.takeArrowFile;
@@ -783,7 +836,8 @@ if (parent !== window && top === parent) {
                 app=next;
                 // A new SolidCraft session: no face edges in new sketches here either.
                 await projectionOff(app);
-                context=whole?{root:rev.document_id,viewer:true,internal:true}:{child:rev.document_id,label:args.section};
+                context=whole?{root:rev.document_id,viewer:true,internal:true,aircraft:true,shown:opening}
+                  :{child:rev.document_id,label:args.section};
                 await app.execute('view.fit',{});
                 result={...rev,location:whole?'assembly':'section',internal:whole,errors:state.timeline.filter(f=>f.error).length};
                 break;
@@ -830,14 +884,15 @@ if (parent !== window && top === parent) {
             if(context)result.changed=result.text!==context.baseline;
             break;
           }
-          case 'revision': result=await position(app); break;
+          case 'revision': result={...await position(app),memory:engineBytes()}; break;
           case 'saved':
             if(context)assertTarget(await position(app));
             result=await app.request('document.saved', {revision: args.revision});
             break;
           case 'inspect': result = await app.inspect({timeline:'summary', bodies:'names'}); break;
           // Operations added after arrow.cad.v1. An older bridge answers 'Unknown CAD operation.'
-          case 'capabilities': result={operations:['independent','undoIndependent','reset','unlinkSketches']}; break;
+          case 'capabilities': result={operations:['independent','undoIndependent','reset','unlinkSketches','sections']}; break;
+          case 'sections': result=await showSections(app,args?.shown); break;
           case 'independent': result=await makeIndependent(args); break;
           case 'undoIndependent': result=await undoIndependent(); break;
           case 'unlinkSketches': result=await unlinkSketches(args); break;

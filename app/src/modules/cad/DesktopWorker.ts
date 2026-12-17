@@ -1,4 +1,5 @@
 import { aircraftPackage, desktopChange, desktopPackage, openDesktop } from './DesktopFile';
+import { hiddenOccurrences, validShown } from './aircraftView';
 
 // One transfer per worker. Only the section ID and the compact proposal cross
 // back on import. Never send the local design to the GitHub read endpoint.
@@ -11,7 +12,9 @@ self.onmessage=async ({data})=>{
       pending=await openDesktop(data.file);
       self.postMessage({part:pending.name});
     } else {
-      const zip=data.aircraft?await aircraftPackage():await desktopPackage(data.name,data.text);
+      // The whole aircraft opens with only the sections asked for showing (aircraftView.ts).
+      const zip=data.aircraft?await aircraftPackage(undefined,fetch,hiddenOccurrences(validShown(data.shown)))
+        :await desktopPackage(data.name,data.text);
       self.postMessage({blob:new Blob([new Uint8Array(zip)],{type:'application/octet-stream'})});
     }
   } catch(e) {

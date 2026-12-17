@@ -2,7 +2,7 @@ type Result = {name:string; before:string; document:string};
 type Read = (name:string)=>Promise<string>;
 
 // The worker's lifetime bounds both an untrusted archive and a stalled storage fetch.
-function transfer(input:{aircraft:true}|{file:File}|{name:string;text:string}, read?:Read) {
+function transfer(input:{aircraft:true;shown:readonly string[]}|{file:File}|{name:string;text:string}, read?:Read) {
   const worker=new Worker(new URL('./DesktopWorker.ts',import.meta.url),{type:'module'});
   let timeout:number;
   return new Promise<Blob|Result>((resolve,reject)=>{
@@ -25,8 +25,9 @@ function transfer(input:{aircraft:true}|{file:File}|{name:string;text:string}, r
   }).finally(()=>{clearTimeout(timeout);worker.terminate();});
 }
 
-export async function nativeFile(section?:{name:string;text:string}){
-  const file=await transfer(section??{aircraft:true});
+// The whole aircraft (no section) opens with the sections in `shown` showing (aircraftView.ts).
+export async function nativeFile(section?:{name:string;text:string}, shown:readonly string[]=[]){
+  const file=await transfer(section??{aircraft:true,shown:[...shown]});
   if(!(file instanceof Blob))throw Error('Could not prepare the design.');
   return file;
 }
