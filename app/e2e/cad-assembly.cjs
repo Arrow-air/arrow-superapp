@@ -194,9 +194,10 @@ async function run(){
     await dlg.getByText(/1 body ·/).waitFor();
     await button(dlg,'Review draft').click();
     await button(p,'Keep editing').waitFor();
+    // Signed out, the draft is kept in this browser, one per section (project/section).
     const draft=await p.evaluate(()=>new Promise(ok=>{
       const op=indexedDB.open('arrow-cad-github',1);
-      op.onsuccess=()=>{const q=op.result.transaction('drafts').objectStore('drafts').get('caribou');
+      op.onsuccess=()=>{const q=op.result.transaction('drafts').objectStore('drafts').get('caribou/mounts-and-guides');
         q.onsuccess=()=>ok(q.result);};
     }));
     assert.equal(draft.name,names[1]);assert.equal(draft.before,documentFor(names[1]));
