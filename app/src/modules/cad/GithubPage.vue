@@ -35,7 +35,7 @@ import DraftList from './DraftList.vue';
 import { isDetail, isSection, sections as pt15, type AssemblyContext, type AssemblyViewSource, type Section } from './assembly';
 import { matchesSection } from './DesktopFile';
 import { gh, type Index, type Pull, type Review } from './GitApi';
-import { downloadDesktop, importDesktop } from './DesktopTransfer';
+import { downloadDesktop, importDesktop, type DesktopInput } from './DesktopTransfer';
 import { DraftConflict, draftToReopen, rememberOpen, rememberedOpen, type Clash, type Content, type Listed, type Where } from './GitDraft';
 import { useDrafts } from './useDrafts';
 import { markdown, summarize } from './GitSummary';
@@ -587,11 +587,12 @@ function download(name: string) {
   });
 }
 
-function bringBack(file: File) {
+// A file under any name, zipped or not, or a dropped folder's files (read while the task runs).
+function bringBack(input: DesktopInput | Promise<DesktopInput>) {
   const listing = index.value;
   if (!listing || draft.value || !restoredDraftChecked.value) return;
   void desktopTask('Checking your file on this device…', async () => {
-    const result = await importDesktop(file, name => {
+    const result = await importDesktop(await input, name => {
       if (!listing.designs.some(d => d.name === name)) throw Error('This section is not available in the current library. Keep the original file.');
       return readSection(name, listing.base_sha);
     });

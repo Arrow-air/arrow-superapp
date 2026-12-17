@@ -123,7 +123,7 @@ async function run(){
     const more=p.locator('details.more'), about=p.locator('details.about');
     assert.equal(await more.evaluate(d=>d.open),false);
     assert.equal(await about.evaluate(d=>d.open),false);
-    assert.equal(await p.locator('input[type=file][accept=".sc"]').count(),1,'desktop import still reachable');
+    assert.equal(await p.locator('details.more input[type=file]').count(),1,'desktop import still reachable');
     await more.locator('summary').click();
     for(const name of ['Work in SolidCraft on your computer','Work with an AI agent','Review a pull request'])
       await more.getByRole('heading',{name}).waitFor();
