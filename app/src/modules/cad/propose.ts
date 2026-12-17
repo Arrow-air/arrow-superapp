@@ -29,6 +29,8 @@ export interface ProposeOptions {
   /** The connected GitHub account. */
   login: string | null;
   personal: GithubPath;
+  /** This site can store pictures of the change for the description (Arrow's GitHub App is set up). */
+  pictures?: boolean;
 }
 
 export type ProposePath = 'arrow' | 'github';

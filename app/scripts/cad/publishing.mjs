@@ -9,11 +9,17 @@
 //   a public fork of the project and Arrow's GitHub App installed on that fork.
 // CAD_PUBLISHING picks who: 'pilot' (only CAD_PILOT_ACTORS), 'open' (everyone these rules allow) or
 // unset (read-only). CAD_BLOCKED_ACTORS refuses accounts in every mode.
+//
+// Pictures of the change (review-images.mjs): on either path, the PR description can show Before,
+// After and Overlay pictures the browser rendered. This server re-encodes them and stores them with
+// Arrow's installation on the submissions fork's review-images branch, never in the person's fork or
+// on a proposal branch. The same host stores images attached to review comments (publish.images).
 import {createHash, createHmac, createPrivateKey, sign} from 'node:crypto';
 import {githubCad} from './github.mjs';
 import {rebuildGate} from './rebuild.mjs';
 import {CLA_SHA256, claList} from './cla.mjs';
 import {GITHUB_REPOS} from './lib.mjs';
+import {imageHost, preparePictures} from './review-images.mjs';
 
 const app=6240131, org=95196043, installation=193428694;
 const APP_SLUG='arrow-shared-cad';
@@ -218,6 +224,8 @@ export function publisher({
   if (grants && !markerKey) throw Error('Arrow submissions need a submitter marker key.');
   const limits = new Map();
   const active = new Set();
+  // Pictures of the change and comment images, stored with Arrow's installation (none without it).
+  const images = grants ? imageHost({ grants, fetchImpl }) : null;
 
   // At most 10 checks and submissions per identity an hour (in memory, single replica).
   function limit(id) {
@@ -360,7 +368,7 @@ export function publisher({
     return account.acceptCla(auth, { fullName, entity });
   }
 
-  return async function publish({ route, args, current, auth }) {
+  async function publish({ route, args, current, auth }) {
     const project = args.project;
     const ids = projects.get(project);
     if (!ids) fail('Shared publishing is not enabled for this project.');
@@ -374,12 +382,12 @@ export function publisher({
       const personal = await githubPath(current, project);
       return {
         managed: arrow.state, credit: arrow.credit || null, pilot: !!pilot, checkRequired: project === 'caribou',
-        repo: managed, personal, login: current?.login || null, openLimit,
+        repo: managed, personal, login: current?.login || null, openLimit, pictures: !!images,
       };
     }
     if (route === 'accept-cla') return acceptCla(args, auth);
 
-    const { mode, name, base_sha, document, title, body = '', confirm } = args;
+    const { mode, name, base_sha, document, title, body = '', confirm, pictures: offered = null } = args;
     if (!['publish', 'check'].includes(route) || !['managed', 'personal'].includes(mode) ||
         confirm?.public !== (route === 'publish') || confirm.mode !== mode || confirm.project !== project ||
         confirm.base !== base_sha || confirm.name !== name ||
@@ -411,6 +419,7 @@ export function publisher({
       credit = '@' + login;
     }
 
+    if (route === 'publish' && offered !== null && !images) fail('Pictures can’t be added on this site. Propose without them.', 400);
     const lock = project + ':' + id;
     if (active.has(lock)) fail('Submission in progress. Check the PR list.', 409);
     limit(id);
@@ -430,8 +439,11 @@ export function publisher({
         fail('Unsupported check.');
       }
 
+      // Pictures are decoded and re-encoded before anything is written; a bad one stops the proposal.
+      const pictures = offered === null ? null : await preparePictures(offered);
       const proposal = { project, name, base_sha, document, title, body, confirmLogin: bot ? undefined : login };
-      const shared = { source: ids.source, credit, reviewUrl: (number) => reviewUrl(project, number) };
+      const shared = { source: ids.source, credit, reviewUrl: (number) => reviewUrl(project, number),
+        pictures: pictures ? (head) => images.pictures(project, head, pictures) : undefined };
       let pull;
       if (bot) {
         // Arrow-path PRs all come from one fork; the hidden marker says which are this member's.
@@ -459,7 +471,10 @@ export function publisher({
     } finally {
       active.delete(lock);
     }
-  };
+  }
+  // For the gateway: images attached to review comments go through the same installation.
+  publish.images = images;
+  return publish;
 }
 
 export function configuredPublisher(env, { preview = false, read } = {}) {

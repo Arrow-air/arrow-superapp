@@ -26,7 +26,9 @@ const back=(project,path)=>typeof path==='string' && path.length<=200 &&
   new RegExp('^/'+project+'/overview/cad(\\?[A-Za-z0-9&=._-]{1,160})?$').test(path) ? path : '/'+project+'/overview/cad';
 
 // blocked: actors ("github:<id>", publishing.mjs actorList) refused on every route, from sign-in on.
-export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch,allowedUsers,personalFork=false,publish,projects=GITHUB_PROJECTS,reviewers,reader,pilot=false,blocked=new Set()}) {
+// images: the publisher's image host (review-images.mjs imageHost); with it, a comment or review can
+// carry up to 5 images, re-encoded and stored in Arrow's submissions fork before anything is posted.
+export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch,allowedUsers,personalFork=false,publish,projects=GITHUB_PROJECTS,reviewers,reader,pilot=false,blocked=new Set(),images=null}) {
   const configured=!!(clientId && secret);
   if(!origin || new URL(origin).origin!==origin || configured && !origin.startsWith('https://'))
     throw Error('Configure the precise public origin (HTTPS required for sign-in).');
@@ -127,7 +129,8 @@ export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch
           (args?.project==='caribou' && ['verify-fork','submit-fork'].includes(route)))
         return json(res,403,{error:'Use the in-app publication flow for this project.'});
       if(!personalFork && ['verify-fork','submit-fork'].includes(route))return json(res,404,{error:'Unknown operation'});
-      if(route==='session')return json(res,200,{configured,login:current?.login||null,...(personalFork?{personalFork:true}:{}),...(publish?{dual:true}:{}),...(pilot?{pilot:true}:{})});
+      if(route==='session')return json(res,200,{configured,login:current?.login||null,...(personalFork?{personalFork:true}:{}),...(publish?{dual:true}:{}),...(pilot?{pilot:true}:{}),
+        ...(configured && images && !pilot?{images:true}:{})});
       if(route==='disconnect'){
         session(res,sid,null,0);
         return json(res,200,{ok:true});
@@ -146,7 +149,16 @@ export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch
       try {
         if(reader && ['list','read','review','status'].includes(route))
           return json(res,200,await reader(route,args));
-        const result=await githubCad({token:current?.token,fetchImpl}).call(route,args);
+        if(route==='discuss' && args.images!==undefined){
+          // Re-encoded (and counted against the person's hourly limit) before any GitHub request;
+          // stored only once the pull request checks out, then embedded in the comment.
+          if(!images)return json(res,403,{error:'Images can’t be attached on this site. Comment on GitHub to add them.'});
+          const files=await images.prepareComment('github:'+current.id,args.images);
+          const attach=number=>images.comment(args.project,number,files);
+          const result=await githubCad({token:current.token,fetchImpl,attach}).call(route,{...args,images:files.length});
+          return json(res,200,result);
+        }
+        const result=await githubCad({token:current?.token,fetchImpl}).call(route,{...args,images:undefined});
         return json(res,200,result);
       }catch(e){
         if(e.status===401)session(res,sid,null,0);
@@ -160,5 +172,6 @@ export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   const {CAD_ORIGIN:origin,CAD_GITHUB_CLIENT_ID:clientId,CAD_GITHUB_CLIENT_SECRET:secret,PORT}=process.env;
-  createServer(githubGateway({origin,clientId,secret,publish:configuredPublisher(process.env)})).listen(Number(PORT||4390),'127.0.0.1');
+  const publish=configuredPublisher(process.env);
+  createServer(githubGateway({origin,clientId,secret,publish,images:publish?.images||null})).listen(Number(PORT||4390),'127.0.0.1');
 }
