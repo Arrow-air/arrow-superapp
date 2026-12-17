@@ -27,7 +27,7 @@ const rows = computed(() => PICTURE_VIEWS.map(view => ({
 </template>
 
 <style scoped>
-.strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; max-width: 960px; }
 .head { font-size: 12px; color: var(--fg-muted); }
 a { display: block; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); background: #262b34; line-height: 0; }
 a:hover, a:focus-visible { border-color: var(--border-strong, #6571cb); }

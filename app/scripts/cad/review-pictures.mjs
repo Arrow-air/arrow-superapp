@@ -83,7 +83,7 @@ export function picturesSection({ project, head, pictures, linked = null }) {
   const notes = [];
   const part = linked && plain(linked.part);
   if (part && Number.isSafeInteger(linked.of) && linked.of > 1) notes.push(part + ': 1 of ' + linked.of + ' placements shown.');
-  notes.push('Overlay: orange or green is the new shape, red the old one, grey unchanged.',
+  notes.push('Overlay: orange or green is the new shape, red the old one, grey the other parts.',
     'Made by Arrow Shared CAD from display meshes at ' + head.slice(0, 12) + '. Not a drawing: open Review in 3D for the model.');
   lines.push('', '<sub>' + notes.join(' ') + '</sub>');
   return lines.join('\n');

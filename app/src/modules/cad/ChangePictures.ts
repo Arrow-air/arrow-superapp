@@ -3,10 +3,11 @@
 // three. They show at the top of a draft and go into the pull request's description
 // (scripts/cad/publishing.mjs), so a reviewer gets a first look before anything needs SolidCraft.
 //
-// Framing: the bounds of the changed, added and removed bodies, plus a margin. A change to a linked
-// part (one definition placed several times, LinkedParts.ts) frames one placement and says
-// "1 of N". Two views: SolidCraft's iso view, and the side the change faces (the direction that
-// sees most of the surface that exists in only one revision), tilted a little for depth.
+// Two views. Iso: SolidCraft's home view, framed on the changed, added and removed bodies plus a
+// margin (where on the part). Facing the change: a closer look at the surface found in only one
+// revision, from the direction that sees most of it, tilted a little for depth. A change to a
+// linked part (one definition placed several times, LinkedParts.ts) frames one placement and says
+// "1 of N". Only the framed bodies are solid; everything else is faint, so nothing hides them.
 // Display meshes only: not a drawing, a measurement or a manufacturing check.
 import * as THREE from 'three';
 import type { BodyMesh, ModelMeshes } from './CompareLoader';
@@ -81,10 +82,12 @@ const CANDIDATES = (() => {
   }
   return out;
 })();
-// The direction that sees most of the surface found in only one revision (area times how squarely
-// it faces the camera). A face-on direction is tilted 25° towards the iso view for depth.
-function facingDirection(focus: string[], before: Map<string, Shape>, after: Map<string, Shape>) {
+// Where the surface found in only one revision is (its bounds), and the direction that sees most of
+// it (area times how squarely it faces the camera). A face-on direction is tilted 25° towards the
+// iso view for depth.
+function facingChange(focus: string[], before: Map<string, Shape>, after: Map<string, Shape>) {
   const score = new Float64Array(CANDIDATES.length);
+  const region = new THREE.Box3();
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
   function add(shape: Shape, other: Set<string>) {
     const p = shape.positions, ix = shape.index;
@@ -92,6 +95,7 @@ function facingDirection(focus: string[], before: Map<string, Shape>, after: Map
     for (let t = 0; t < ix.length; t += 3) {
       if (other.has([key(ix[t]), key(ix[t + 1]), key(ix[t + 2])].sort().join(';'))) continue;
       a.fromArray(p, ix[t] * 3); b.fromArray(p, ix[t + 1] * 3); c.fromArray(p, ix[t + 2] * 3);
+      region.expandByPoint(a).expandByPoint(b).expandByPoint(c);
       n.subVectors(b, a).cross(c.sub(a));
       for (let k = 0; k < CANDIDATES.length; k++) score[k] += Math.max(0, n.dot(CANDIDATES[k]));
     }
@@ -103,14 +107,14 @@ function facingDirection(focus: string[], before: Map<string, Shape>, after: Map
   }
   let best = -1;
   for (let k = 0; k < score.length; k++) if (score[k] > 0 && (best < 0 || score[k] > score[best])) best = k;
-  if (best < 0) return null;
+  if (best < 0 || region.isEmpty()) return null;
   const d = CANDIDATES[best].clone();
   const axes = Math.abs(Math.sign(d.x)) + Math.abs(Math.sign(d.y)) + Math.abs(Math.sign(d.z));
   if (axes === 1) {
     const towards = ISO.clone().addScaledVector(d, -ISO.dot(d)).normalize();
     d.multiplyScalar(Math.cos(Math.PI * 25 / 180)).addScaledVector(towards, Math.sin(Math.PI * 25 / 180)).normalize();
   }
-  return d;
+  return { direction: d, region };
 }
 
 function boundsOf(names: string[], ...models: Map<string, Shape>[]) {
@@ -160,9 +164,20 @@ async function finish(source: HTMLCanvasElement, label: string, legend: [number,
 
 /**
  * Before, After and Overlay pictures of what changed between two revisions' display meshes, for the
- * iso view and the view facing the change. Null when no drawn body differs.
+ * iso view and the view facing the change. Null when no drawn body differs. A smaller frame when a
+ * picture would be over the size the server stores.
  */
-export async function renderPictures(beforeModel: ModelMeshes, afterModel: ModelMeshes, afterText: string, scale = 1): Promise<PictureSet | null> {
+export async function renderPictures(beforeModel: ModelMeshes, afterModel: ModelMeshes, afterText: string): Promise<PictureSet | null> {
+  for (let scale = 1; ; scale *= 0.8) {
+    const made = await draw(beforeModel, afterModel, afterText, scale);
+    if (!made || scale < 0.6 || made.pictures.every(p => p.blob.size <= MAX_BYTES)) {
+      for (const p of made?.pictures ?? []) p.url = URL.createObjectURL(p.blob);
+      return made;
+    }
+  }
+}
+
+async function draw(beforeModel: ModelMeshes, afterModel: ModelMeshes, afterText: string, scale: number): Promise<PictureSet | null> {
   const before = drawable(beforeModel), after = drawable(afterModel);
   const changed: string[] = [], added: string[] = [], removed: string[] = [];
   for (const [name, shape] of after) {
@@ -172,9 +187,10 @@ export async function renderPictures(beforeModel: ModelMeshes, afterModel: Model
   }
   for (const name of before.keys()) if (!after.has(name)) removed.push(name);
   if (!changed.length && !added.length && !removed.length) return null;
-  const subject = new Set([...changed, ...added, ...removed]);
   const reduced = onePlacement([...changed, ...added], afterText, [...after.keys()]);
   const focus = [...reduced.names, ...removed];
+  // Solid in the pictures: the framed bodies. Other placements of a linked part are faint like the rest.
+  const subject = new Set(focus);
   const box = boundsOf(focus, before, after);
   const scene = boundsOf([...new Set([...before.keys(), ...after.keys()])], before, after);
   if (box.isEmpty() || scene.isEmpty()) return null;
@@ -235,35 +251,43 @@ export async function renderPictures(beforeModel: ModelMeshes, afterModel: Model
     Object.assign(old, { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 3 });
     for (const [name, shape] of after) {
       const prior = before.get(name);
-      if (!prior) put(groups.overlay, shape, green);
-      else if (!subject.has(name)) put(groups.overlay, shape, ghost, 2);
+      if (!subject.has(name)) put(groups.overlay, shape, ghost, 2);
+      else if (!prior) put(groups.overlay, shape, green);
       else { put(groups.overlay, shape, orange); put(groups.overlay, prior, old, 1); }
     }
     for (const name of removed) put(groups.overlay, before.get(name)!, red, 1);
     for (const g of Object.values(groups)) world.add(g);
     const legend: [number, string][] = [];
-    if (changed.length) legend.push([COLORS.changed, 'new shape'], [COLORS.removed, 'old shape']);
-    if (added.length) legend.push([COLORS.added, 'added']);
-    if (removed.length && !changed.length) legend.push([COLORS.removed, 'removed']);
-    legend.push([COLORS.ghost, 'unchanged']);
+    if (reduced.names.some(n => before.has(n))) legend.push([COLORS.changed, 'new shape'], [COLORS.removed, 'old shape']);
+    if (reduced.names.some(n => !before.has(n))) legend.push([COLORS.added, 'added']);
+    if (removed.length && !legend.some(([c]) => c === COLORS.removed)) legend.push([COLORS.removed, 'removed']);
+    legend.push([COLORS.ghost, 'other parts']);
 
     const radius = Math.max(scene.getSize(new THREE.Vector3()).length() / 2, 1);
-    const center = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
-    const views: [PictureView, THREE.Vector3][] = [['iso', ISO]];
-    const facing = facingDirection(focus, before, after);
-    if (facing) views.push(['facing', facing]);
+    const body = box.getSize(new THREE.Vector3()).length();
+    // Iso frames the changed bodies; facing frames the changed surface, but never tighter than a
+    // quarter of the bodies, so the close-up still shows where it is.
+    const views: [PictureView, THREE.Vector3, THREE.Box3][] = [['iso', ISO, box]];
+    const facing = facingChange(focus, before, after);
+    if (facing) {
+      const region = facing.region.clone(), centre = region.getCenter(new THREE.Vector3());
+      const least = new THREE.Vector3().setScalar(body * 0.125);
+      region.union(new THREE.Box3(centre.clone().sub(least), centre.clone().add(least))).intersect(box.clone().expandByScalar(body * 0.05));
+      views.push(['facing', facing.direction, region.isEmpty() ? box : region]);
+    }
     const pictures: Picture[] = [];
     const corner = new THREE.Vector3();
-    for (const [view, direction] of views) {
+    for (const [view, direction, frame] of views) {
+      const center = frame.getCenter(new THREE.Vector3()), size = frame.getSize(new THREE.Vector3());
       camera.up.set(0, 0, 1);
       if (Math.abs(direction.z) > 0.98) camera.up.set(0, 1, 0);
       camera.position.copy(center).addScaledVector(direction, radius * 4);
       camera.lookAt(center);
       camera.updateMatrixWorld();
-      // Frame the changed bodies' box as seen from here, with a margin.
+      // Frame the box as seen from here, with a margin.
       let sx = 0, sy = 0;
       for (let i = 0; i < 8; i++) {
-        corner.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z)
+        corner.set(i & 1 ? frame.max.x : frame.min.x, i & 2 ? frame.max.y : frame.min.y, i & 4 ? frame.max.z : frame.min.z)
           .applyMatrix4(camera.matrixWorldInverse);
         sx = Math.max(sx, Math.abs(corner.x));
         sy = Math.max(sy, Math.abs(corner.y));
@@ -279,8 +303,6 @@ export async function renderPictures(beforeModel: ModelMeshes, afterModel: Model
         pictures.push({ view, state, blob, url: '', width, height });
       }
     }
-    if (pictures.some(p => p.blob.size > MAX_BYTES) && scale > 0.5) return renderPictures(beforeModel, afterModel, afterText, scale * 0.8);
-    for (const p of pictures) p.url = URL.createObjectURL(p.blob);
     return { pictures, linked: reduced.linked, counts: { changed: changed.length, added: added.length, removed: removed.length } };
   } finally {
     for (const d of disposables) d.dispose();
