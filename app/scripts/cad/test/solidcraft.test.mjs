@@ -80,6 +80,15 @@ test('format policy: Caribou sections (lib.mjs) accept older formats and explain
   assert.throws(() => sectionRefs(section('solidcraft/092')), /document: must be SolidCraft JSON \(format solidcraft\/1 to solidcraft\/\d+\) with features and params arrays/);
 });
 
+test('Caribou sections: renamed imported bodies (requested_body_names) are names, never references', () => {
+  // The 17 Dec frame names its three adapter solids after their part number this way.
+  const section = (names) => JSON.stringify({ format: 'solidcraft/92', params: [], features: [
+    { id: 1, type: 'import', file: '01_Frame.step', step: '', step_blob: 'blobs/' + 'a'.repeat(64) + '.step',
+      body_names: ['60mm_folding_adapter_1-1'], requested_body_names: names }] });
+  assert.equal(sectionRefs(section(['', 'ST-ADAPT-003-60mm_Folding_Arm_Adapter [60mm_folding_adapter_1-1]'])).refs.size, 1);
+  assert.throws(() => sectionRefs(section(['blobs/' + 'b'.repeat(64) + '.step'])), /geometry references belong only/);
+});
+
 test('format policy: the checker version may be the pinned release or a newer one', () => {
   for (const version of [pin.version, `${major}.${minor}.${patch + 1}`, `${major}.${minor + 1}.0`, `${major + 1}.0.0`]) {
     assert.equal(pinnedOrNewer(version), true, version);
