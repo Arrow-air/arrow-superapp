@@ -3,6 +3,7 @@ from pathlib import Path
 import json
 import math
 import os
+import resource
 import subprocess
 import tempfile
 import unittest
@@ -40,8 +41,34 @@ class RebuildTest(unittest.TestCase):
             self.assertEqual(report["bodies"], count)
             self.assertEqual(report["sha256"], verify.sha(raw))
 
+    def test_native_rebuilds(self):
+        # The shared checker must work on the native sections *before* Caribou can land them.
+        store = Path(os.environ["CAD_STORE"])
+        archive = store / verify.ARCHIVE
+        self.assertEqual(verify.sha(archive.read_bytes()), verify.ARCHIVE)
+        with zipfile.ZipFile(archive) as package:
+            aircraft = package.read("document.json")
+        split = Path(__file__).with_name("release-section.mjs")
+        # body_names lists definitions; the evaluator returns every installed occurrence.
+        expected = {key: value["count"] for key, value in json.loads(
+            (Path(__file__).resolve().parents[3] / "src/modules/cad/details.json").read_bytes()).items()}
+        self.assertEqual(expected.keys(), verify.DETAILS.keys())
+        for name, (record, _, digest, _) in verify.DETAILS.items():
+            with self.subTest(section=name):
+                raw = subprocess.check_output(["node", split, name, record], input=aircraft, timeout=30)
+                self.assertEqual(verify.sha(raw), digest)
+                ordinary = (200, 180, 2) if name == "power" else (103, 55, 2)
+                self.assertEqual(verify.budget(name, raw), ordinary)  # the HTTP worker
+                self.assertEqual(verify.budget(name, raw + b" ", release_check=True), ordinary)
+                self.assertEqual(verify.budget(name, raw, release_check=True), verify.RELEASE.get(name, ordinary))
+                start = resource.getrusage(resource.RUSAGE_CHILDREN)
+                result = verify.rebuild(store, name, raw, release_check=True)
+                end = resource.getrusage(resource.RUSAGE_CHILDREN)
+                cpu = end.ru_utime + end.ru_stime - start.ru_utime - start.ru_stime
+                self.assertEqual(result["bodies"], expected[name])
+                print(f'{name}: {result["bodies"]} bodies, {cpu:.1f} CPU seconds', flush=True)
+
     def test_published_aircraft_sections(self):
-        # The superapp check lands before the companion Caribou change.
         for name in verify.DETAILS:
             if not any((Path(os.environ["CARIBOU_ROOT"]) / d / (name + ".json")).is_file()
                        for d in verify.FOLDERS):

@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from typing import NamedTuple
 import urllib.request
 import zipfile
 
@@ -325,18 +326,41 @@ def independent_placements(base, doc):
     return pairs
 
 
-def limits(large=False):
-    # CPU is summed over evaluator threads. Power alone has 14,555
-    # bodies; its baseline takes ~135 CPU seconds. Keep separate wall,
-    # address-space and file-size limits and the one-job worker.
-    resource.setrlimit(resource.RLIMIT_CPU, (200, 205) if large else (103, 106))
+class Budget(NamedTuple):
+    cpu: int  # seconds summed over all evaluator threads
+    wall: int
+    gib: int  # Linux address space, not resident memory
+
+
+DEFAULT = Budget(103, 55, 2)
+POWER = Budget(200, 180, 2)
+# Only CI can request these, and only for the exact release bytes.
+# On GitHub's Linux runners Power took 301 CPU seconds and on another
+# exceeded 380; Avionics exceeded 165. Allow for host variation on these
+# fixed inputs within the 30-minute job. Power peaked above 11 GB locally.
+RELEASE = {
+    "propulsion": Budget(300, 160, 3),
+    "power": Budget(640, 320, 13),
+    "avionics": Budget(300, 160, 3),
+}
+
+
+def budget(section, raw, *, release_check=False):
+    if release_check and section in RELEASE and sha(raw) == DETAILS[section][2]:
+        return RELEASE[section]
+    return POWER if section == "power" else DEFAULT
+
+
+def limits(bound):
+    grace = 3 if bound == DEFAULT else 5
+    resource.setrlimit(resource.RLIMIT_CPU, (bound.cpu, bound.cpu + grace))
     resource.setrlimit(resource.RLIMIT_FSIZE, (64 * 1024**2, 64 * 1024**2))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     if sys.platform.startswith("linux"):
-        resource.setrlimit(resource.RLIMIT_AS, (2 * 1024**3, 2 * 1024**3))
+        resource.setrlimit(resource.RLIMIT_AS, (bound.gib * 1024**3,) * 2)
 
 
-def rebuild(root, section, raw, before=None):
+def rebuild(root, section, raw, before=None, *, release_check=False):
     doc = parse(section, raw)
     if before is not None:
         base = parse(section, before)
@@ -356,22 +380,29 @@ def rebuild(root, section, raw, before=None):
                 z.writestr("blobs/" + key + ".step", blob)
             z.writestr("container.json", '{"format":"solidcraft-container/1"}')
         # Native evaluator receives no tokens, no shell and no user-controlled paths.
-        large = section == "power"
-        timeout = 180 if large else 55
+        bound = budget(section, raw, release_check=release_check)
+        env = {"HOME": td, "RAYON_NUM_THREADS": "2"}
+        if bound.gib > 2:
+            env["MALLOC_ARENA_MAX"] = "2"
         p = subprocess.run([root.resolve() / "solidcraft-cli", "eval", "--in", "part.sc",
-                            "--quiet", "--json-out", "report.json"], cwd=td, env={"HOME": td, "RAYON_NUM_THREADS": "2"},
+                            "--quiet", "--json-out", "report.json"], cwd=td, env=env,
                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                           preexec_fn=lambda: limits(large), timeout=timeout)
-        if p.returncode in (-24, -9):
-            raise subprocess.TimeoutExpired("rebuild", timeout)
+                           preexec_fn=lambda: limits(bound), timeout=bound.wall)
+        if p.returncode == -24:
+            raise subprocess.TimeoutExpired(section + " CPU", bound.cpu)
+        if p.returncode == -9:
+            raise ValueError(f"{section}: SolidCraft was killed before completion.")
         report = folder / "report.json"
+        ensure(p.returncode == 0 or report.is_file(),
+               f"{section}: SolidCraft exited with status {p.returncode} without a report.")
         ensure(report.is_file() and 0 < report.stat().st_size < (24 if section in DETAILS else 8) * 1024**2, "SolidCraft could not read this design.")
         data = json.loads(report.read_bytes())
     timeline = data["timeline"]
     for n, item in enumerate(timeline):
         if item.get("error") or item.get("rolled_back"):
             raise ValueError(f"Feature {n + 1} failed to rebuild. Check its references in SolidCraft.")
-    ensure(p.returncode == 0 and len(timeline) == len(doc["features"]), "Incomplete rebuild. Check the timeline.")
+    ensure(p.returncode == 0, f"{section}: SolidCraft exited with status {p.returncode} after writing a report.")
+    ensure(len(timeline) == len(doc["features"]), f"{section}: incomplete rebuild. Check the timeline.")
     bodies = data["bodies"]
     detail = section in DETAILS
     ensure(0 < len(bodies) == data["body_count"] <= (16384 if detail else 512), "No complete set of solid bodies.")
@@ -441,7 +472,7 @@ def ci(base, head):
                 continue
             if before is None:
                 ensure(optional and sha(raw) == (DETAILS[name][2] if name in DETAILS else GEAR_BASELINE), "Unreviewed section baseline.")
-            report = rebuild(root, name, raw, before)
+            report = rebuild(root, name, raw, before, release_check=True)
             print(json.dumps(report), flush=True)
     print("Rebuild only. Fit, tolerances, materials and engineering acceptance require human review.")
 
