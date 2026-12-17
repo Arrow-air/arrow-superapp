@@ -48,12 +48,16 @@ class RebuildTest(unittest.TestCase):
         with zipfile.ZipFile(archive) as package:
             aircraft = package.read("document.json")
         split = Path(__file__).with_name("release-section.mjs")
+        # body_names lists definitions; the evaluator returns every installed occurrence.
+        expected = {key: value["count"] for key, value in json.loads(
+            (Path(__file__).resolve().parents[3] / "src/modules/cad/details.json").read_bytes()).items()}
+        self.assertEqual(expected.keys(), verify.DETAILS.keys())
         for name, (record, _, digest, _) in verify.DETAILS.items():
             with self.subTest(section=name):
                 raw = subprocess.check_output(["node", split, name, record], input=aircraft, timeout=30)
                 self.assertEqual(verify.sha(raw), digest)
                 result = verify.rebuild(store, name, raw)
-                self.assertEqual(result["bodies"], len(json.loads(raw)["features"][0]["body_names"]))
+                self.assertEqual(result["bodies"], expected[name])
                 print(f'{name}: {result["bodies"]} bodies', flush=True)
 
     def test_published_aircraft_sections(self):
