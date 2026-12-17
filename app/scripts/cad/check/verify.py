@@ -123,9 +123,11 @@ SECTIONS.update({k: {record: v[0] for record, v in records.items()} for k, recor
 # Only this exact, reviewed source may introduce the third section. Once it
 # exists, every PR must compare against the actual base, as for the other two.
 GEAR_BASELINE = "8ad0e7f832d3c2632974f7d7cd8238835d851a85f0ad886bf9170fd53d9fac2a"
-# The move to the 17 Dec baseline (Julius's STEP): only this exact pair of reviewed sources may
-# replace a section's import (16 Dec source -> 17 Dec source). Afterwards every PR compares
-# against its actual base again, so the imports stay as they are.
+# The move to the 17 Dec baseline (Julius's STEP): only the exact reviewed 17 Dec source may
+# replace a section's import, and only over a base that still imports the 16 Dec object: the
+# reviewed 16 Dec source, or that source with edits merged on top (pilot PR #84 on the battery
+# guides, say), which the 17 Dec source supersedes. (16 Dec source, 17 Dec source) per section.
+# Afterwards every PR compares against its actual base again, so the imports stay as they are.
 REBASELINE = {
     "frame": ("ae69890358226f229e6f0bad74a54d03234dde5981e9649f73dc29093701f11c",
               "5b083ee98c8ce611654362e0e0aa6a57a41ed7d2e4447237169533fa83337fe1"),
@@ -248,6 +250,20 @@ def geometry(section, doc):
         if ref == "blobs/" + digest + (".records" if detail else ".step"):
             return digest, size
     raise ValueError("Keep the original aircraft import." if detail else "Keep the original STEP import.")
+
+
+def rebaseline(section, before, raw):
+    """True for the reviewed move to the 17 Dec baseline: the head is exactly the reviewed 17 Dec source
+    and the base still imports another accepted object (the 16 Dec one), with or without edits on it."""
+    if section not in REBASELINE or sha(raw) != REBASELINE[section][1]:
+        return False
+    if sha(before) == REBASELINE[section][0]:
+        return True
+    try:
+        old = geometry(section, json.loads(before.decode("utf-8")))[0]
+    except (ValueError, AttributeError, TypeError, IndexError, KeyError):
+        return False  # not an accepted import at base: compared with its base as always
+    return old != geometry(section, json.loads(raw.decode("utf-8")))[0]
 
 
 def parse(section, raw):
@@ -760,8 +776,9 @@ def ci(base, head):
             if before is None:
                 reviewed = {v[1] for v in DETAILS[name].values()} if name in DETAILS else {GEAR_BASELINE, REBASELINE[name][1]}
                 ensure(optional and sha(raw) in reviewed, "Unreviewed section baseline.")
-            elif name in REBASELINE and (sha(before), sha(raw)) == REBASELINE[name]:
+            elif rebaseline(name, before, raw):
                 # The reviewed move to the 17 Dec baseline: a new import, rebuilt on its own.
+                # Edits merged on the 16 Dec import (if any) are superseded; the diff shows them.
                 print(json.dumps({"section": name, "baseline": "17 Dec 2026 (Julius's STEP)"}), flush=True)
                 before = None
             report = rebuild(root, name, raw, before, release_check=True)
