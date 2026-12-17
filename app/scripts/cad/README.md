@@ -50,7 +50,7 @@ Arrow runs one SolidCraft release everywhere: the embedded editor, the geometry 
 Every pull request runs [CI](../../../.github/workflows/ci.yml), and `main` requires all three jobs:
 
 - **App:** `npm ci`, `npm run typecheck`, `npm run build`, `npm run test:cad`, `node scripts/cad/solidcraft-pin.mjs --check` and `npm run test:cad:browser` (Google Chrome), from `app/`. `e2e/cad-drafts.cjs` (in `test:cad:browser`) builds its own copy against a Supabase mocked in the browser, for drafts on an account.
-- **Checker:** installs the pinned CLI and the public STEP objects, rebuilds Caribou's sections from project-caribou `main` with `check/test_verify.py` (also Make this one independent with the pinned CLI, which the checker must accept with nothing moved), and runs `check/test_gate.py`, `check/test_ci.py` and `check/test_linked.py`.
+- **Checker:** installs the pinned CLI, STEP objects and verified aircraft archive. It regenerates all seven native sections from that archive using Node, checks the exact source hashes and rebuilds them even before the sections land in Caribou. It also rebuilds Caribou's sections from project-caribou `main` with `check/test_verify.py` (also Make this one independent with the pinned CLI, which the checker must accept with nothing moved), and runs `check/test_gate.py`, `check/test_ci.py` and `check/test_linked.py`.
 - **SolidCraft upgrade gate:** when a pull request changes the pinned release, rebuilds every published design with both releases on Linux and fails on any difference. Otherwise it reports the release unchanged and passes.
 
 The same checks locally, from `app/`:

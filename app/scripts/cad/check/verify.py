@@ -365,13 +365,16 @@ def rebuild(root, section, raw, before=None):
         if p.returncode in (-24, -9):
             raise subprocess.TimeoutExpired("rebuild", timeout)
         report = folder / "report.json"
+        ensure(p.returncode == 0 or report.is_file(),
+               f"{section}: SolidCraft exited with status {p.returncode} without a report.")
         ensure(report.is_file() and 0 < report.stat().st_size < (24 if section in DETAILS else 8) * 1024**2, "SolidCraft could not read this design.")
         data = json.loads(report.read_bytes())
     timeline = data["timeline"]
     for n, item in enumerate(timeline):
         if item.get("error") or item.get("rolled_back"):
             raise ValueError(f"Feature {n + 1} failed to rebuild. Check its references in SolidCraft.")
-    ensure(p.returncode == 0 and len(timeline) == len(doc["features"]), "Incomplete rebuild. Check the timeline.")
+    ensure(p.returncode == 0, f"{section}: SolidCraft exited with status {p.returncode} after writing a report.")
+    ensure(len(timeline) == len(doc["features"]), f"{section}: incomplete rebuild. Check the timeline.")
     bodies = data["bodies"]
     detail = section in DETAILS
     ensure(0 < len(bodies) == data["body_count"] <= (16384 if detail else 512), "No complete set of solid bodies.")

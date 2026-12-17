@@ -40,8 +40,23 @@ class RebuildTest(unittest.TestCase):
             self.assertEqual(report["bodies"], count)
             self.assertEqual(report["sha256"], verify.sha(raw))
 
+    def test_native_rebuilds(self):
+        # The shared checker must work on the native sections *before* Caribou can land them.
+        store = Path(os.environ["CAD_STORE"])
+        archive = store / verify.ARCHIVE
+        self.assertEqual(verify.sha(archive.read_bytes()), verify.ARCHIVE)
+        with zipfile.ZipFile(archive) as package:
+            aircraft = package.read("document.json")
+        split = Path(__file__).with_name("release-section.mjs")
+        for name, (record, _, digest, _) in verify.DETAILS.items():
+            with self.subTest(section=name):
+                raw = subprocess.check_output(["node", split, name, record], input=aircraft, timeout=30)
+                self.assertEqual(verify.sha(raw), digest)
+                result = verify.rebuild(store, name, raw)
+                self.assertEqual(result["bodies"], len(json.loads(raw)["features"][0]["body_names"]))
+                print(f'{name}: {result["bodies"]} bodies', flush=True)
+
     def test_published_aircraft_sections(self):
-        # The superapp check lands before the companion Caribou change.
         for name in verify.DETAILS:
             if not any((Path(os.environ["CARIBOU_ROOT"]) / d / (name + ".json")).is_file()
                        for d in verify.FOLDERS):
