@@ -1,13 +1,13 @@
 {
-  "version": "0.66.0",
-  "format": 93,
+  "version": "0.67.0",
+  "format": 95,
   "web": {
     "image": "ghcr.io/tangency-labs/solidcraft-web",
-    "digest": "sha256:1a8a9e448cac37bd9f2b9bf2989a9b8899afa6f2eb267400de64f69d58f26774"
+    "digest": "sha256:eafba2c4fd4442dd002730011e5dc472c53144101520d4cba82756c3e1dc75d5"
   },
   "cli": {
-    "linux-x86_64": "2f3ac755a7eed592d3b4d67c6f417bace59f58909ddd9e4a35fd1cca09f83490",
-    "linux-aarch64": "eebb95ba5afd3a10187bbc98a0a70c924418ea3653c1bad48f5f1eadabfa93d8",
-    "macos-aarch64": "e4a473681498b1aba05de5b4bdb0efb05a2352acd449a00dac277aac2487311d"
+    "linux-x86_64": "076366be33fae472c6a4ab91b7b465c89a1896c7c0a6c92b2fffb9cc0ad1d022",
+    "linux-aarch64": "215b2d70589e59decda509182b238c9fb735affa25b2bed6fd13f7b732c223f3",
+    "macos-aarch64": "ed6f73ca85a12d11bb292e0e7818a840c9d4fd800968be159c15f8ca4cdacdf7"
   }
 }
