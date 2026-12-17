@@ -14,6 +14,10 @@ export function serve(root,path,req,res) {
   createReadStream(file).on('error',()=>res.destroy()).pipe(res);
 }
 export function common(req,res,origin){
+  // Its own process for this origin. The editor and the app are the same site (arrowair.com), so
+  // Chrome would otherwise run them on one thread, and SolidCraft's long single-threaded work
+  // (about 30 s to open Frame) would freeze the app page, its progress text included.
+  res.setHeader('Origin-Agent-Cluster','?1');
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Referrer-Policy','no-referrer');
   res.setHeader('Cache-Control','private, no-store');

@@ -133,8 +133,9 @@ async function run(){
     const bridge=p.frames().find(f=>f.url().includes('/bridge.html?sample'));
     assert.equal(await bridge.evaluate(()=>document.querySelector('iframe').getAttribute('allow')),'fullscreen; hid; gamepad');
     assert.equal(await practice.getByText(stepNote).count(),0);
-    await button(practice,'Close').click();await practice.waitFor({state:'hidden'});
+    // Closing returns focus to Practice, which loads the next editor ahead of a click: the stub from here.
     real=false;
+    await button(practice,'Close').click();await practice.waitFor({state:'hidden'});
     bad=false;
     for(let i=0;i<2;i++){
       const l=layers.nth(i);
@@ -154,7 +155,8 @@ async function run(){
     await count(card,2);
     assert(await card.evaluate(el=>el.scrollWidth<=el.clientWidth));
     assert(await open.isVisible());
-    assert.deepEqual(bridges,['reader','reader']);
+    // One editor loaded ahead of a click (focus back on Practice), then the two previews.
+    assert.deepEqual(bridges,['editor','reader','reader']);
     await open.click();await dlg.getByText(/1 body ·/).waitFor();
     await dlg.getByText(stepNote,{exact:true}).waitFor();
     const viewer=p.frames().find(f=>f.url().includes('/bridge.html'));
@@ -175,7 +177,8 @@ async function run(){
     await button(card,'frame part').click();
     await button(card,'Isolate').click();await count(card,1);
     await layers.nth(1).locator('.select').click();await count(card,1);
-    assert.deepEqual(bridges,['reader','reader','editor','editor']);
+    // This stub bridge has no reset: every session gets a fresh editor, as before.
+    assert.deepEqual(bridges,['editor','reader','reader','editor','editor']);
     assert.equal(reads.length,4);assert(reads.every(([n,s])=>names.includes(n)&&s===base));
     await button(card,'Edit a copy').click();
     await dlg.getByText(/1 body ·/).waitFor();
@@ -203,7 +206,7 @@ async function run(){
     assert.equal(draft.name,names[1]);assert.equal(draft.before,documentFor(names[1]));
     assert.equal(draft.base_sha,base);assert.equal(JSON.parse(draft.document).features.length,2);
     assert(!draft.document.includes(hashes.frame));assert(draft.document.includes(hashes[names[1]]));
-    assert.deepEqual(bridges,['reader','reader','editor','editor','editor']);
+    assert.deepEqual(bridges,['editor','reader','reader','editor','editor','editor']);
     // The other section must be read at the DRAFT base even when main has moved.
     sha=newer;reads.length=0;
     await p.reload({waitUntil:'domcontentloaded'});

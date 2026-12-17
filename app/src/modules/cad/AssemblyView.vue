@@ -10,8 +10,13 @@ import { chooseScope, independentIn } from './linkedChoice';
 const props = defineProps<{
   sha:string; origin:string; read:ReadSection; disabled?:boolean;
   names:Section[]; candidate?:boolean;
+  // False on a phone: editing and the full SolidCraft view need a computer.
+  editable?:boolean;
 }>();
-const emit = defineEmits<{open:[]; edit:[key:Section]; download:[key:Section]}>();
+const emit = defineEmits<{open:[]; edit:[key:Section]; download:[key:Section];
+  // What is selected, for the page's next step (and the editor to start opening it), and a hand
+  // on an Edit button (the editor starts loading).
+  selected:[selection:{section:Section;part:string}|null]; intent:[]}>();
 const root=ref<HTMLElement>(), stage=ref<HTMLElement>(), readers=ref<HTMLElement>();
 const selected=ref<Section>(), picked=ref(''), expanded=ref(false);
 const active=computed(()=>sections.find(s=>s.key===selected.value));
@@ -19,6 +24,7 @@ const active=computed(()=>sections.find(s=>s.key===selected.value));
 const linked=shallowRef<LinkedInfo>();
 const canSplit=computed(()=>independentIn.value[props.origin]===true);
 watch(picked,()=>{linked.value=undefined;});
+watch([selected,picked],([section,part])=>emit('selected',section?{section,part}:null),{immediate:true});
 const shownIn=(key:Section)=>layers.value.find(l=>l.key===key)?.names ?? [];
 function found(info?:LinkedInfo){linked.value=info;paint();}
 const layers=ref(sections.filter(s=>props.names.includes(s.key)).map(s=>({...s, visible:true, names:[] as string[], note:'Loading…', loading:true, bytes:0})));
@@ -183,7 +189,7 @@ onBeforeUnmount(()=>{
         <span class="meta">{{candidate?'Review':'main'}} · {{sha.slice(0,8)}}</span>
         <span class="count" role="status">{{failure?'3D unavailable':(ready===total?'':ready+'/'+total+' loaded · ')+shown+(shown===1?' body':' bodies')}}</span>
       </div>
-      <button class="accent launch" :disabled="disabled||manual" aria-haspopup="dialog"
+      <button v-if="editable!==false" class="launch" :disabled="disabled||manual" aria-haspopup="dialog"
         title="Open the full airframe in SolidCraft" @click="action('open')">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
           <path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/>
@@ -250,11 +256,15 @@ onBeforeUnmount(()=>{
       <LinkedPart v-if="active&&picked" :section="active.key" :sha="sha" :read="read" :picked="picked"
         :names="shownIn(active.key)" @found="found"/>
       <div v-if="selected" class="actions">
-        <template v-if="linked">
-          <button class="accent" :disabled="disabled||manual" @click="action('edit','all')">Edit all {{linked.placements}}</button>
-          <button v-if="canSplit" :disabled="disabled||manual" @click="action('edit','one')">Make this one independent</button>
+        <span v-if="editable===false" class="computer">Editing works on a computer</span>
+        <template v-else-if="linked">
+          <button class="accent" :disabled="disabled||manual" @click="action('edit','all')"
+            @pointerenter="emit('intent')" @focus="emit('intent')">Edit all {{linked.placements}}</button>
+          <button v-if="canSplit" :disabled="disabled||manual" @click="action('edit','one')"
+            @pointerenter="emit('intent')" @focus="emit('intent')">Make this one independent</button>
         </template>
-        <button v-else class="accent" :disabled="disabled||manual" @click="action('edit')">Edit a copy</button>
+        <button v-else class="accent" :disabled="disabled||manual" @click="action('edit')"
+          @pointerenter="emit('intent')" @focus="emit('intent')">Edit a copy</button>
         <button :disabled="disabled||manual" @click="action('download')">Download .sc</button>
       </div>
     </div>
@@ -268,6 +278,7 @@ onBeforeUnmount(()=>{
 .top {border-bottom:1px solid #363e4b}
 .identity {display:flex;align-items:center;flex-wrap:wrap;gap:2px 10px;flex:1;min-width:100px}
 .launch {display:flex;align-items:center;gap:7px;white-space:nowrap;min-height:36px}
+.computer {font-size:12px;color:#b7c5da}
 .foot {border-top:1px solid #363e4b;min-height:47px;color:#c5d0e0}
 strong {color:white;font-size:15px}
 .meta,.qty,.heading,small,.count,.notice {font-size:12px;color:#b7c5da}

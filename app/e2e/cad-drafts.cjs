@@ -135,7 +135,7 @@ async function run(){
       p.on('dialog',d=>d.accept());
       p.on('pageerror',e=>issues.push(e.message));
       await p.goto(site+'/#'+route,{waitUntil:'domcontentloaded'});
-      await p.getByRole('heading',{name:'Working on Caribou PT1.5'}).or(p.getByLabel('Draft title')).first().waitFor();
+      await p.getByRole('region',{name:'Next step'}).or(p.getByLabel('Draft title')).first().waitFor();
       return p;
     };
     const a=await open();
@@ -244,7 +244,7 @@ async function run(){
     await a.getByRole('button',{name:/^Open wallet for/}).click();
     await a.locator('[data-sign-out]').click();
     await title(a).waitFor({state:'detached'});
-    await a.getByRole('heading',{name:'Working on Caribou PT1.5'}).waitFor();
+    await a.getByRole('region',{name:'Next step'}).waitFor();
     assert.equal(await a.getByText('Saved to your account').count(),0);
     assert.equal(await list(a).count(),0);
     assert.equal(db.rows.length,2);
