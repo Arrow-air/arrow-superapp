@@ -4,8 +4,11 @@
 // sections change, with the base's geometry references kept (lib.mjs sectionRefs/sameGeometry).
 // status/discuss: PR state, checks and conversation; a comment or review only on the
 // head the person reviewed. Merging stays on GitHub under the repository's own rules.
+// Pictures (review-pictures.mjs): a proposal's description can carry pictures of the change, and a
+// comment images, both stored by the server's publisher (review-images.mjs), never by this module.
 import { createHash } from 'node:crypto';
 import { CAD_FOLDERS, CARIBOU_SECTIONS, GITHUB_PROJECTS, GITHUB_REPOS, HASHED_PROJECTS, sameGeometry, sectionRefs } from './lib.mjs';
+import { COMMENT_IMAGE_LIMIT, readPictures } from './review-pictures.mjs';
 
 // Each upstream repository's design folders (lib.mjs CAD_FOLDERS): new designs go in the first.
 const FOLDERS = new Map(GITHUB_PROJECTS.map(p => [GITHUB_REPOS.get(p), CAD_FOLDERS.get(p)]));
@@ -52,7 +55,18 @@ function validate(text) {
 // approval (project-caribou approves first-time contributors' workflow runs by hand).
 const FIRST_PR = new Set(['FIRST_TIMER', 'FIRST_TIME_CONTRIBUTOR', 'NONE']);
 
-export function githubCad({token, publication, fetchImpl = globalThis.fetch} = {}) {
+// A proposal's pictures go before the engineering change summary, or after the person's own text:
+// the first thing a reviewer sees after the description.
+export function withPictures(text, section) {
+  if (!section) return text;
+  const at = text.search(/^### Engineering change summary$/m);
+  if (at < 0) return (text.trim() ? text.trimEnd() + '\n\n' : '') + section;
+  return text.slice(0, at) + section + '\n\n' + text.slice(at);
+}
+
+// attach: for a comment with images, stores them and returns their Markdown (the gateway supplies it
+// from the publisher's image host); without it, a comment can't carry images.
+export function githubCad({token, publication, fetchImpl = globalThis.fetch, attach} = {}) {
   async function api(path, {body, method, raw=false, missing=false, anon=false} = {}) {
     const headers = {Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json',
       'X-GitHub-Api-Version':'2022-11-28','User-Agent':'Arrow-shared-CAD'};
@@ -139,21 +153,26 @@ export function githubCad({token, publication, fetchImpl = globalThis.fetch} = {
     const pulls=prs.filter(p=>p.head.ref.startsWith('cad/')).map(p=>pull(repo,p));
     return {repo,base_sha,designs,pulls};
   }
-  async function review(repo,number,hashed=false) {
-    check(Number.isSafeInteger(number) && number>0,'Invalid pull request number.');
-    const root='/repos/'+repo;
-    const p=await api(root+'/pulls/'+number);
+  // The one design a pull request adds or changes on main: what this app can review.
+  async function designOf(repo,p) {
     check(p.base.ref==='main' && p.changed_files===1, 'Use GitHub to review multi-file or non-main pull requests.');
-    const ref=pull(repo,p);
-    const compare=await api(root+'/compare/'+oid(p.base.sha)+'...'+ref.head_sha+'?per_page=1');
+    const compare=await api('/repos/'+repo+'/compare/'+oid(p.base.sha)+'...'+oid(p.head.sha)+'?per_page=1');
     const file=compare.files?.[0], design=asDesign(repo,file?.filename);
     check(compare.files?.length===1 && design && ['added','modified'].includes(file.status),
       'This is not a single added or modified SolidCraft design. Review it on GitHub.');
+    return {compare,file,design};
+  }
+  async function review(repo,number,hashed=false,project) {
+    check(Number.isSafeInteger(number) && number>0,'Invalid pull request number.');
+    const p=await api('/repos/'+repo+'/pulls/'+number);
+    const ref=pull(repo,p);
+    const {compare,file,design}=await designOf(repo,p);
     check(!hashed || file.status==='modified', 'This pull request adds a Caribou section. '+existingOnly+' Review it on GitHub.');
     const base_sha=oid(compare.merge_base_commit.sha), refuse=hashed && refusal('Review it on GitHub.');
     const [before,after]=await Promise.all([read(repo,design.path,base_sha,file.status==='added',refuse),read(repo,design.path,ref.head_sha,false,refuse)]);
     if (hashed) sameGeometry(before,after,refuse,['base','pull request']);
-    return {...ref,base_sha,name:design.name,path:design.path,before,after};
+    // Pictures of the change from the description, only those Arrow stored for this project.
+    return {...ref,base_sha,name:design.name,path:design.path,before,after,pictures:readPictures(p.body,project)};
   }
   async function status(repo,n) {
     const root='/repos/'+repo, url='https://github.com/'+repo+'/pull/'+number(n);
@@ -186,11 +205,14 @@ export function githubCad({token, publication, fetchImpl = globalThis.fetch} = {
     };
   }
   // One comment or review on the head the person checked. No merge, no edits, no retries.
-  async function discuss(repo,{number:n,head_sha,body='',event='comment',confirmLogin}) {
+  // images: how many images the person attached (attach stores them once the PR checks out).
+  async function discuss(repo,{number:n,head_sha,body='',event='comment',confirmLogin,images=0}) {
     number(n); oid(head_sha);
     check(Object.hasOwn(VERDICTS,event),'Choose one of: '+DISCUSS_EVENTS.join(', ')+'.');
     check(typeof body==='string' && body.length<=20000,'Comment exceeds 20,000 characters.');
-    check(body.trim() || event==='approve','Write a comment first.');
+    check(Number.isSafeInteger(images) && images>=0 && images<=COMMENT_IMAGE_LIMIT,'Attach up to '+COMMENT_IMAGE_LIMIT+' images.');
+    check(!images || attach,'Images can’t be attached here. Comment on GitHub to add them.');
+    check(body.trim() || images || event==='approve','Write a comment first.');
     const login=await user(), root='/repos/'+repo;
     check(confirmLogin===undefined || confirmLogin===login,'Your GitHub account changed. Reconnect and confirm again.');
     const p=await api(root+'/pulls/'+n);
@@ -198,7 +220,14 @@ export function githubCad({token, publication, fetchImpl = globalThis.fetch} = {
     check(p.head?.sha===head_sha,'New commits were pushed to this pull request. Reload it and check the latest head before posting.');
     check(!VERDICTS[event] || event==='review' || who(p.user).toLowerCase()!==login.toLowerCase(),
       'You cannot approve or request changes on your own pull request. Leave a comment instead.');
-    const message=(body.trim()?body.trim()+'\n\n':'')+'<sub>Arrow Shared CAD · reviewed at '+head_sha+'</sub>';
+    let attached='';
+    if(images){
+      // Images go only on pull requests this app can review: one SolidCraft design.
+      try{ await designOf(repo,p); }
+      catch{ throw Error('Images can be attached only to pull requests Arrow can review here. Comment on GitHub instead.'); }
+      attached=await attach(n);
+    }
+    const message=[body.trim(),attached].filter(Boolean).map(part=>part+'\n\n').join('')+'<sub>Arrow Shared CAD · reviewed at '+head_sha+'</sub>';
     let posted;
     try {
       posted=VERDICTS[event]
@@ -290,14 +319,24 @@ export function githubCad({token, publication, fetchImpl = globalThis.fetch} = {
     // login), never an email address; the commit says the same as the PR.
     const creditLine=publication?'Proposed by '+publication.credit+' via Arrow Shared CAD.':null;
     const message=title.trim()+(creditLine?'\n\n'+creditLine:'');
-    // The PR description: the person's own text, then who proposed it and, for Arrow-path PRs,
-    // the CLA note and the hidden submitter marker. The 3D review link joins once GitHub numbers the PR.
+    // Pictures of the change: publication.pictures(head) stores them for the proposed commit and
+    // returns their section. Best effort, like the label: the proposal stands without them.
+    let pictures='';
+    async function picturesFor(head){
+      if(!publication?.pictures)return '';
+      try{ const section=await publication.pictures(head); return typeof section==='string'?section:''; }
+      catch{ return ''; }
+    }
+    // The PR description: the person's own text (with the pictures before the change summary), then
+    // who proposed it and, for Arrow-path PRs, the CLA note and the hidden submitter marker. The 3D
+    // review link joins once GitHub numbers the PR.
     function proposalBody(branch,review){
       if(!publication)return body;
       const footer=['---',creditLine];
       if(publication.note)footer.push(publication.note);
       if(review)footer.push('Review in 3D: '+review);
-      let text=(body.trim()?body.trimEnd()+'\n\n':'')+footer.join('\n');
+      const own=withPictures(body,pictures);
+      let text=(own.trim()?own.trimEnd()+'\n\n':'')+footer.join('\n');
       if(publication.marker)text+='\n\n'+publication.marker(branch);
       return text;
     }
@@ -326,7 +365,7 @@ export function githubCad({token, publication, fetchImpl = globalThis.fetch} = {
         }catch{ /* The PR stands; the page shows the same link. */ }
       }
       return {...pull(repo,pr),branch,review_url:review,review_link:added||(!!review&&typeof pr.body==='string'&&pr.body.includes(review)),
-        first_pr:FIRST_PR.has(pr.author_association)};
+        first_pr:FIRST_PR.has(pr.author_association),picture_count:(pictures.match(/!\[/g)||[]).length};
     }
     check(confirmLogin===undefined || confirmLogin===login,'Your GitHub account changed. Reconnect and confirm again.');
     async function checkBase() {
@@ -381,6 +420,7 @@ export function githubCad({token, publication, fetchImpl = globalThis.fetch} = {
       check(c.parents.length===1 && c.parents[0].sha===base_sha && c.files?.length===1 &&
         c.files[0].filename===path && await read(fork.slice(7),path,head_sha)===document,
         'The proposal branch has changed. Inspect it on GitHub.');
+      pictures=await picturesFor(head_sha);
       const open=await api(root+'/pulls?state='+(publication?'all':'open')+'&base=main&head='+encodeURIComponent(login+':'+branch));
       if(open.length) {
         validatePull(open[0]);
@@ -402,6 +442,7 @@ export function githubCad({token, publication, fetchImpl = globalThis.fetch} = {
       head_sha=oid(created.sha);
       if(publication)await checkBase();
       await api(fork+'/git/refs',{body:{ref:'refs/heads/'+branch,sha:head_sha}});
+      pictures=await picturesFor(head_sha);
     }
     await checkBase();
     check((await api(refPath)).object.sha===head_sha,'Your fork changed. Review the branch on GitHub.');
@@ -427,7 +468,7 @@ export function githubCad({token, publication, fetchImpl = globalThis.fetch} = {
         const {path,text}=await readAt(repo,candidates(repo,args.name),sha,false,hashed && refusal('Review it on GitHub.'));
         return {path,sha,document:text};
       }
-      case 'review':return review(repo,args.number,hashed);
+      case 'review':return review(repo,args.number,hashed,args.project);
       case 'status':return status(repo,args.number);
       case 'discuss':return discuss(repo,args);
       case 'verify-fork':

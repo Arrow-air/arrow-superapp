@@ -1,3 +1,4 @@
+import { shallowRef } from 'vue';
 import {quickMesh} from './QuickMesh';
 import { displayCache } from './ReviewCache';
 // Display meshes for one Caribou section revision, read through a hidden, isolated
@@ -17,9 +18,14 @@ const done = new Map<string, ModelMeshes>();
 // Display only. Exact source text + runtime; never use a section name, branch or
 // mutable URL as the identity. No STEP bytes, storage writes or cross-tab sharing.
 const recent = new Map<string,ModelMeshes>();
+// Changes whenever display meshes are kept or cleared, so pictures of a change can follow them.
+export const displays = shallowRef(0);
 function keyFor(origin:string,text:string) { return origin+'\0'+text; }
 export function hasDisplay(origin:string,text:string) {
   return recent.has(keyFor(origin,text));
+}
+export function cachedDisplay(origin:string,text:string) {
+  return recent.get(keyFor(origin,text));
 }
 export function rememberDisplay(origin:string,text:string,model:ModelMeshes) {
   if (!text.includes('"step_blob"') || !Number.isSafeInteger(model?.count) ||
@@ -29,8 +35,9 @@ export function rememberDisplay(origin:string,text:string,model:ModelMeshes) {
   recent.delete(key);
   recent.set(key,model);
   while(recent.size>4) recent.delete(recent.keys().next().value as string);
+  displays.value++;
 }
-export function clearDisplays() { recent.clear(); }
+export function clearDisplays() { recent.clear(); displays.value++; }
 
 export async function publicDisplay(
   origin:string, text:string, signal:AbortSignal, name?:string, sized?:(bytes:number)=>void,

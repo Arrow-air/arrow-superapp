@@ -11,7 +11,7 @@
 // Drafts, one per section: privately on the person's Arrow account while signed in, else in this
 // browser (GitDraft.ts, useDrafts.ts), through reloads and GitHub sign-in. Publishing, comments
 // and reviews each need an explicit, confirmed click.
-import { computed, nextTick, ref, watch, onBeforeUnmount, onMounted } from 'vue';
+import { computed, nextTick, ref, shallowRef, watch, onBeforeUnmount, onMounted } from 'vue';
 import { useRoute, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
 import PublishChoice from './PublishChoice.vue';
 import ForkSteps from './ForkSteps.vue';
@@ -28,6 +28,8 @@ import CadReviewPanel from './CadReviewPanel.vue';
 import CadPracticeResult from './CadPracticeResult.vue';
 import CadDesignList from './CadDesignList.vue';
 import DesignCompare from './DesignCompare.vue';
+import DraftPictures from './DraftPictures.vue';
+import type { PictureSet } from './ChangePictures';
 import GitChangeSummary from './GitChangeSummary.vue';
 import DraftList from './DraftList.vue';
 import { isDetail, isSection, sections as pt15, type AssemblyContext, type AssemblyViewSource, type Section } from './assembly';
@@ -55,6 +57,7 @@ interface EditorFrame {
 }
 interface Auth {
   configured: boolean; login: string | null; personalFork?: boolean; dual?: boolean; pilot?: boolean; reviewer?: boolean;
+  images?: boolean;
 }
 type BaseCheck = { state: 'movable' | 'conflict'; main: string; reason: string };
 
@@ -92,6 +95,9 @@ const where = computed<Where>(() => drafts.open?.where ?? (book.state.user ? 'ac
 const restoredDraftChecked = ref(false);
 const draftVersion = ref(0);
 const draftPanel = ref<InstanceType<typeof CadDraftPanel>>();
+// Pictures of the open draft's change (DraftPictures), for its pull request's description.
+const draftPictures = shallowRef<PictureSet | null>(null);
+watch([draftVersion, () => draft.value?.document], () => { draftPictures.value = null; });
 
 // ---- The editor, practice and the selection in the model ----
 const engine = new EditorEngine({
@@ -866,6 +872,7 @@ watch(() => route.query.pr, load, { immediate: true });
     <article v-else-if="published" class="box">
       <h2>Pull request opened</h2>
       <p>#{{ published.number }} · {{ published.title }}. Checks, reviews and discussion are on its review page.</p>
+      <p v-if="published.picture_count">Its description shows {{ published.picture_count }} pictures of the change.</p>
       <p v-if="published.first_pr">{{ published.mode === 'managed' ? 'A maintainer starts the checks on this PR.' : 'A maintainer starts the checks on your first PR.' }}</p>
       <div class="row actions">
         <RouterLink :to="url(published.number)">Review #{{ published.number }} in 3D</RouterLink>
@@ -879,7 +886,8 @@ watch(() => route.query.pr, load, { immediate: true });
         <RouterLink :to="url()">Resume draft →</RouterLink></p>
       <CadReviewPanel v-if="review && review.number === Number(route.query.pr)" :review="review" :project="project"
         :caribou="caribou" :path="review.path || path(review.name)" :compare="compare" :inspected="inspected === review.head_sha"
-        :login="auth?.pilot ? null : auth?.login ?? null" :configured="!!auth?.configured && !auth.pilot"
+        :login="auth?.pilot ? null : auth?.login ?? null" :configured="!!auth?.configured && !auth.pilot" :pilot="!!auth?.pilot"
+        :images="!!auth?.images && !auth.pilot"
         @before="review.before && (frame = { name: review.name, text: review.before, mode: 'preview' })"
         @compare="compare = true" @view="frame = { name: review.name, text: review.after, mode: 'preview' }"
         @inspected="inspected = review.head_sha" @connect="connect" @reload="load" />
@@ -896,7 +904,12 @@ watch(() => route.query.pr, load, { immediate: true });
         :publishable="publishable" :caribou="caribou" :editing-here="editingHere"
         @update="Object.assign(draft, $event)" @rebase="rebase" @reopen="reopenSaved" @keep-editing="keepEditing"
         @intent="warmEditor" @download-sc="download(draft.name)" @download-json="downloadJson(draft.document, draft.name)"
-        @publish="publish" @connect="connect" @close="closeDraft" @discard="discard" />
+        @publish="publish" @connect="connect" @close="closeDraft" @discard="discard">
+        <template #pictures>
+          <DraftPictures v-if="draft.before && !(caribou && isDetail(draft.name))" :key="draftVersion" :before="draft.before"
+            :after="draft.document" :origin="editorOrigin" @ready="draftPictures = $event" />
+        </template>
+      </CadDraftPanel>
       <div v-if="draft.before && caribou && isDetail(draft.name)" class="row actions">
         <button :disabled="busy" @click="frame = { name: draft.name, text: draft.before, mode: 'preview' }">Before in SolidCraft</button>
         <button :disabled="busy" @click="frame = { name: draft.name, text: draft.document, mode: 'preview' }">After in SolidCraft</button>
@@ -905,7 +918,7 @@ watch(() => route.query.pr, load, { immediate: true });
       <GitChangeSummary :before="draft.before" :after="draft.document" />
       <PublishChoice v-if="auth?.dual && !draftOnly" :project="project" :login="auth.login" :name="draft.name" :file="path(draft.name)"
         :document="draft.document" :existing="draft.before !== null" :base="draft.base_sha" :title="draft.title" :description="description"
-        :busy="busy" :allowed="publishable" @connect="connect" @working="working = $event" @published="publishedDraft" />
+        :busy="busy" :allowed="publishable" :pictures="draftPictures" @connect="connect" @working="working = $event" @published="publishedDraft" />
       <article v-else-if="!caribou && auth?.personalFork && auth.login" class="box">
         <ForkSteps :project="project" :login="auth.login" :name="draft.name" :document="draft.document"
           :existing="draft.before !== null" :base="draft.base_sha" :title="draft.title" :description="description"

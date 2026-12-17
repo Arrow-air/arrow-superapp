@@ -16,13 +16,13 @@ export function preview({origin,editorOrigin,clientId,secret,allowedUsers,site,f
     throw Error('Set two separate HTTPS origins.');
   if(reviewers && (!Number.isSafeInteger(reviewers.until) || !Array.isArray(reviewers.ids) ||
       !reviewers.ids.every(id=>typeof id==='string' && /^[1-9]\d+$/.test(id)))) throw Error('Invalid review invitation.');
-  const gateway=githubGateway({origin,clientId,secret,allowedUsers,reviewers,personalFork:true,fetchImpl,publish});
+  const gateway=githubGateway({origin,clientId,secret,allowedUsers,reviewers,personalFork:true,fetchImpl,publish,images:publish?.images||null});
   const login=readFileSync(new URL('login.html',import.meta.url));
   let minute=0,auths=0,posts=0;
   return async(req,res)=>{
     try{
       if(!common(req,res,origin))return;
-      res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'; img-src 'self' blob: data:; font-src 'self' data:; frame-src "+editorOrigin+"; worker-src 'self' blob:");
+      res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'; img-src 'self' blob: data: https://raw.githubusercontent.com; font-src 'self' data:; frame-src "+editorOrigin+"; worker-src 'self' blob:");
       const path=req.url.split('?')[0];
       const signed=gateway.signedIn(req);
       if(path.startsWith(prefix)){

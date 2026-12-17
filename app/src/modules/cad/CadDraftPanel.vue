@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// The open draft: where it is saved, its title and description, and what to do with it. Review the
-// 3D comparison and the change summary below it, then propose it (PublishChoice, under those).
+// The open draft: where it is saved, its title and description, and what to do with it. Pictures of
+// the change first (slot "pictures", DraftPictures). Review the 3D comparison and the change summary
+// below it, then propose it (PublishChoice, under those).
 import { computed, ref } from 'vue';
 import { short } from './repository';
 import type { Where } from './GitDraft';
@@ -45,6 +46,7 @@ const connectToPublish = computed(() => !props.draftOnly && !!props.auth?.config
       <small v-if="saved === 'saved' && storeNote" class="warn" role="status">{{ storeNote }}</small>
     </div>
     <h2 ref="heading" tabindex="-1">{{ label }}</h2>
+    <slot name="pictures" />
     <p v-if="!draftOnly && auth?.dual" class="next">Check both revisions and the change summary below, then propose the change.</p>
     <p v-if="transfer || desktopHint" role="status">{{ transfer || desktopHint }}</p>
     <p v-if="desktopError" class="error" role="alert">{{ desktopError }}</p>

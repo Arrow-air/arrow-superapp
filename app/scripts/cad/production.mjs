@@ -54,8 +54,10 @@ export function production(env) {
   const reader=relay(env.CAD_READER_TOKEN);
   const publish=configuredPublisher(env,{read:reader});
   // CAD_PUBLISHING: 'pilot', 'open' or unset (read-only); CAD_BLOCKED_ACTORS applies in every mode.
+  // Comment images use the publisher's image host (Arrow's installation on the submissions fork).
   const gateway=githubGateway({origin,publish,reader,pilot:publishingMode(env.CAD_PUBLISHING)==='pilot',projects:['caribou'],
-    blocked:actorList(env.CAD_BLOCKED_ACTORS),clientId:publish && env.CAD_GITHUB_CLIENT_ID,secret:publish && env.CAD_GITHUB_CLIENT_SECRET});
+    blocked:actorList(env.CAD_BLOCKED_ACTORS),clientId:publish && env.CAD_GITHUB_CLIENT_ID,secret:publish && env.CAD_GITHUB_CLIENT_SECRET,
+    images:publish?.images||null});
   let minute=0, calls=0;
   return async (req,res)=>{
     try {
