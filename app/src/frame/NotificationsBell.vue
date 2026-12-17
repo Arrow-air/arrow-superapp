@@ -3,7 +3,7 @@ import { computed, onMounted, watch } from 'vue';
 import Menu from './Menu.vue';
 import Icon from './Icon.vue';
 import { loadNotices, markAllSeen, notices, unread } from './notifications';
-import { trusted } from '../modules/growth/work';
+import { canPost } from '../modules/growth/work';
 
 // The bell: what's new across every app. Opening it marks everything seen.
 const items = computed(() =>
@@ -12,7 +12,7 @@ const items = computed(() =>
     : [{ id: 'none', label: 'Nothing new', note: 'Senate decisions on your work and claims about to lapse show up here' }],
 );
 onMounted(loadNotices);
-watch(trusted, (t) => { if (t) loadNotices(); });
+watch(canPost, (t) => { if (t) loadNotices(); });
 </script>
 
 <template>

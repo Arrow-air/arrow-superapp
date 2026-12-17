@@ -93,21 +93,27 @@ function payoutChecks() {
     const tabCount = async (id) => Number((await p.locator(`[data-work-tab="${id}"] .tn`).innerText()).trim());
     const rows = () => p.locator('[data-work-ledger] [data-work]').evaluateAll((els) => els.map((e) => e.dataset.work));
 
-    // Who sees it: the trusted circle (core and leads) while it's tried out.
+    // Who sees it: every signed-in member (Gavin, Dec 17); signed out, a lock.
     await board();
-    await role('Member');
+    await role('Signed out');
     await board();
     check(await p.locator('[data-work-locked]').isVisible() && (await p.locator('[data-log-work]').count()) === 0 && (await p.locator('[data-work-ledger]').count()) === 0,
-      'a member sees that the board is for the trusted circle, with no ledger and no Log work');
+      'signed out, the board is locked, with no ledger and no Log work');
+    await role('Member');
+    await board();
+    check((await p.locator('[data-work-ledger]').count()) === 1 && (await p.locator('[data-log-work]').count()) === 1, 'a member sees the ledger and Log work');
+    check((await p.locator('[data-trial]').count()) === 0, 'with no trusted-circle-only banner');
+    await p.locator('[data-log-work]').click();
+    await p.locator('[data-work-close]').click();
+    check((await p.locator('[data-work-form]').count()) === 0 && (await p.locator('[data-log-work]').count()) === 1, 'the form closes from its X, and Log work comes back');
     await role('Lead');
     await board();
     check((await p.locator('[data-work-ledger]').count()) === 1 && (await p.locator('[data-log-work]').count()) === 1, 'a lead sees the ledger and Log work');
-    check((await p.locator('[data-trial]').innerText()).includes('Only the trusted circle sees this'), 'and that only the trusted circle sees it for now');
 
     // The ledger: tabs and counts, and what each entry is worth.
-    check(await tabCount('waiting') === 5 && await tabCount('talk') === 1 && await tabCount('paid') === 1 && await tabCount('declined') === 0 && await tabCount('mine') === 0,
-      'the tabs count the samples: 5 for the next review, 1 to talk over, 1 paid, none declined, none mine');
-    check(JSON.stringify(await rows()) === JSON.stringify(['G-5', 'G-6', 'G-7', 'G-1', 'G-2']) || (await rows()).length === 5, `five entries wait for the next review (${(await rows()).join(', ')})`);
+    check(await tabCount('waiting') === 8 && await tabCount('talk') === 2 && await tabCount('paid') === 2 && await tabCount('declined') === 1 && await tabCount('mine') === 1,
+      'the tabs count the samples: 8 for the next review, 2 to talk over, 2 paid, 1 declined, 1 of yours');
+    check(JSON.stringify(await rows()) === JSON.stringify(['G-5', 'G-6', 'G-7', 'G-1', 'G-2']) || (await rows()).length === 8, `eight entries wait for the next review (${(await rows()).join(', ')})`);
     const worth = async (id) => squash(await p.locator(`[data-work="${id}"] .c-worth`).innerText());
     check(await worth('G-1') === '≈ $136 level 2', `G-1: 4 h at a suggested level 2 is about $136 (${await worth('G-1')})`);
     check(await worth('G-2') === '$57–$225 by level', `G-2: 3 h with no level runs $57 to $225 by level (${await worth('G-2')})`);
@@ -124,7 +130,7 @@ function payoutChecks() {
     check(JSON.stringify(await rows()) === '["G-7"]', `Quiver alone: just G-7 (${(await rows()).join(', ')})`);
     await p.locator('[data-work-where]').click();
     await p.getByRole('menuitemradio', { name: /Every project/ }).click();
-    check((await rows()).length === 5, 'and back to every project');
+    check((await rows()).length === 8, 'and back to every project');
     await p.screenshot({ path: `${SHOTS}/board-1440.png`, fullPage: true });
 
     // Logging work: the form, what it expects to pay, and the new entry.
@@ -145,8 +151,8 @@ function payoutChecks() {
     check((await form.locator('input[type="text"]').count()) === 2, 'expenses ask what they were for');
     await submit.click();
     await p.locator('[data-work-form]').waitFor({ state: 'detached' });
-    const fresh = (await rows()).find((id) => !/^G-[1-7]$/.test(id));
-    check(!!fresh && await tabCount('waiting') === 6 && await tabCount('mine') === 1, `the new entry (${fresh}) waits for the next review and is in Mine`);
+    const fresh = (await rows()).find((id) => !/^G-([1-9]|1[0-3])$/.test(id));
+    check(!!fresh && await tabCount('waiting') === 9 && await tabCount('mine') === 2, `the new entry (${fresh}) waits for the next review and is in Mine`);
     check(squash(await p.locator(`[data-work="${fresh}"]`).innerText()).includes('Quiver') && squash(await p.locator(`[data-work="${fresh}"] .c-hrs`).innerText()) === '5 h + $12',
       'in Quiver, with its hours and expenses');
 
@@ -194,16 +200,16 @@ function payoutChecks() {
       "in the Senate, G-6's review starts at the level and hours it suggested: 4, 6 h");
     const sum = squash(await rev.locator('[data-pay-sum]').innerText());
     check(sum.includes('$384') && sum.includes('$230') && sum.includes('2,880'), `level 4 x 6 h = $384: $192 USDC + $38 expenses = $230, and 2,880 ARROW (${sum})`);
-    check(squash(await rev.locator('[data-pay]').innerText()) === 'Pay $422', 'Pay $422, the work and the expenses');
+    check(squash(await rev.locator('[data-pay]').innerText()) === 'Approve $422', 'Approve $422, the work and the expenses');
     check(await rev.locator('[data-talk]').isDisabled() && await rev.locator('[data-decline]').isDisabled(), 'talking it over or declining needs a note');
     await rev.locator('[data-level="3"]').click();
     check(squash(await rev.locator('[data-pay-sum]').innerText()).includes('$288'), 'another level redoes the sum: level 3 x 6 h = $288');
     await rev.locator('[data-level="4"]').click();
     await rev.locator('[data-pay]').click();
     await p.locator('[data-review]').waitFor({ state: 'detached' });
-    check((await p.locator('[data-work-worth]').innerText()).includes('Paid · level 4, 6 h') && (await p.locator('[data-work-peek="G-6"] .updates').innerText()).includes('Level 4, 6 h: $192 USDC and 2,880 ARROW, plus $38 expenses.'),
-      'paid: the pane says level 4, 6 h, and the history has the sum');
-    check(await tabCount('paid') === 2 && await tabCount('waiting') === 5, 'G-6 moves from the next review to Paid');
+    check((await p.locator('[data-work-worth]').innerText()).includes('Approved · level 4, 6 h') && (await p.locator('[data-work-peek="G-6"] .updates').innerText()).includes('Approved at level 4, 6 h: $192 USDC and 2,880 ARROW, plus $38 expenses.'),
+      'approved: the pane says level 4, 6 h, and the history has the sum');
+    check(await tabCount('paying') === 3 && await tabCount('paid') === 2 && await tabCount('waiting') === 8, 'G-6 moves from the next review to Being paid, with the two already in the Safe queue');
 
     await board('&work=G-1');
     await p.locator('[data-review] [data-back]').click();
@@ -214,20 +220,71 @@ function payoutChecks() {
     await board('&work=G-2');
     await p.locator('[data-review] textarea').fill('Which forum: Discourse or the GitHub discussions?');
     await p.locator('[data-review] [data-talk]').click();
-    await p.waitForFunction(() => document.querySelector('[data-work-tab="talk"] .tn')?.textContent?.trim() === '2');
+    await p.waitForFunction(() => document.querySelector('[data-work-tab="talk"] .tn')?.textContent?.trim() === '3');
     check((await p.locator('[data-work-peek="G-2"] .updates').innerText()).includes('Which forum'), 'Talk it over: G-2 moves to To talk over with the note');
 
     await board('&work=G-5');
     await p.locator('[data-review] textarea').fill('Upkeep under an hour a week is part of the role.');
     await p.locator('[data-review] [data-decline]').click();
-    await p.waitForFunction(() => document.querySelector('[data-work-tab="declined"] .tn')?.textContent?.trim() === '1');
+    await p.waitForFunction(() => document.querySelector('[data-work-tab="declined"] .tn')?.textContent?.trim() === '2');
     check((await p.locator('[data-work-peek="G-5"] .updates').innerText()).includes('Not for now: Upkeep under an hour'), 'Not for now: G-5 is declined with the reason');
     await senate(false);
 
     // A reload keeps it all (the demo keeps the board in this browser).
     await p.reload();
     await p.locator('[data-work-ledger]').waitFor();
-    check(await tabCount('paid') === 2 && await tabCount('talk') === 2 && await tabCount('declined') === 1 && await tabCount('mine') === 1, 'after a reload: two paid, two to talk over, one declined, one of yours');
+    check(await tabCount('paying') === 3 && await tabCount('paid') === 2 && await tabCount('talk') === 3 && await tabCount('declined') === 2 && await tabCount('mine') === 2, 'after a reload: three being paid, two paid, three to talk over, two declined, two of yours');
+
+    // Evidence (Gavin, Dec 17): links on an entry, and the nudge when a done one has none.
+    await board('&work=G-6');
+    check(squash(await p.locator('[data-evidence]').innerText()).includes('PR 41 · Arrow-air/longshot') && (await p.locator('[data-evidence-input]').count()) === 0,
+      "G-6 lists its PR, and someone else's entry has no Add link");
+    await board('&work=G-10');
+    check((await p.locator('[data-work="G-10"] [data-no-evidence]').count()) === 1 && (await p.locator('[data-work="G-1"] [data-no-evidence]').count()) === 0,
+      'your done G-10 says No evidence on its row; G-1, with links, does not');
+    await p.locator('[data-bell]').click();
+    check(squash(await p.locator('.bell .menu').innerText()).includes('Add evidence to “Welcome thread for new Discord members” before the Senate review'), 'the bell asks you to add evidence to G-10');
+    await p.locator('[data-bell]').click();
+    await p.locator('[data-evidence-input]').fill('not a link');
+    check(await p.locator('[data-add-evidence]').isDisabled(), 'Add link waits for a real link');
+    await p.locator('[data-evidence-input]').fill('github.com/Arrow-air/arrow-superapp/pull/70');
+    check(squash(await p.locator('.addev .seen').innerText()) === 'PR 70 · Arrow-air/arrow-superapp', 'a pasted GitHub link reads as PR 70 · Arrow-air/arrow-superapp');
+    await p.locator('[data-add-evidence]').click();
+    await p.locator('[data-evidence] .evl a').waitFor();
+    check((await p.locator('[data-work="G-10"] [data-no-evidence]').count()) === 0 && (await p.locator('[data-work-peek="G-10"] .updates').innerText()).includes('Linked evidence: PR 70'),
+      'once linked, the nudge goes and the history says so');
+
+    // Payouts (Gavin, Dec 17): a batch to sign, signing and executing it, then proposing the next.
+    await p.goto(`${BASE}/`);
+    await p.locator('[data-focus="tasks"]').waitFor();
+    check((await p.locator('[data-to-sign]').count()) === 0, 'outside the Senate, no payout to sign');
+    await senate(true);
+    await p.locator('[data-to-sign="B-1"]').waitFor();
+    check(squash(await p.locator('[data-to-sign="B-1"]').innerText()).includes('1 of 2 signed'), 'in the Senate, the Overview asks you to sign payout B-1, 1 of 2 signed');
+    await p.locator('[data-to-sign="B-1"]').click();
+    const b1 = p.locator('[data-batch="B-1"]');
+    await b1.waitFor();
+    check((await p.locator('[data-payout-ready] li').count()) === 1 && (await p.locator('[data-propose]').count()) === 1, 'the Treasury has G-6 ready to send');
+    await b1.locator('[data-sign]').click();
+    check(squash(await b1.locator('[data-sigs]').innerText()) === '2 of 2 signed' && (await b1.locator('[data-execute]').count()) === 1, 'signing makes 2 of 2, and it can be executed');
+    await b1.locator('[data-execute]').click();
+    await p.locator('[data-sent="B-1"]').waitFor();
+    check((await p.locator('[data-to-sign]').count()) === 0, 'executed: B-1 is under Sent');
+    await p.locator('[data-propose]').click();
+    const b2 = p.locator('[data-batch="B-2"]');
+    await b2.waitFor();
+    check(squash(await b2.locator('[data-sigs]').innerText()) === '1 of 2 signed' && (await b2.locator('[data-sign]').count()) === 0, 'proposing G-6 makes B-2, signed by you, 1 of 2');
+    await p.goto(`${BASE}/`);
+    await p.locator('[data-focus="tasks"]').waitFor();
+    check((await p.locator('[data-to-sign]').count()) === 0, 'you signed B-2, so there is nothing for you to sign');
+    await p.goto(`${BASE}/?s=treasury`);
+    await b2.locator('[data-demo-sign]').click();
+    await b2.locator('[data-execute]').click();
+    await p.locator('[data-sent="B-2"]').waitFor();
+    await board('&work=G-6');
+    await p.locator('[data-work-tx]').waitFor();
+    check(await tabCount('paying') === 0 && await tabCount('paid') === 5 && (await p.locator('[data-work-tx]').innerText()).includes('Sent in payout B-2'), 'G-6 is paid, and its pane names payout B-2 and its transaction');
+    await senate(false);
 
     // Claims: the Overview's review queue, and "I'll take this" with "Log it".
     await p.goto(`${BASE}/`);
@@ -288,7 +345,7 @@ function payoutChecks() {
     check(await p.locator('[data-bell]').getAttribute('aria-label') === 'Notifications', 'opening it marks them seen');
     await p.keyboard.press('Escape');
 
-    // Another review, for a member: they can take it, but there's no Log it.
+    // Another review, for a member: they can take it, and log it.
     await role('Member');
     await p.goto(`${BASE}/?s=reviews`);
     const other = p.locator('[data-claim^="review:"][data-claim-state="free"]').first();
@@ -296,7 +353,7 @@ function payoutChecks() {
     const otherKey = await other.getAttribute('data-claim');
     await other.click();
     const taken = p.locator(`[data-claim="${otherKey}"]`);
-    check(await taken.getAttribute('data-claim-state') === 'mine' && (await taken.locator('[data-claim-log]').count()) === 0, "a member can take one, but has no Log it (the board isn't theirs yet)");
+    check(await taken.getAttribute('data-claim-state') === 'mine' && (await taken.locator('[data-claim-log]').count()) === 1, 'a member can take one, with Log it');
     await taken.getByRole('button', { name: 'Let go' }).click();
     check(await taken.getAttribute('data-claim-state') === 'free', 'Let go frees it');
     await role('Lead');

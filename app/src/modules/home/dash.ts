@@ -4,6 +4,7 @@
 // your Community profile; the Senate also gets the treasury. Feeds from
 // outside the superapp (X, YouTube, LinkedIn, the treasury) are samples until
 // they're connected (samples.ts).
+import { toSign } from '../growth/payouts';
 import { sourceOf, type Source } from '../../frame/sources';
 import { computed, ref } from 'vue';
 import type { RouteLocationNormalizedLoaded } from 'vue-router';
@@ -193,7 +194,7 @@ export function homeSidebar(route: RouteLocationNormalizedLoaded): SideGroup[] {
     })) },
   ];
   if (inSenate.value) groups.push({ id: 'senate', label: 'Senate', items: [
-    item('treasury', 'Treasury', 'chart'),
+    item('treasury', 'Treasury', 'chart', toSign.value.length),
   ] });
   groups.push({ id: 'you', label: 'You', items: [item('you', 'Profile and record', 'spark')] });
   return groups;
