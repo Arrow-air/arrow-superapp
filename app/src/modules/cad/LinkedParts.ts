@@ -136,16 +136,46 @@ export function namesOf(section: Section, definition: Definition, shown: Iterabl
 }
 
 export interface PlacementChanges {
-  total: number; changed: number; unchanged: number;
+  // Placed bodies in the draft: changed (an edit or a move), added (a new part or placement), unchanged.
+  total: number; changed: number; added: number; unchanged: number;
   // Linked definitions this draft changes: every one of their placements changes with them.
   shared: { component: number; part: string; title: string; placements: number }[];
   // Placements that became their own definition (Make this one independent).
   independent: { component: number; part: string; title: string; instance: string }[];
+  // New parts: components the draft adds, the bodies they own and their placements.
+  parts: { component: number; name: string; part: string; title: string; bodies: number; placements: number }[];
+  // Placements that moved: how far, along their parent's axes (mm), and how far they turned (degrees).
+  moved: { occurrence: number; part: string; title: string; instance: string;
+    translation: [number, number, number]; distance: number; rotation: number }[];
+  // Another placement of a part that was already there (a 7th battery guide).
+  placed: { occurrence: number; component: number; part: string; title: string; instance: string; placements: number }[];
+  // Rigid groups unlocked to move their parts (Unlock Contents), and new joints.
+  unlocked: { id: number; name: string }[];
+  joints: { id: number; name: string; kind: string }[];
 }
 
+type Matrix = number[][];
+const IDENTITY: Matrix = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
+const matrix = (t: unknown): t is Matrix => Array.isArray(t) && t.length === 4 &&
+  t.every(c => Array.isArray(c) && c.length === 4 && c.every(v => typeof v === 'number' && Number.isFinite(v)));
+// A placement's move from one transform (4 columns, translation last) to another.
+function movement(from: Matrix, to: Matrix) {
+  const translation = [0, 1, 2].map(i => to[3][i] - from[3][i]) as [number, number, number];
+  // The turn R1·R0ᵀ: its trace is the sum of the products of the two rotations' entries.
+  let trace = 0;
+  for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) trace += to[c][r] * from[c][r];
+  const rotation = Math.acos(Math.min(1, Math.max(-1, (trace - 1) / 2))) * 180 / Math.PI;
+  return { translation, distance: Math.hypot(...translation), rotation };
+}
+const byId = (list: unknown) => new Map<number, Json>((Array.isArray(list) ? list : [])
+  .filter((x: Json) => x && typeof x === 'object' && int(x.id)).map((x: Json) => [x.id, x]));
+const groups = (doc: Json, key: 'rigid_groups' | 'joints') => byId(doc.assembly?.[key]);
+
 // What a draft changes, counted in placed bodies (Mounts and guides has 20). Changed means a
-// feature added, edited or removed in the draft acts on that definition, or the placement became
-// independent. From the JSON only: whether the geometry really moved is for the 3D comparison.
+// feature added, edited or removed in the draft acts on that definition, a placement on its path
+// moved, or the placement became independent; added means a new part or placement holds it. From
+// the JSON only: whether the geometry really moved is for the 3D comparison. Lenient: a draft the
+// checker refuses (scripts/cad/placements.mjs) still gets a summary.
 export function placementChanges(before: string | null, after: string): PlacementChanges | undefined {
   if (before === null) return;
   const a = parse(before), b = parse(after);
@@ -156,11 +186,17 @@ export function placementChanges(before: string | null, after: string): Placemen
   const next = new Map<unknown, Json>(b!.features.map((f: Json) => [f?.id, f]));
   const edits = [...b!.features.filter((f: Json) => !old.has(f?.id) || !same(old.get(f?.id), f)),
     ...a!.features.filter((f: Json) => !next.has(f?.id))];
-  // A new definition that a body transfer filled from an existing one: an independent placement.
+  const oa = byId(a!.occurrences), ob = byId(b!.occurrences);
+  // A new definition that a body transfer filled from an existing one, one of whose placements is
+  // gone: an independent placement.
+  const gone = new Set([...oa.values()].filter(o => !ob.has(o.id)).map(o => o.component));
   const independent = new Set<number>();
   for (const f of edits)
-    if (f?.type === 'body_transfer' && !A.components.has(f.to) && A.definitions.has(f.from) && B.definitions.has(f.to))
+    if (f?.type === 'body_transfer' && !A.components.has(f.to) && A.definitions.has(f.from) && B.definitions.has(f.to) &&
+        gone.has(f.from))
       independent.add(f.to);
+  // A part this draft adds (not an independent copy of one that was there).
+  const isNew = (c: number) => !A.components.has(c) && !independent.has(c);
   const touched = new Map<number, Set<string> | 'all'>();
   const mark = (component: number, body?: string) => {
     const now = touched.get(component);
@@ -188,21 +224,64 @@ export function placementChanges(before: string | null, after: string): Placemen
       if (B.definitions.has(component)) mark(component);
     }
   }
-  let total = 0, changed = 0;
+  // What the placements did: new ones (other than an independent one's), and moves.
+  const names = new Map<number, string>((Array.isArray(b!.components) ? b!.components : [])
+    .filter((c: Json) => int(c?.id) && typeof c.name === 'string').map((c: Json) => [c.id, c.name]));
+  // Imported bodies carry the part number; a new part's bodies are SolidCraft's 'Body1', so its
+  // component name says what it is.
+  const label = (component: number) => {
+    const d = !isNew(component) && B.definitions.get(component);
+    if (d) return { part: d.part, title: d.title };
+    const name = names.get(component) ?? '';
+    const part = partNumber(name);
+    return { part, title: title(name, part) };
+  };
+  const where = (o: Json) => instanceName(o.name) || String(o.name ?? '');
+  const added = new Set<number>(), moved: PlacementChanges['moved'] = [];
+  for (const [id, o] of ob) {
+    const prior = oa.get(id);
+    if (!prior) {
+      if (independent.has(o.component)) {
+        if (matrix(o.transform) && !same(o.transform, IDENTITY))
+          moved.push({ occurrence: id, ...label(o.component), instance: where(o), ...movement(IDENTITY, o.transform) });
+      } else added.add(id);
+    } else if (!same(prior.transform, o.transform) && matrix(prior.transform) && matrix(o.transform)) {
+      moved.push({ occurrence: id, ...label(o.component), instance: where(o), ...movement(prior.transform, o.transform) });
+    }
+  }
+  const movedIds = new Set(moved.map(m => m.occurrence));
+  let total = 0, changed = 0, fresh = 0;
   for (const d of B.definitions.values()) {
-    const places = d.placements.length;
-    total += places * d.bodies.length;
     const t = independent.has(d.component) ? 'all' : touched.get(d.component);
-    if (t) changed += places * (t === 'all' ? d.bodies.length : [...t].filter(n => d.bodies.includes(n)).length);
+    for (const p of d.placements) {
+      total += d.bodies.length;
+      if (p.path.some(id => added.has(id))) fresh += d.bodies.length;
+      else if (t === 'all' || p.path.some(id => movedIds.has(id))) changed += d.bodies.length;
+      else if (t) changed += [...t].filter(n => d.bodies.includes(n)).length;
+    }
   }
   const shared = [...touched.keys()].map(c => B.definitions.get(c)!)
-    .filter(d => d && isLinked(d) && !independent.has(d.component))
+    .filter(d => d && isLinked(d) && !independent.has(d.component) && !isNew(d.component))
     .map(d => ({ component: d.component, part: d.part, title: d.title, placements: d.placements.length }));
   const made = [...independent].map(c => {
     const d = B.definitions.get(c)!;
-    const name = (b!.components as Json[]).find(x => x?.id === c)?.name;
+    const name = names.get(c);
     return { component: c, part: d.part, title: d.title,
       instance: (typeof name === 'string' && instanceName(name)) || d.placements[0]?.instance || '' };
   });
-  return { total, changed, unchanged: total - changed, shared, independent: made };
+  const parts = [...B.components].filter(isNew).map(c => {
+    const name = names.get(c) ?? '';
+    return { component: c, name, ...label(c), bodies: [...B.owner.values()].filter(x => x === c).length,
+      placements: B.definitions.get(c)?.placements.length ?? [...ob.values()].filter(o => o.component === c).length };
+  });
+  const placed = [...added].map(id => ob.get(id)!).filter(o => A.components.has(o.component))
+    .map(o => ({ occurrence: o.id as number, component: o.component as number, ...label(o.component), instance: where(o),
+      placements: B.definitions.get(o.component)?.placements.length ?? 0 }));
+  const groupsA = groups(a!, 'rigid_groups'), groupsB = groups(b!, 'rigid_groups');
+  const unlocked = [...groupsA.values()].filter(g => !groupsB.has(g.id)).map(g => ({ id: g.id as number, name: String(g.name ?? '') }));
+  const jointsA = groups(a!, 'joints');
+  const joints = [...groups(b!, 'joints').values()].filter(j => !jointsA.has(j.id))
+    .map(j => ({ id: j.id as number, name: String(j.name ?? ''), kind: String(j.kind ?? '') }));
+  return { total, changed, added: fresh, unchanged: total - changed - fresh, shared, independent: made, parts,
+    moved: moved.sort((x, y) => x.occurrence - y.occurrence), placed, unlocked, joints };
 }

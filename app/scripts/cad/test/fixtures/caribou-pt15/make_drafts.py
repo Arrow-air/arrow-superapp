@@ -1,9 +1,10 @@
-"""Remake the two Mounts and guides drafts in this folder with the pinned SolidCraft CLI.
+"""Remake the Mounts and guides drafts in this folder with the pinned SolidCraft CLI.
 
-    python3 -I make_drafts.py SOLIDCRAFT_CLI OBJECTS_DIR
+    python3 -I make_drafts.py SOLIDCRAFT_CLI OBJECTS_DIR [DRAFT.json ...]
 
-OBJECTS_DIR holds the public STEP objects by SHA-256 (verify.py install writes them).
-Both drafts edit the ST-MOUNT-004 battery guide of mounts-and-guides.json (Caribou main):
+OBJECTS_DIR holds the public STEP objects by SHA-256 (verify.py install writes them). With
+draft names, only those are made (each records the SolidCraft release that made it in its format).
+The first four drafts edit the ST-MOUNT-004 battery guide of mounts-and-guides.json (Caribou main):
 
 - mounts-edit-all.json: Edit all. The shared definition is scaled 1% through the LB_P
   placement, so all six guides change.
@@ -19,7 +20,18 @@ Both drafts edit the ST-MOUNT-004 battery guide of mounts-and-guides.json (Carib
 - mounts-cut-unlinked.json: the same draft after Review draft's conversion (the bridge's
   unlinkSketches): Edit Sketch, Break Link, Finish Sketch. Same bodies; the checker accepts it.
 
-Each is saved, reopened from its JSON and the reviewed STEP alone, and must keep 20 bodies.
+Two add parts and move them (decision d-b5c91, SolidCraft 0.67.0):
+
+- mounts-new-part.json: a new part, ST-MOUNT-006 Bay_Plate, a 40 x 20 x 3 mm plate sketched and
+  extruded in its own component under the right-back battery bay; then Unlock Contents on the
+  section (its imported rigid group holds every part) and one battery guide, BatGuide_LF_N:1,
+  moved 5 mm along x.
+- mounts-more-parts.json: the same plate with a part number, turned 90 degrees about its centre;
+  a 2 mm boss as a part of its own inside it; a 7th battery guide (a copy of the LF_P placement,
+  100 mm along y); and a rigid joint from the plate to the RB_N guide. The rigid group stays.
+
+Each is saved, reopened from its JSON and the reviewed STEP alone, and must have the bodies it
+should: 20 for the first four, 21 and 23 for the last two.
 """
 import hashlib
 import json
@@ -50,7 +62,7 @@ def layout(doc):
     return "{\n" + ",\n".join(lines) + "\n}\n"
 
 
-def main(cli, objects):
+def main(cli, objects, *only):
     source = (HERE / "mounts-and-guides.json").read_bytes()
     doc = json.loads(source)
     key = re.fullmatch(r"blobs/([0-9a-f]{64})\.step", doc["features"][0]["step_blob"])[1]
@@ -64,7 +76,9 @@ def main(cli, objects):
             z.writestr("container.json", '{"format":"solidcraft-container/1"}')
         return path
 
-    def save(name, steps):
+    def save(name, steps, count=20):
+        if only and name not in only:
+            return
         with tempfile.TemporaryDirectory() as td:
             work = Path(td)
             (work / "steps.json").write_text(json.dumps(steps))
@@ -78,7 +92,7 @@ def main(cli, objects):
             subprocess.run([cli, "eval", package(text, work / "reopen.sc"), "--quiet", "--json-out",
                             work / "report.json"], check=True)
             bodies = json.loads((work / "report.json").read_bytes())["bodies"]
-            assert len(bodies) == 20, len(bodies)
+            assert len(bodies) == count, len(bodies)
         (HERE / name).write_text(text)
         print(name, len(text), "bytes")
 
@@ -119,9 +133,37 @@ def main(cli, objects):
         {"command": "sketch.break_link", "params": {"link": "j1"}},
         {"command": "sketch.finish", "params": {}},
     ])
+    # The right-back battery bay runs x 114.6 to 276 and y -933 to -627 mm; its guides end at z -52.
+    plate = [
+        {"command": "component.create", "params": {"name": "ST-MOUNT-006-Bay_Plate", "parent": 1, "activate": True}},
+        {"command": "sketch.create", "params": {"plane": "XY", "offset": "-55 mm", "name": "Bay plate sketch"}},
+        {"command": "sketch.rectangle.two_point", "params": {"p0": [175, -790], "p1": [215, -770]}},
+        {"command": "sketch.finish", "params": {}},
+        {"command": "solid.extrude", "params": {"distance": "3 mm", "name": "Bay plate"}},
+        {"command": "component.activate", "params": {"component": 0}},
+    ]
+    save("mounts-new-part.json", plate + [
+        {"command": "component.unlock", "params": {"component": 1}},
+        {"command": "occurrence.move", "params": {"occurrence": 14, "translate": [5, 0, 0]}},
+    ], count=21)
+    save("mounts-more-parts.json", plate + [
+        {"command": "component.metadata.set", "params": {"component": "ST-MOUNT-006-Bay_Plate",
+                                                        "part_number": "ST-MOUNT-006", "description": "Bay plate"}},
+        {"command": "occurrence.move", "params": {"occurrence": "ST-MOUNT-006-Bay_Plate:1", "angle": "90 deg",
+                                                   "axis": [0, 0, 1], "origin": [195, -780, 0]}},
+        {"command": "component.create", "params": {"name": "Bay plate boss", "parent": "ST-MOUNT-006-Bay_Plate"}},
+        {"command": "sketch.create", "params": {"plane": "XY", "offset": "-52 mm", "name": "Boss sketch"}},
+        {"command": "sketch.rectangle.two_point", "params": {"p0": [190, -785], "p1": [200, -775]}},
+        {"command": "sketch.finish", "params": {}},
+        {"command": "solid.extrude", "params": {"distance": "2 mm", "name": "Boss"}},
+        {"command": "component.activate", "params": {"component": 0}},
+        {"command": "occurrence.copy", "params": {"occurrence": 33, "translate": [0, 100, 0]}},
+        {"command": "joint.rigid_group", "params": {"occurrences": ["ST-MOUNT-006-Bay_Plate:1",
+                                                                 "ST-MOUNT-004-BatGuide_v4_B [BatGuide_RB_N]:1"]}},
+    ], count=23)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
+    if len(sys.argv) < 3:
         raise SystemExit(__doc__)
     main(*sys.argv[1:])
