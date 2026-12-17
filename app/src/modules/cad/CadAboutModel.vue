@@ -14,8 +14,9 @@ defineProps<{ sha: string; candidate: boolean; published: string[] }>();
         22,742-body aircraft, including sheet geometry. It does not include later section edits or private drafts.</li>
       <li>Materials aren't verified.</li>
       <li>Not a manufacturing release.</li>
-      <li>SolidCraft marks the first step of each section's timeline with ⚠: tolerances in the original STEP export.
-        It doesn't change the model.</li>
+      <li>Frame and mounts have STEP tolerance warnings.</li>
+      <li v-if="published.length===10">Some imported parts in propulsion, power, avionics, sensors, fasteners and Longshot
+        need repair before direct modeling. Inspect the ⚠ in the timeline. A successful rebuild does not certify these parts.</li>
     </ul>
   </details>
 </template>

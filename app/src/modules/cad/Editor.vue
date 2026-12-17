@@ -453,10 +453,10 @@ onBeforeUnmount(() => {
       SolidCraft’s Finish Edit does not save an Arrow draft.
     </div>
     <div v-else-if="native" class="note quiet">
-      <template v-if="viewer">All ten sections. Dense boards and fasteners start hidden to fit in memory. Keep them hidden while editing.
-        For a draft or PR, close this view and edit one section.</template>
+      <template v-if="viewer">Keep dense electronics and fasteners hidden while editing. For a draft or PR, open one section.</template>
       <template v-else-if="editable">Use File → Download design, then choose the saved section below to review your edit.</template>
       <template v-else>Inspect this revision. Edits here will not change the draft or pull request.</template>
+      <span v-if="viewer || name!=='harness'"> ⚠ Some imported parts need repair before direct modeling. Check the timeline.</span>
     </div>
     <input v-if="detail" ref="fileInput" hidden type="file" accept=".sc" @change="reviewFile" />
     <div v-if="!native && !outside && stepNote" class="note quiet">The ⚠ on the first timeline step is SolidCraft noting tolerances in the original STEP export. It doesn't change the model.</div>
