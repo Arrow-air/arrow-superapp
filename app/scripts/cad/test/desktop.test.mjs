@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import { zipSync, strToU8 } from 'fflate';
 import { desktopChange, desktopPackage, openDesktop } from '../../../src/modules/cad/DesktopFile.ts';
 import { pin } from '../solidcraft.mjs';
@@ -33,6 +34,23 @@ test('desktop: reject external links, nested files, duplicate IDs and extra impo
   for(const feature of [{id:2,type:'import'},{id:1,type:'scale'},{id:2,type:'scale',input:{file:'other.step'}}])
     assert.throws(()=>change({...input,features:[...base.features,feature]}));
   assert.throws(()=>change({...input,links:{side:'elsewhere'}}));
+});
+test('desktop: a sketch linked to the model\'s edges is refused by name, with Break Link; after Break Link it imports',()=>{
+  const fixture=name=>readFileSync(new URL('fixtures/caribou-pt15/'+name,import.meta.url),'utf8');
+  const original=fixture('mounts-and-guides.json'), linked=JSON.parse(fixture('mounts-cut-linked.json'));
+  const fix='right-click one of its projected (purple) edges and choose Break Link (the shape doesn’t change), then save '+
+    'and import again. Turning off “Project face edges into new sketches” in SolidCraft’s preferences avoids this.';
+  const message=named=>named+' linked to edges of the model, and Arrow can’t check linked sketches yet. In SolidCraft, edit ';
+  assert.throws(()=>desktopChange(section,original,JSON.stringify(linked)),
+    {message:message('Sketch “Cable path opening sketch” is')+'the sketch, '+fix});
+  const two={...linked,features:[...linked.features,{...linked.features[1],id:47,name:'  '}]};
+  assert.throws(()=>desktopChange(section,original,JSON.stringify(two)),
+    {message:message('Sketches “Cable path opening sketch”, “Sketch” are')+'each one, '+fix});
+  // A link anywhere but a sketch keeps the general refusal.
+  for(const patch of [{links:['../power.sc']},{features:[...linked.features.slice(0,2),{...linked.features[2],linked:true}]}])
+    assert.throws(()=>desktopChange(section,original,JSON.stringify({...linked,...patch})),{message:/^Keep the original assembly/});
+  const converted=JSON.parse(desktopChange(section,original,fixture('mounts-cut-unlinked.json')));
+  assert.deepEqual(converted.features.map(f=>f.type),['import','sketch','extrude']);
 });
 test('desktop: only pinned storage paths can be fetched and downloads require the original size',async()=>{
   let calls=0;

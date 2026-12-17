@@ -278,6 +278,23 @@ async function openAssembly(app,args,progress) {
   return await resumeSection(app);
 }
 
+// A sketch made on a face gets that face's edges projected into it (SolidCraft's "Project face
+// edges into new sketches", on by default), saved as links, which Arrow's checker can't accept
+// (scripts/cad/design-links.mjs). This editor turns that off when it starts and after each reset,
+// and says so in the console when it can't (an older SolidCraft without the setting): Review draft
+// then offers to convert the links ('unlinkSketches').
+async function projectionOff(app) {
+  try {
+    const result=await app.execute('sketch.auto_project',{value:false});
+    if(result?.auto_project===false)return true;
+    console.warn('Arrow: SolidCraft still projects face edges into new sketches:',JSON.stringify(result));
+  } catch(e) {
+    console.warn('Arrow: SolidCraft could not stop projecting face edges into new sketches ('+
+      String(e?.message||e).slice(0,200)+'). Review draft converts linked sketches.');
+  }
+  return false;
+}
+
 // Between edits the app keeps this editor running instead of loading SolidCraft again. Starting
 // over closes every design without saving it (the app keeps the drafts; nothing in here is the only
 // copy), forgets the section this bridge opened and checks that SolidCraft is back to one empty,
@@ -476,6 +493,74 @@ if (parent !== window && top === parent) {
       await app.execute('edit.restore_checkpoint',{checkpoint:last.checkpoint});
       return await position(app);
     }
+    // Every body as SolidCraft measures it (inspect.measure): the same names, closed or open,
+    // volumes and bounds.
+    function sameBodies(a,b){
+      if(!Array.isArray(a)||!Array.isArray(b)||!a.length||a.length!==b.length)return false;
+      const after=new Map(b.map(x=>[x?.name,x]));
+      const near=(x,y,tol)=>x===y||(Number.isFinite(x)&&Number.isFinite(y)&&Math.abs(x-y)<=tol);
+      return after.size===b.length&&a.every(x=>{
+        const y=after.get(x?.name);
+        if(!y||x.closed!==y.closed||!x.bbox||!y.bbox)return false;
+        const size=Math.max(1,...[...x.bbox.min,...x.bbox.max].map(Math.abs));
+        return near(x.volume_mm3,y.volume_mm3,1e-9*Math.abs(x.volume_mm3||0)+1e-6)&&
+          [0,1,2].every(i=>near(x.bbox.min[i],y.bbox.min[i],1e-6*size)&&near(x.bbox.max[i],y.bbox.max[i],1e-6*size));
+      });
+    }
+    // Plain lines instead of links (Review draft; scripts/cad/design-links.mjs): Break Link on each
+    // link of the sketches the host names, in the open section only. The host names sketch feature
+    // ids, and each must be a sketch with links in the active section's own export; the link ids come
+    // from that export, never from the host. A fixed sequence per sketch: Edit Sketch, Break Link on
+    // each of its links, Finish Sketch. Breaking a link keeps its lines where they are, so the
+    // sketches must have no links left and every body must measure as before; otherwise
+    // SolidCraft's checkpoint puts everything back.
+    const sketchLinked=f=>f?.type==='sketch'&&(f.sketch?.links?.length>0||
+      ['curves','points','wires'].some(k=>Array.isArray(f.sketch?.[k])&&f.sketch[k].some(e=>e?.link)));
+    async function unlinkSketches(args){
+      const start=await position(app);
+      if(context)assertTarget(start);
+      if(!original)throw Error('Open a published section first.');
+      const ids=args?.sketches;
+      if(!Array.isArray(ids)||!ids.length||ids.length>64||!ids.every(Number.isSafeInteger)||new Set(ids).size!==ids.length)
+        throw Error('Choose the linked sketches to convert.');
+      const exported=async()=>{
+        const doc=await app.request('document.export');
+        if(doc.document_id!==start.document_id)throw Error('The section changed. Try again.');
+        return new Map((JSON.parse(doc.text).features||[]).map(f=>[f?.id,f]));
+      };
+      const features=await exported();
+      const plan=ids.map(sketch=>{
+        const f=features.get(sketch), links=Array.isArray(f?.sketch?.links)?f.sketch.links.map(l=>l?.id):[];
+        if(f?.type!=='sketch'||!links.length||!links.every(l=>typeof l==='string'&&/^[A-Za-z0-9_-]{1,32}$/.test(l)))
+          throw Error('That sketch is not linked in this section.');
+        return {sketch,links};
+      });
+      const measure=async()=>(await app.execute('inspect.measure',{}))?.bodies;
+      const before=await measure();
+      const {checkpoint}=await app.execute('edit.checkpoint',{});
+      let editing=false;
+      try{
+        for(const {sketch,links} of plan){
+          editing=true;
+          await app.execute('sketch.edit',{sketch});
+          for(const link of links)await app.execute('sketch.break_link',{link});
+          const finished=await app.execute('sketch.finish',{});
+          editing=false;
+          if(finished?.failing?.length)throw Error('failing');
+        }
+        const left=await exported();
+        if(plan.some(({sketch})=>sketchLinked(left.get(sketch))))throw Error('linked');
+        if(!sameBodies(before,await measure()))throw Error('changed');
+        const end=await app.request('document.revision');
+        return {sketches:ids,revision:end.revision};
+      }catch(e){
+        if(editing)await app.execute('sketch.cancel',{}).catch(()=>{});
+        await app.execute('edit.restore_checkpoint',{checkpoint}).catch(()=>{});
+        throw Error(e?.message==='changed'||e?.message==='failing'
+          ? 'Converting the links would have changed the model, so nothing changed.'
+          : 'Could not convert the linked sketches. Nothing changed.');
+      }
+    }
     async function read(name) {
       let tolerance=0.05, reason='No mesh';
       for(let attempt=0;attempt<6;attempt++) {
@@ -641,7 +726,9 @@ if (parent !== window && top === parent) {
         if(Date.now()>until)throw Error('SolidCraft is still busy.');
       independence=undefined;
       cached='';
-      return resetSession(app);
+      const blank=await resetSession(app);
+      await projectionOff(app);
+      return blank;
     }
     port.onmessage = async ({ data }) => {
       const { id, method, args } = data;
@@ -694,6 +781,8 @@ if (parent !== window && top === parent) {
                 const rev=await next.request('document.revision');
                 if(rev.document_id!==active.document_id)continue;
                 app=next;
+                // A new SolidCraft session: no face edges in new sketches here either.
+                await projectionOff(app);
                 context=whole?{root:rev.document_id,viewer:true,internal:true}:{child:rev.document_id,label:args.section};
                 await app.execute('view.fit',{});
                 result={...rev,location:whole?'assembly':'section',internal:whole,errors:state.timeline.filter(f=>f.error).length};
@@ -748,15 +837,18 @@ if (parent !== window && top === parent) {
             break;
           case 'inspect': result = await app.inspect({timeline:'summary', bodies:'names'}); break;
           // Operations added after arrow.cad.v1. An older bridge answers 'Unknown CAD operation.'
-          case 'capabilities': result={operations:['independent','undoIndependent','reset']}; break;
+          case 'capabilities': result={operations:['independent','undoIndependent','reset','unlinkSketches']}; break;
           case 'independent': result=await makeIndependent(args); break;
           case 'undoIndependent': result=await undoIndependent(); break;
+          case 'unlinkSketches': result=await unlinkSketches(args); break;
           default: throw Error('Unknown CAD operation.');
         }
         port.postMessage({ id, result });
       } catch (e) { port.postMessage({ id, error: String(e.message || e) }); }
       finally { running--; }
     };
+    // SolidCraft runs requests in the order they come, so this is in place before the app's first.
+    void projectionOff(app);
     parent.postMessage('arrow.cad.v1', host, [pipe.port2]);
   }, 150);
   // Loading a large model runtime over a VPN can take several minutes.

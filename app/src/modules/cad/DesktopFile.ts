@@ -1,6 +1,7 @@
 // Only the reviewed Caribou imports. A file never chooses a URL, repository or write path.
 // ZIP and STEP bytes are processed in a disposable worker, not in Vue, Git or IndexedDB.
 import { Zip, ZipDeflate, unzipSync, zipSync } from 'fflate';
+import { findLinks, isLink, linkedSketches } from '../../../scripts/cad/design-links.mjs';
 import solidcraft from '../../../scripts/cad/solidcraft.json' with { type: 'json' };
 
 import details from './details.json' with { type: 'json' };
@@ -36,6 +37,17 @@ export function matchesSection(key:Part, first:any) {
     ? first.step_blob===emptyStep && first.records_blob===ref(key) && Array.isArray(first.link_faces)
     : first.step_blob===ref(key) && first.records_blob===undefined && first.link_faces===undefined);
 }
+// Desktop SolidCraft projects a face's edges into a sketch made on it, saved as links that Arrow's
+// checker refuses (design-links.mjs). Say which sketches and how to fix them.
+function linkedSketchesMessage(sketches:{name:string}[]) {
+  const names = sketches.slice(0,3).map(s=>'“'+(s.name.trim().slice(0,60) || 'Sketch')+'”').join(', ') +
+    (sketches.length>3 ? ' and '+(sketches.length-3)+' more' : '');
+  const one = sketches.length===1;
+  return (one ? 'Sketch '+names+' is' : 'Sketches '+names+' are')+' linked to edges of the model, and Arrow can’t check '+
+    'linked sketches yet. In SolidCraft, edit '+(one ? 'the sketch' : 'each one')+', right-click one of its projected (purple) '+
+    'edges and choose Break Link (the shape doesn’t change), then save and import again. Turning off “Project face edges '+
+    'into new sketches” in SolidCraft’s preferences avoids this.';
+}
 const keys = Object.keys(parts) as Part[];
 const stable = (value:unknown) => JSON.stringify(value,(_k,v)=> v && typeof v==='object' && !Array.isArray(v)
   ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])) : v);
@@ -54,13 +66,20 @@ function checkFormat(format:unknown) {
 
 function design(text:string, key:Part) {
   requireFile(enc.encode(text).length<=MAX, 'This design exceeds 8 MiB of editing data. Try a smaller edit.');
+  let links = 0;
   const doc = JSON.parse(text, (k,v)=>{
-    if(['__proto__','prototype','constructor','links','linked','link'].includes(k)
-      && !(k==='links' && v && Object.keys(v).length===0)) throw Error(unsupported);
+    if(['__proto__','prototype','constructor'].includes(k)) throw Error(unsupported);
+    if(isLink(k,v)) links++;
     if(typeof v==='number' && !Number.isFinite(v))throw Error(damaged);
     if(typeof v==='string' && (v.includes('\0') || (v.startsWith('blobs/') && k!=='step_blob' && k!=='records_blob')))throw Error(unsupported);
     return v;
   });
+  // Any link is refused. When every one is a sketch's, name those sketches and Break Link.
+  if(links) {
+    const found = findLinks(doc), sketches = linkedSketches(doc).sketches;
+    const onlySketches = found.length===links && found.every(l=>l.feature!==undefined && doc.features[l.feature]?.type==='sketch');
+    throw Error(onlySketches && sketches.length ? linkedSketchesMessage(sketches) : unsupported);
+  }
   checkFormat(doc?.format);
   requireFile(Array.isArray(doc.features) && Array.isArray(doc.params), notSolidcraft);
   const ids = new Set<number>();

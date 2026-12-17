@@ -1,5 +1,6 @@
 // Shared GitHub and CAD agent document validation. No credentials in documents.
 import { createHash } from 'node:crypto';
+import { BODY_MAPS, findLinks } from './design-links.mjs';
 import { checkFormat, formatNumber, supportedFormats } from './solidcraft.mjs';
 
 export const GITHUB_REPOS = new Map([
@@ -96,17 +97,15 @@ export function applyEdits(doc, edits) {
 // null and names its geometry with step_blob (and optionally records_blob). No design links and no
 // other file references anywhere. Matches scripts/cad/pack.py refs(), stricter where noted in
 // README.md. Returns the set of geometry references and each import's geometry identity.
-// Any format the pinned SolidCraft can open is accepted (solidcraft.mjs).
+// Any format the pinned SolidCraft can open is accepted (solidcraft.mjs). What counts as a link is
+// design-links.mjs, which the editor's Review draft and the desktop import share.
 const BLOB_REF = { step_blob: /^blobs\/[0-9a-f]{64}\.step$/, records_blob: /^blobs\/[0-9a-f]{64}\.records$/ };
 const IMPORT_KEYS = new Set(['type', 'id', 'name', 'suppressed', 'file', 'step', 'step_blob', 'records', 'records_blob',
   'body_names', 'component', 'components', 'made_component', 'skip', 'link_faces']);
 const CHECKED = new Set(['file', 'step', 'step_blob', 'records', 'records_blob']);
 const IMPORT_ONLY = new Set(['file', 'step_blob', 'records_blob', 'link_faces']);
-const LINK_KEYS = new Set(['links', 'link', 'linked']);
 const PROTO_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
-const BODY_MAPS = new Set(['body_components', 'body_offsets', 'materials', 'file_materials']); // keyed by body name
 const IMPORT_FILE = /^(?![.\s])[^/\\:\u0000-\u001f\u007f]{1,200}\.(?:step|stp|sc)$/i;
-const isEmpty = (v) => v === null || v === false || v === '' || (typeof v === 'object' && !Object.keys(v).length);
 
 export function sectionRefs(doc, make = bad, label = 'document') {
   const fail = (where, msg) => make(`${label}${where ? ` ${where.slice(0, 120)}` : ''}: ${msg}`);
@@ -116,9 +115,11 @@ export function sectionRefs(doc, make = bad, label = 'document') {
     throw fail('', `must be SolidCraft JSON (format ${supportedFormats()}) with features and params arrays`);
   }
   checkFormat(d.format, label, make); // saved by a newer SolidCraft than Arrow runs: name both releases
+  const [link] = findLinks(d);
+  if (link) throw fail(link.path, 'design links are not supported');
   const refs = new Set();
   const imports = new Map();
-  // Everything outside an import's own reference fields: no references, links or file names.
+  // Everything outside an import's own reference fields: no references or file names.
   const walk = (root, at, keyed = true) => {
     const stack = [[root, at, 0, keyed]];
     while (stack.length) {
@@ -132,7 +133,6 @@ export function sectionRefs(doc, make = bad, label = 'document') {
         for (const [k, x] of Object.entries(v)) {
           const path = where ? `${where}.${k}` : k;
           if (PROTO_KEYS.has(k)) throw fail(path, 'unsupported key');
-          if (checkKeys && LINK_KEYS.has(k) && !isEmpty(x)) throw fail(path, 'design links are not supported');
           if (checkKeys && (IMPORT_ONLY.has(k) || k.endsWith('_blob'))) throw fail(path, 'file and geometry references are only supported on import features');
           stack.push([x, path, depth + 1, true]);
         }
@@ -161,7 +161,6 @@ export function sectionRefs(doc, make = bad, label = 'document') {
   for (const [k, x] of Object.entries(d)) {
     if (k === 'features') continue;
     if (PROTO_KEYS.has(k)) throw fail(k, 'unsupported key');
-    if (LINK_KEYS.has(k) && !isEmpty(x)) throw fail(k, 'design links are not supported');
     if (IMPORT_ONLY.has(k) || k.endsWith('_blob')) throw fail(k, 'file and geometry references are only supported on import features');
     walk(x, k, !BODY_MAPS.has(k));
   }

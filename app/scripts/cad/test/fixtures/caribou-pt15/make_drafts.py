@@ -11,6 +11,13 @@ Both drafts edit the ST-MOUNT-004 battery guide of mounts-and-guides.json (Carib
   component in the same parent, component.copy_bodies of the LB_P guide, the body-offset
   correction SolidCraft 0.66 needs (its copies leave out body_offsets), the old placement
   deleted; then only the copy is scaled.
+- mounts-cut-linked.json: the pilot change (a cable path through the guide's end box, Caribou
+  #76), sketched on the end wall's face the way New Sketch on a face makes it with SolidCraft's
+  default "Project face edges into new sketches": the face's edges are projected into the sketch
+  and saved as a link (j1), which Arrow's checker refuses. A 16 x 48 mm rectangle, cut 12.95 mm
+  through the three regions inside it; all six guides change.
+- mounts-cut-unlinked.json: the same draft after Review draft's conversion (the bridge's
+  unlinkSketches): Edit Sketch, Break Link, Finish Sketch. Same bodies; the checker accepts it.
 
 Each is saved, reopened from its JSON and the reviewed STEP alone, and must keep 20 bodies.
 """
@@ -92,6 +99,25 @@ def main(cli, objects):
                                                 "matrix": [[1, 0, 0, 0], [0, 1, 0, -780], [0, 0, 1, 0]]}},
         {"command": "selection.delete", "params": {"occurrences": [29]}},
         *scale(PART, [copy]),
+    ])
+    # A point on the end wall's battery-side face of the RM_N guide, which is placed at identity.
+    # The face sketch's x runs along world -y and its y along z; its normal points out of the wall.
+    cut = [
+        {"command": "component.activate", "params": {"component": 22, "occurrence": 25, "path": [2, 21, 25]}},
+        {"command": "sketch.create", "params": {"plane": {"face": [252.7, -105, 0]}, "project_edges": True,
+                                                "name": "Cable path opening sketch"}},
+        {"command": "sketch.rectangle.two_point", "params": {"p0": [96.4, -24], "p1": [112.4, 24]}},
+        {"command": "sketch.finish", "params": {}},
+        {"command": "solid.extrude", "params": {"distance": "12.95 mm", "operation": "cut", "direction": "negative",
+                                               "name": "Cable path opening",
+                                               "profiles": [{"point": [110.4, 0]}, {"point": [105, 0]}, {"point": [98.9, 0]}]}},
+        {"command": "component.activate", "params": {"component": 0}},
+    ]
+    save("mounts-cut-linked.json", cut)
+    save("mounts-cut-unlinked.json", cut + [
+        {"command": "sketch.edit", "params": {"sketch": 45}},
+        {"command": "sketch.break_link", "params": {"link": "j1"}},
+        {"command": "sketch.finish", "params": {}},
     ])
 
 
