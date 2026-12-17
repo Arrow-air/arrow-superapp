@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { CompareScene } from './CompareScene';
 import { publicDisplay, readMeshes, type ModelMeshes } from './CompareLoader';
 import { isSection, sections, type ReadSection, type Section } from './assembly';
 import { posterFor } from './posters';
+import LinkedPart, { type LinkedInfo } from './LinkedPart.vue';
+import { chooseScope, independentIn } from './linkedChoice';
 
 const props = defineProps<{
   sha:string; origin:string; read:ReadSection; disabled?:boolean;
@@ -13,6 +15,12 @@ const emit = defineEmits<{open:[]; edit:[key:Section]; download:[key:Section]}>(
 const root=ref<HTMLElement>(), stage=ref<HTMLElement>(), readers=ref<HTMLElement>();
 const selected=ref<Section>(), picked=ref(''), expanded=ref(false);
 const active=computed(()=>sections.find(s=>s.key===selected.value));
+// A shared part's placements (LinkedPart.vue); Make this one independent once the editor has it.
+const linked=shallowRef<LinkedInfo>();
+const canSplit=computed(()=>independentIn.value[props.origin]===true);
+watch(picked,()=>{linked.value=undefined;});
+const shownIn=(key:Section)=>layers.value.find(l=>l.key===key)?.names ?? [];
+function found(info?:LinkedInfo){linked.value=info;paint();}
 const layers=ref(sections.filter(s=>props.names.includes(s.key)).map(s=>({...s, visible:true, names:[] as string[], note:'Loading…', loading:true, bytes:0})));
 const shown=computed(()=>layers.value.reduce((n,l)=>n+(l.visible?l.names.length:0),0));
 const total=layers.value.length;
@@ -37,7 +45,7 @@ type Layer = typeof layers.value[number];
 
 function paint(){
   for(const l of layers.value)scene?.showLayer(l.key,l.visible,!!selected.value&&selected.value!==l.key);
-  scene?.highlight(selected.value,picked.value);
+  scene?.highlight(selected.value,picked.value,linked.value?.names);
 }
 function select(key:Section,name=''){
   const layer=layers.value.find(l=>l.key===key)!;
@@ -140,14 +148,19 @@ async function expand(){
 }
 const fullscreen=()=>expanded.value=document.fullscreenElement===root.value;
 const canExpand=document.fullscreenEnabled;
-async function action(kind:'open'|'edit'|'download'){
+async function action(kind:'open'|'edit'|'download',scope?:'all'|'one'){
   const key=selected.value;
   if(props.disabled||manual.value)return;
   if(expanded.value)await expand();
   if(signal.aborted)return;
   if(kind==='open')return emit('open');
   if(!key)return;
-  if(kind==='edit')emit('edit',key);
+  if(kind==='edit'){
+    const l=linked.value;
+    chooseScope(l&&scope ? {section:key,sha:props.sha,scope,component:l.component,path:[...l.path],
+      placements:l.placements,part:l.part,title:l.title,instance:l.instance} : undefined);
+    emit('edit',key);
+  }
   else emit('download',key);
 }
 onMounted(()=>{
@@ -211,7 +224,7 @@ onBeforeUnmount(()=>{
             <summary>Parts in {{l.label}}</summary>
             <div class="parts">
               <button v-for="(name,i) in l.names" :key="i" :aria-pressed="selected===l.key&&picked===name"
-                :title="name" @click="select(l.key,name)">{{name}}</button>
+                :class="{related:selected===l.key&&linked?.names.includes(name)}" :title="name" @click="select(l.key,name)">{{name}}</button>
             </div>
           </details>
         </div>
@@ -234,8 +247,14 @@ onBeforeUnmount(()=>{
     <div class="foot">
       <strong v-if="active">{{active.label}}</strong>
       <span v-else>Select a part or section to edit or download it.</span>
+      <LinkedPart v-if="active&&picked" :section="active.key" :sha="sha" :read="read" :picked="picked"
+        :names="shownIn(active.key)" @found="found"/>
       <div v-if="selected" class="actions">
-        <button class="accent" :disabled="disabled||manual" @click="action('edit')">Edit a copy</button>
+        <template v-if="linked">
+          <button class="accent" :disabled="disabled||manual" @click="action('edit','all')">Edit all {{linked.placements}}</button>
+          <button v-if="canSplit" :disabled="disabled||manual" @click="action('edit','one')">Make this one independent</button>
+        </template>
+        <button v-else class="accent" :disabled="disabled||manual" @click="action('edit')">Edit a copy</button>
         <button :disabled="disabled||manual" @click="action('download')">Download .sc</button>
       </div>
     </div>
@@ -275,6 +294,7 @@ summary,.notice {padding:6px 4px 6px 12px;color:#aebbce;font-size:12px;cursor:po
 .parts {max-height:160px;overflow:auto;padding:2px}
 .parts button {display:block;text-align:left;width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px;background:transparent;border-color:transparent}
 .parts button[aria-pressed=true] {color:#7af8dd;background:#263b42}
+.parts button.related:not([aria-pressed=true]) {color:#dcbcff}
 .tools {margin-top:8px}
 .viewport {flex:1;position:relative;min-width:0;min-height:clamp(228px,28vh,300px);background:#262b34}
 .stage {position:absolute;inset:0;touch-action:none}

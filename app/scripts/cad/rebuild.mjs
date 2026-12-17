@@ -3,6 +3,7 @@
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {CARIBOU_SECTIONS, sameGeometry} from './lib.mjs';
+import {independentPlacements} from './placements.mjs';
 import {pinnedOrNewer} from './solidcraft.mjs';
 const digest=s=>createHash('sha256').update(s).digest('hex');
 const fail=(message,status=422)=>{throw Object.assign(Error(message),{status})};
@@ -37,9 +38,10 @@ export function rebuildGate({token,read,fetchImpl=fetch,now=Date.now}) {
       if(base.sha!==sha||base.document===document)fail('Check the base revision and make an edit first.');
       sameGeometry(base.document,document);
       const a=JSON.parse(base.document),b=JSON.parse(document);
-      if(!isDeepStrictEqual(a.features[0],b.features[0]) ||
-          ['assembly','body_components','body_offsets','components','occurrences'].some(k=>!isDeepStrictEqual(a[k],b[k])))
+      if(!isDeepStrictEqual(a.features[0],b.features[0]))
         fail('Keep the original import, linked components and placements.');
+      // The same placements, or some made independent in the editor (placements.mjs).
+      try{independentPlacements(a,b);}catch(e){fail(e.message);}
       if(isDeepStrictEqual(a,b))fail('Make a design change before checking.');
       let res;
       try{

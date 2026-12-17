@@ -338,6 +338,106 @@ if (parent !== window && top === parent) {
         return result.get(name);
       };
     }
+    // Make this one independent: one placement of a shared part gets a definition of its own,
+    // inside the open section only. The host names the shared definition and one placement by
+    // their ids; both must be in the active section's own JSON. A fixed sequence runs, never a
+    // command from the host: create, copy, an offset correction if the copy needs it, delete.
+    // The copy must measure exactly like the placement it replaces, or everything is undone.
+    const invert=m=>{
+      const r=[m[0],m[4],m[8],0,m[1],m[5],m[9],0,m[2],m[6],m[10],0,0,0,0,1];
+      for(let i=0;i<3;i++)r[12+i]=-(r[i]*m[12]+r[4+i]*m[13]+r[8+i]*m[14]);
+      return r;
+    };
+    function sameSolid(a,b){
+      if(!a||!b||!a.bbox||!b.bbox)return false;
+      const size=Math.max(1,...[...a.bbox.min,...a.bbox.max].map(Math.abs));
+      const near=(x,y,tol)=>Number.isFinite(x)&&Number.isFinite(y)&&Math.abs(x-y)<=tol;
+      const vectors=(x,y)=>x.length===y.length&&x.every((v,i)=>near(v,y[i],1e-6*size));
+      return near(a.volume_mm3,b.volume_mm3,1e-9*Math.abs(a.volume_mm3)+1e-6)&&near(a.area_mm2,b.area_mm2,1e-9*a.area_mm2+1e-6)&&
+        vectors(a.center_of_mass,b.center_of_mass)&&vectors(a.bbox.min,b.bbox.min)&&vectors(a.bbox.max,b.bbox.max)&&
+        (!a.inertia_g_mm2||a.inertia_g_mm2.flat().every((v,i,all)=>near(v,b.inertia_g_mm2?.flat()[i],
+          1e-6*Math.max(1,...all.map(Math.abs)))));
+    }
+    let independence;
+    async function makeIndependent(args){
+      const start=await position(app);
+      if(context)assertTarget(start);
+      if(!original)throw Error('Open a published section first.');
+      const {component,path}=args||{};
+      if(!Number.isSafeInteger(component)||!Array.isArray(path)||!path.length||path.length>64||!path.every(Number.isSafeInteger))
+        throw Error('Choose one placement of a shared part.');
+      const exported=await app.request('document.export');
+      if(exported.document_id!==start.document_id)throw Error('The section changed. Try again.');
+      const doc=JSON.parse(exported.text), all=Array.isArray(doc.occurrences)?doc.occurrences:[];
+      const occurrences=new Map(all.map(o=>[o.id,o]));
+      const bodies=Object.keys(doc.body_components||{}).filter(n=>doc.body_components[n]===component).sort();
+      if(!bodies.length||all.some(o=>o.parent===component))throw Error('Only a part with its own bodies can be made independent.');
+      const paths=(c,depth=0)=>{
+        if(depth>64)throw Error('Assembly exceeds the review limit.');
+        return c===0?[[]]:all.filter(o=>o.component===c).flatMap(o=>paths(o.parent,depth+1).map(p=>[...p,o.id]));
+      };
+      const places=paths(component), label=p=>p.map(id=>occurrences.get(id).name).join('/');
+      const at=places.find(p=>p.length===path.length&&p.every((id,i)=>id===path[i]));
+      if(places.length<2)throw Error('This part is used in one place only.');
+      if(!at)throw Error('That placement is not in this section.');
+      // SolidCraft names each body plainly at one placement and adds the path at every other.
+      const shown=new Set((await app.inspect({timeline:false,bodies:'names'})).bodies.map(b=>typeof b==='string'?b:b?.name));
+      const named=p=>bodies.map(b=>b+' ('+label(p)+')');
+      const plain=places.filter(p=>!named(p).some(n=>shown.has(n)));
+      const names=named(at).every(n=>shown.has(n)) ? named(at) :
+        plain.length===1&&plain[0]===at&&bodies.every(b=>shown.has(b)) ? bodies : null;
+      if(!names)throw Error('Could not find the bodies of this placement.');
+      const r=occurrences.get(at.at(-1));
+      const main=bodies.reduce((a,b)=>b.length<a.length?b:a).replace(/ \[[^\]]*\]$/,'');
+      const name=(main+' ['+(/\[([^\]]+)\](?::\d+)?$/.exec(r.name)?.[1]||r.name)+']').slice(0,200);
+      const {checkpoint}=await app.execute('edit.checkpoint',{});
+      try{
+        const made=await app.execute('component.create',{name,parent:r.parent,activate:false});
+        const copied=await app.execute('component.copy_bodies',{bodies:names,component:made.component});
+        if(!Array.isArray(copied?.bodies)||copied.bodies.length!==bodies.length)throw Error('copy');
+        const where=[...at.slice(0,-1),made.occurrence];
+        const measure=(occurrence,p)=>app.execute('occurrence.properties',{occurrence,path:p}).then(x=>x.total);
+        const before=await measure(r.id,at);
+        if(!sameSolid(before,await measure(made.occurrence,where))){
+          // SolidCraft 0.66 leaves a body's STEP offset (body_offsets) off its copy. Put it
+          // back as seen from the world: W O W^-1, W being the placement's world transform.
+          const offsets=bodies.map(b=>doc.body_offsets?.[b]);
+          if(!offsets[0]||offsets.some(o=>JSON.stringify(o)!==JSON.stringify(offsets[0])))throw Error('offset');
+          let w=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
+          for(const id of at){
+            const t=column(occurrences.get(id).transform);
+            if(!t)throw Error('transform');
+            w=times(w,t);
+          }
+          const o=column(offsets[0]), m=o&&times(times(w,o),invert(w));
+          if(!m)throw Error('offset');
+          await app.execute('component.activate',{component:made.component});
+          await app.execute('solid.move',{bodies:copied.bodies,name:'Restore STEP offset',
+            matrix:[0,1,2].map(row=>[0,1,2,3].map(c=>m[c*4+row]))});
+          if(!sameSolid(before,await measure(made.occurrence,where)))throw Error('placement');
+        }
+        await app.execute('selection.delete',{occurrences:[r.id]});
+        // New features go to the independent part from here on.
+        await app.execute('component.activate',{component:made.component});
+        const end=await app.request('document.revision');
+        independence={checkpoint,document_id:end.document_id,revision:end.revision};
+        return {component:made.component,occurrence:made.occurrence,name,revision:end.revision};
+      }catch{
+        await app.execute('edit.restore_checkpoint',{checkpoint}).catch(()=>{});
+        throw Error('Could not make this placement independent. Nothing changed.');
+      }
+    }
+    // Back to SolidCraft's checkpoint from just before, and only before any other edit.
+    async function undoIndependent(){
+      const rev=await position(app);
+      if(context)assertTarget(rev);
+      const last=independence;
+      independence=undefined;
+      if(!last||rev.document_id!==last.document_id||rev.revision!==last.revision)
+        throw Error('Undo is available only right after Make this one independent.');
+      await app.execute('edit.restore_checkpoint',{checkpoint:last.checkpoint});
+      return await position(app);
+    }
     async function read(name) {
       let tolerance=0.05, reason='No mesh';
       for(let attempt=0;attempt<6;attempt++) {
@@ -544,6 +644,10 @@ if (parent !== window && top === parent) {
             result=await app.request('document.saved', {revision: args.revision});
             break;
           case 'inspect': result = await app.inspect({timeline:'summary', bodies:'names'}); break;
+          // Operations added after arrow.cad.v1. An older bridge answers 'Unknown CAD operation.'
+          case 'capabilities': result={operations:['independent','undoIndependent']}; break;
+          case 'independent': result=await makeIndependent(args); break;
+          case 'undoIndependent': result=await undoIndependent(); break;
           default: throw Error('Unknown CAD operation.');
         }
         port.postMessage({ id, result });

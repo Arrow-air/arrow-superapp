@@ -5,6 +5,8 @@ import { downloadDesktop } from './DesktopTransfer';
 import { airframeCache, sections, type AssemblyContext, type AssemblyViewSource } from './assembly';
 import { hasDisplay, rememberDisplay } from './CompareLoader';
 import { downloadJson, parseDesign } from './repository';
+import LinkedScope from './LinkedScope.vue';
+import { takeScope } from './linkedChoice';
 
 const props = defineProps<{
   stageOnly?: boolean;
@@ -28,6 +30,9 @@ const message = ref('');
 const syncing = ref(false);
 const outside=ref<''|'assembly'|'other'>('');
 const label=sections.find(s=>s.key===props.assembly?.name)?.label;
+// Edit all, or Make this one independent, as picked in the assembly view (LinkedScope.vue).
+const choice=props.practice||props.viewer ? undefined : takeScope(props.assembly?.name ?? props.name,props.assembly?.sha);
+const linked=ref<InstanceType<typeof LinkedScope>>();
 // Caribou sections start by importing a hashed STEP file, and SolidCraft marks
 // that first timeline step with a tolerance warning from the original export.
 function importsStep(text:string) {
@@ -259,6 +264,7 @@ async function save() {
     if (unchanged || (props.desktopBase && doc.text===props.text))
       throw Error('No finished changes yet. Finish your sketch or feature first.');
     if(doc.errors)throw Error('Resolve the feature errors before reviewing this design.');
+    if(linked.value && !linked.value.confirm(doc.text))return;
     await capture(doc.text,doc);
     await props.save(doc.text, message.value.trim());
     dirty.value = false;
@@ -324,6 +330,8 @@ onBeforeUnmount(() => {
       SolidCraft’s Finish Edit does not save an Arrow draft.
     </div>
     <div v-else-if="stepNote" class="exercise quiet">The ⚠ on the first timeline step is SolidCraft noting tolerances in the original STEP export. It doesn't change the model.</div>
+    <LinkedScope v-if="editable && !practice && !viewer" ref="linked" :choice="choice" :text="text" :active="ready && !outside"
+      :busy="busy" :origin="origin" :request="request" @busy="busy=$event" @proceed="save"/>
     <div v-if="practice" class="exercise">
       <b>Practice · 1 of 2</b> Set <strong>width</strong> to <strong>96 mm</strong>, press Enter and choose <strong>Review draft</strong>. The starting width is 80 mm.
     </div>

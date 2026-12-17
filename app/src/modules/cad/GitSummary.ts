@@ -1,6 +1,7 @@
 // Engineering change summary for one SolidCraft JSON design: what a reviewer should look at.
 // Reads the JSON only. It never evaluates geometry, so it says so wherever it is shown.
-// Plain erasable TypeScript, no imports: node --test loads it directly.
+// Plain erasable TypeScript; node --test loads it directly (imports name their .ts file).
+import { placementChanges, type PlacementChanges } from './LinkedParts.ts';
 
 export interface ParamChange { name: string; before: string | null; after: string | null }
 export interface FeatureRef { id: string; name: string; type: string }
@@ -12,6 +13,8 @@ export interface Summary {
   reordered: boolean;
   meta: { label: string; before: string; after: string }[];
   counts: { params: [number, number]; features: [number, number]; bytes: [number, number] };
+  // Sections with components only: placed bodies changed and unchanged, shared parts, independents.
+  placements?: PlacementChanges;
 }
 
 type Doc = { format: string; name?: unknown; units?: unknown; params: any[]; features: any[]; [key: string]: unknown };
@@ -60,10 +63,17 @@ export function summarize(before: string | null, after: string): Summary {
     meta.push({ label: key, before: text(b[key]), after: text(a[key]) });
   }
   const kind = !b ? 'new' : before === after ? 'unchanged' : 'modified';
-  return { kind, params: paramChanges, added, removed, modified, reordered, meta,
+  const placements = kind === 'modified' ? placementChanges(before, after) : undefined;
+  // A placement made independent changes these three; its own line says what happened.
+  const layout = placements?.independent.length ? ['assembly', 'components', 'occurrences'] : [];
+  return { kind, params: paramChanges, added, removed, modified, reordered, meta: meta.filter(m => !layout.includes(m.label)),
     counts: { params: [b?.params.length ?? 0, a.params.length], features: [b?.features.length ?? 0, a.features.length],
-      bytes: [before === null ? 0 : bytes(before), bytes(after)] } };
+      bytes: [before === null ? 0 : bytes(before), bytes(after)] },
+    placements };
 }
+
+// 'ST-MOUNT-004 BatGuide_v4_B'
+export const partLabel = (p: { part: string; title: string }) => [p.part, p.title].filter(Boolean).join(' ');
 
 export function headline(s: Summary) {
   if (s.kind === 'new') return 'New design · ' + s.counts.features[1] + ' features · ' + s.counts.params[1] + ' parameters';
@@ -85,6 +95,13 @@ export function markdown(s: Summary, at: { path: string; base: string }) {
   const lines = ['### Engineering change summary', '',
     '`' + at.path + '` · ' + (s.kind === 'new' ? 'new design' : 'modified') + ' · base `' + at.base.slice(0, 12) + '`', '',
     '**' + headline(s) + '**'];
+  const p = s.placements;
+  if (p) {
+    lines.push('', '**Placements:** ' + p.changed + ' changed · ' + p.unchanged + ' unchanged (' + p.total + ' placed bodies)');
+    for (const d of p.shared) lines.push('', 'This edit changes all ' + d.placements + ' placements of ' + cell(partLabel(d)) + '.');
+    for (const d of p.independent) lines.push('', 'Made independent: ' + cell(partLabel(d)) + ' at ' + cell(d.instance) +
+      ' now has its own definition. The other placements keep the shared one.');
+  }
   if (s.params.length) {
     lines.push('', '| Parameter | Before | After |', '| --- | --- | --- |');
     for (const p of s.params.slice(0, 40)) lines.push('| ' + plain(p.name) + ' | ' + cell(p.before) + ' | ' + cell(p.after) + ' |');

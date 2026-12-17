@@ -69,6 +69,8 @@ jobs:
         run: python3 -I app/scripts/cad/check/test_gate.py
       - name: Which sections a pull request must contain
         run: python3 -I app/scripts/cad/check/test_ci.py
+      - name: Linked parts, the layout rule (Make this one independent and nothing else)
+        run: python3 -I app/scripts/cad/check/test_linked.py
 
   upgrade-gate:
     name: SolidCraft upgrade gate

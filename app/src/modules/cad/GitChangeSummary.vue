@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { headline, summarize } from './GitSummary';
+import { headline, partLabel, summarize } from './GitSummary';
 
 const props = defineProps<{ before: string | null; after: string }>();
 const summary = computed(() => { try { return summarize(props.before, props.after); } catch { return null; } });
@@ -11,6 +11,16 @@ const feature = (f: { name: string; type: string; id: string }) => f.name + ' ·
   <article class="box summary" v-if="summary" aria-label="Engineering change summary">
     <h3>Engineering change summary</h3>
     <p class="headline">{{ headline(summary) }}</p>
+    <template v-if="summary.placements">
+      <p class="placements"><strong>Placements:</strong> {{ summary.placements.changed }} changed ·
+        {{ summary.placements.unchanged }} unchanged <span class="muted">({{ summary.placements.total }} placed bodies)</span></p>
+      <ul v-if="summary.placements.shared.length || summary.placements.independent.length" class="features">
+        <li v-for="d in summary.placements.shared" :key="'s' + d.component"><span class="tag mod">Shared</span>This edit changes all
+          {{ d.placements }} placements of {{ partLabel(d) }}.</li>
+        <li v-for="d in summary.placements.independent" :key="'i' + d.component"><span class="tag add">Independent</span>{{ partLabel(d) }}
+          at {{ d.instance }} now has its own definition. The other placements keep the shared one.</li>
+      </ul>
+    </template>
     <p class="muted">Parameters {{ summary.counts.params[0] }} → {{ summary.counts.params[1] }} · features
       {{ summary.counts.features[0] }} → {{ summary.counts.features[1] }} ·
       {{ Math.round(summary.counts.bytes[0] / 1024) }} → {{ Math.round(summary.counts.bytes[1] / 1024) }} KiB of JSON</p>

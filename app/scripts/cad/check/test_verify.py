@@ -1,9 +1,31 @@
 """Offline checks with CAD_STORE and CARIBOU_ROOT set."""
 from pathlib import Path
 import json
+import math
 import os
+import subprocess
+import tempfile
 import unittest
+import zipfile
 import verify
+
+FIXTURES = Path(__file__).resolve().parent.parent / "test" / "fixtures" / "caribou-pt15"
+
+
+def column(t):
+    """A stored transform (one list per column) as row-major 4x4."""
+    return [[t[c][r] for c in range(4)] for r in range(4)]
+
+
+def times(a, b):
+    return [[sum(a[r][k] * b[k][c] for k in range(4)) for c in range(4)] for r in range(4)]
+
+
+def inverse(m):
+    """Of a rigid transform."""
+    rt = [[m[c][r] for c in range(3)] for r in range(3)]
+    t = [-sum(rt[r][k] * m[k][3] for k in range(3)) for r in range(3)]
+    return [rt[0] + [t[0]], rt[1] + [t[1]], rt[2] + [t[2]], [0, 0, 0, 1]]
 
 
 class RebuildTest(unittest.TestCase):
@@ -25,6 +47,77 @@ class RebuildTest(unittest.TestCase):
         for key, value in [("occurrences", []), ("links", ["unapproved"]), ("units", "in")]:
             changed = json.dumps({**json.loads(raw), key: value}).encode()
             self.assertRaises(ValueError, verify.rebuild, Path("/absent"), "frame", changed, raw)
+
+    def test_linked_drafts(self):
+        # Edit all and Make this one independent, made with the CLI on the published section.
+        base = (FIXTURES / "mounts-and-guides.json").read_bytes()
+        for name in ("mounts-edit-all.json", "mounts-independent.json"):
+            report = verify.rebuild(Path(os.environ["CAD_STORE"]), "mounts-and-guides", (FIXTURES / name).read_bytes(), base)
+            self.assertEqual(report["bodies"], 20)
+
+    def test_make_independent_with_the_pinned_cli(self):
+        """The editor's Make this one independent, run by the pinned SolidCraft on Caribou main.
+
+        The checker must accept the result and every body must stay exactly where it was. A
+        SolidCraft release that saves the copy differently fails here, on its upgrade PR.
+        """
+        store, name = Path(os.environ["CAD_STORE"]), "mounts-and-guides"
+        raw = self.source(name)
+        doc = json.loads(raw)
+        occurrence = {o["id"]: o for o in doc["occurrences"]}
+        r = next(o for o in doc["occurrences"] if o["name"].endswith("[BatGuide_LB_P]:1"))
+        path = [r["id"]]
+        while occurrence[path[0]]["parent"]:
+            path.insert(0, next(o["id"] for o in doc["occurrences"] if o["component"] == occurrence[path[0]]["parent"]))
+        label = "/".join(occurrence[i]["name"] for i in path)
+        guides = sorted(n for n, c in doc["body_components"].items() if c == r["component"])
+        key, size = verify.SECTIONS[name]
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+
+            def run(steps, save=None, text=raw):
+                with zipfile.ZipFile(work / "in.sc", "w") as z:
+                    z.writestr("document.json", text)
+                    z.writestr("blobs/" + key + ".step", (store / key).read_bytes())
+                    z.writestr("container.json", '{"format":"solidcraft-container/1"}')
+                (work / "steps.json").write_text(json.dumps(steps))
+                args = [store / "solidcraft-cli", "run", work / "steps.json", "--in", work / "in.sc", "--results"]
+                out = subprocess.run(args + (["--save", save] if save else []), capture_output=True, text=True, check=True)
+                return json.loads(out.stdout)
+
+            def report(text):
+                with zipfile.ZipFile(work / "eval.sc", "w") as z:
+                    z.writestr("document.json", text)
+                    z.writestr("blobs/" + key + ".step", (store / key).read_bytes())
+                    z.writestr("container.json", '{"format":"solidcraft-container/1"}')
+                subprocess.run([store / "solidcraft-cli", "eval", work / "eval.sc", "--quiet", "--json-out", work / "r.json"], check=True)
+                return sorted(json.dumps([round(b[k], 6) for k in ("volume_mm3", "area_mm2")] + [round(x, 6) for x in b["center_of_mass"]])
+                              for b in json.loads((work / "r.json").read_bytes())["bodies"])
+
+            copy = [{"command": "component.create", "params": {"name": "Independent guide", "parent": r["parent"], "activate": False}},
+                    {"command": "component.copy_bodies", "params": {
+                        "bodies": [g + " (" + label + ")" for g in guides], "component": "Independent guide"}}]
+            measure = [{"command": "occurrence.properties", "params": {"occurrence": r["id"], "path": path}},
+                       {"command": "occurrence.properties", "params": {"occurrence": "Independent guide:1"}}]
+            results = run(copy + measure)
+            copies = results[1]["bodies"]
+            a, b = results[-2]["total"], results[-1]["total"]
+            fix = []
+            if not all(math.isclose(x, y, abs_tol=1e-6) for x, y in zip(a["center_of_mass"], b["center_of_mass"])):
+                # SolidCraft 0.66 leaves body_offsets off a copy, as the bridge corrects it.
+                w = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
+                for i in path:
+                    w = times(w, column(occurrence[i]["transform"]))
+                m = times(times(w, column(doc["body_offsets"][guides[0]])), inverse(w))
+                fix = [{"command": "component.activate", "params": {"component": "Independent guide"}},
+                       {"command": "solid.move", "params": {"bodies": copies, "name": "Restore STEP offset", "matrix": m[:3]}}]
+            delete = [{"command": "selection.delete", "params": {"occurrences": [r["id"]]}}]
+            run(copy + fix + delete, save=work / "out.sc")
+            with zipfile.ZipFile(work / "out.sc") as z:
+                draft = z.read("document.json")
+            self.assertEqual(verify.independent_placements(doc, json.loads(draft))[0][0], r["id"])
+            self.assertEqual(verify.rebuild(store, name, draft, raw)["bodies"], 20)
+            self.assertEqual(report(draft), report(raw), "a body moved")
 
     def test_failed_feature(self):
         name = "mounts-and-guides"
