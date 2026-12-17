@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // One editing session in the SolidCraft dialog: the header with what is happening and how long it
-// usually takes, the parameters, linked-part choices and Review draft. The editor itself (iframe,
-// bridge connection) belongs to the page's EditorEngine and stays running after this closes; this
-// session only takes it over (EditorDock places this content around the editor).
+// usually takes, the parameters, linked-part choices, linked sketches and Review draft. The editor
+// itself (iframe, bridge connection) belongs to the page's EditorEngine and stays running after this
+// closes; this session only takes it over (EditorDock places this content around the editor).
 import { computed, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
 import { downloadDesktop, importDesktop, nativeFile } from './DesktopTransfer';
@@ -10,6 +10,7 @@ import { airframeCache, fullHash, isDetail, sections, type AssemblyContext, type
 import { hasDisplay, rememberDisplay } from './CompareLoader';
 import { downloadJson, parseDesign } from './repository';
 import LinkedScope from './LinkedScope.vue';
+import SketchLinks from './SketchLinks.vue';
 import { takeScope } from './linkedChoice';
 import { sessionKey, type EditorEngine, type Lease, type OpenSpec } from './editorEngine';
 import { sectionSession } from './editorSessions';
@@ -40,6 +41,7 @@ const label = sections.find(s => s.key === props.assembly?.name)?.label;
 // Edit all, or Make this one independent, as picked in the assembly view (LinkedScope.vue).
 const choice = props.practice || props.viewer ? undefined : takeScope(props.assembly?.name ?? props.name, props.assembly?.sha);
 const linked = ref<InstanceType<typeof LinkedScope>>();
+const sketchLinks = ref<InstanceType<typeof SketchLinks>>();
 
 const status = ref('');
 const error = ref('');
@@ -371,6 +373,8 @@ async function save() {
     if (unchanged || (props.desktopBase && doc.text === props.text))
       throw Error('No finished changes yet. Finish your sketch or feature first.');
     if (doc.errors) throw Error('Resolve the feature errors before reviewing this design.');
+    // A Caribou section (hashed STEP import) goes to Arrow's checker, which refuses linked sketches.
+    if (sketchLinks.value && importsStep(doc.text) && !sketchLinks.value.confirm(doc.text)) return;
     if (linked.value && !linked.value.confirm(doc.text)) return;
     await capture(doc.text, doc);
     await props.save(doc.text, message.value.trim());
@@ -462,6 +466,8 @@ onBeforeUnmount(() => {
     <div v-if="!native && !outside && stepNote" class="note quiet">The ⚠ on the first timeline step is SolidCraft noting tolerances in the original STEP export. It doesn't change the model.</div>
     <LinkedScope v-if="editable && !practice && !viewer && !detail" ref="linked" :choice="choice" :text="text" :active="ready && !outside"
       :busy="busy" :origin="origin" :request="request" @busy="busy = $event" @proceed="save" />
+    <SketchLinks v-if="editable && !practice && !viewer && !detail" ref="sketchLinks" :active="ready && !outside" :busy="busy"
+      :can-convert="() => engine.supports('unlinkSketches')" :request="request" @busy="busy = $event" @proceed="save" />
     <div v-if="practice" class="note">
       <b>Practice · 1 of 2</b> Set <strong>width</strong> to <strong>96 mm</strong>, press Enter and choose <strong>Review draft</strong>. The starting width is 80 mm.
     </div>

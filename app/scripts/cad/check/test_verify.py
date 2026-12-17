@@ -68,6 +68,20 @@ class RebuildTest(unittest.TestCase):
             report = verify.rebuild(Path(os.environ["CAD_STORE"]), "mounts-and-guides", (FIXTURES / name).read_bytes(), base)
             self.assertEqual(report["bodies"], 20)
 
+    def test_linked_sketch(self):
+        """A sketch on a face with the face's edges projected into it (the editor's default before
+        this check) is refused. After Break Link, as Review draft converts it, the same cut rebuilds.
+        The app finds the same links first (design-links.mjs, test/design-links.test.mjs)."""
+        store = Path(os.environ["CAD_STORE"])
+        base = (FIXTURES / "mounts-and-guides.json").read_bytes()
+        with self.assertRaisesRegex(ValueError, "^External references are not supported.$"):
+            verify.rebuild(store, "mounts-and-guides", (FIXTURES / "mounts-cut-linked.json").read_bytes(), base)
+        report = verify.rebuild(store, "mounts-and-guides", (FIXTURES / "mounts-cut-unlinked.json").read_bytes(), base)
+        self.assertEqual((report["bodies"], report["features"]), (20, 3))
+        # The cable path through each of the six battery guides: 3,107.246 mm3 apiece.
+        before = verify.rebuild(store, "mounts-and-guides", base, base)["volume_mm3"]
+        self.assertAlmostEqual(before - report["volume_mm3"], 6 * 3107.246, places=2)
+
     def test_make_independent_with_the_pinned_cli(self):
         """The editor's Make this one independent, run by the pinned SolidCraft on Caribou main.
 

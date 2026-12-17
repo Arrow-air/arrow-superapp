@@ -175,6 +175,11 @@ export class EditorEngine {
     return this.operations.includes('reset');
   }
 
+  // Whether the connected bridge has an operation added after arrow.cad.v1 (its 'capabilities').
+  supports(operation: string) {
+    return this.operations.includes(operation);
+  }
+
   // When the open in flight started, for the session's progress text (background opens count).
   openingSince(key: string): number | undefined {
     return this.opening?.key === key ? this.opening.since : undefined;
