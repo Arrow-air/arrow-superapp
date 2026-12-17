@@ -45,7 +45,7 @@ const connectToPublish = computed(() => !props.draftOnly && !!props.auth?.config
       <small v-if="saved === 'saved' && storeNote" class="warn" role="status">{{ storeNote }}</small>
     </div>
     <h2 ref="heading" tabindex="-1">{{ label }}</h2>
-    <p v-if="!draftOnly && auth?.dual" class="next">Check the 3D comparison and the change summary below, then propose the change.</p>
+    <p v-if="!draftOnly && auth?.dual" class="next">Check both revisions and the change summary below, then propose the change.</p>
     <p v-if="transfer || desktopHint" role="status">{{ transfer || desktopHint }}</p>
     <p v-if="desktopError" class="error" role="alert">{{ desktopError }}</p>
     <code>{{ location }}</code>

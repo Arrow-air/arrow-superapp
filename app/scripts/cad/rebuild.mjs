@@ -47,7 +47,7 @@ export function rebuildGate({token,read,fetchImpl=fetch,now=Date.now}) {
       try{
         res=await fetchImpl('https://cad-check.arrowair.com/rebuild/'+name,{
           method:'POST',redirect:'error',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-          body:document,signal:AbortSignal.timeout(65000)
+          body:document,signal:AbortSignal.timeout(name==='power'?190000:65000)
         });
       }catch{fail('Geometry check unavailable. Nothing was published.',503)}
       if(res.status===422){
@@ -58,7 +58,7 @@ export function rebuildGate({token,read,fetchImpl=fetch,now=Date.now}) {
       const r=await res.json().catch(()=>null);
       // The checker runs the pinned SolidCraft, or the next one while a daily upgrade rolls out.
       if(!r||!pinnedOrNewer(r.version)||r.section!==name||r.sha256!==digest(document)||
-         r.features!==b.features.length||!Number.isSafeInteger(r.bodies)||r.bodies<1||r.bodies>512||
+         r.features!==b.features.length||!Number.isSafeInteger(r.bodies)||r.bodies<1||r.bodies>(b.features[0].records_blob?16384:512)||
          !(Number.isFinite(r.volume_mm3)&&r.volume_mm3>0)||!Number.isSafeInteger(r.warnings)||r.warnings<0)
         fail('The check result did not match your draft. Nothing was published.',502);
       const result={version:r.version,sha256:r.sha256,features:r.features,bodies:r.bodies,

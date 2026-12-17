@@ -60,7 +60,7 @@ export interface EngineOptions {
 
 // How long one bridge request may take before the editor counts as stuck.
 function timeoutFor(method: string): number {
-  if (['assembly', 'viewAssembly'].includes(method)) return 360000;
+  if (['assembly', 'viewAssembly', 'native'].includes(method)) return 360000;
   if (['import', 'resume', 'export', 'downloadAssembly', 'reset'].includes(method)) return 180000;
   return 45000;
 }

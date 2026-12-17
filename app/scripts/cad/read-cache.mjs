@@ -5,16 +5,32 @@ const pins = new Map([
   ['mounts-and-guides','4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106'],
   ['landing-gear','83b2e96486040ffd8e614f7e18fb79b7eedbb3fd4af8d57b7194c065bbc40d2f']
 ]);
+// A native record is paired with SolidCraft's empty STEP, never an
+// arbitrary external source or a different section's record.
+const records=new Map([
+  ['propulsion','502185dc449322b73944ef4c9524c5d4c19bd09ff607f33320ab4e85e83e0906'],
+  ['power','2b4fac92c3705147bbe4e0805e7a0ce5e71f826cce92e63e53ae639a4365253b'],
+  ['avionics','facb04c3069a55eccbf6968c662e3b11ad17a377e8bad3c83af81495c2673d1c'],
+  ['sensors','fd1f5f5075a3907c20873aba288f022b824ce56a77716472436d334cf885bbdf'],
+  ['harness','68602eb1b75449730fa102aaf5fa1e0b93bc9983982b0294b66a57531d05dc7a'],
+  ['fasteners','8030edef86f60e10817a89df3b45a1d6924943dff43e97cdbe84ed60edda22f6'],
+  ['longshot','640e92867d07f97334a30c252ec946ed383e3d64fd2d58ae2e2a6ec2b139ba85'],
+]);
+const empty='blobs/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.step';
 function verify(name,document) {
   const imports=JSON.parse(document).features.filter(f=>f.type==='import');
-  if(!pins.has(name) || imports.length!==1 || imports[0].step_blob!=='blobs/'+pins.get(name)+'.step')
+  const [first]=imports;
+  if(imports.length!==1 || (records.has(name)
+      ? first.step_blob!==empty || first.records_blob!=='blobs/'+records.get(name)+'.records' ||
+        first.step!=='' || first.records!=null || !Array.isArray(first.link_faces)
+      : !pins.has(name) || first.step_blob!=='blobs/'+pins.get(name)+'.step' || first.records_blob!==undefined))
     throw Error('Unrecognized section. Review it on GitHub.');
 }
 
 export function publicReads(call,{includeFrame=false,now=Date.now}={}) {
   const pending=new Map(), documents=new Map();
   let latest, retryAt=0, count=0, start=now();
-  const allowed=name=>pins.has(name) && (includeFrame || name==='mounts-and-guides');
+  const allowed=name=>name==='mounts-and-guides' || (includeFrame && (pins.has(name)||records.has(name)));
   function once(key,work){
     if(!pending.has(key)){
       const job=Promise.resolve().then(work).finally(()=>pending.delete(key));
@@ -38,7 +54,7 @@ export function publicReads(call,{includeFrame=false,now=Date.now}={}) {
       if(r.sha!==sha)throw Error('Revision mismatch.');
       verify(name,r.document);
       documents.set(key,r);
-      while(documents.size>8)documents.delete(documents.keys().next().value);
+      while(documents.size>pins.size+records.size)documents.delete(documents.keys().next().value);
       return r;
     });
   }
@@ -53,7 +69,7 @@ export function publicReads(call,{includeFrame=false,now=Date.now}={}) {
     try{
       const list=await call('list',{project:'caribou'});
       const designs=list.designs.filter(d=>allowed(d.name));
-      // Old commits have no landing gear. Never mix sections from different commits.
+      // Old commits may have just the frame and mounts. Never mix sections from different commits.
       const names=new Set(designs.map(d=>d.name));
       if(names.size!==designs.length || !names.has('mounts-and-guides') || (includeFrame && !names.has('frame')))
         throw Error('Incomplete snapshot.');

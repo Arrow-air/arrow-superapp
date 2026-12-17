@@ -2,12 +2,12 @@ type Result = {name:string; before:string; document:string};
 type Read = (name:string)=>Promise<string>;
 
 // The worker's lifetime bounds both an untrusted archive and a stalled storage fetch.
-function transfer(input:{file:File}|{name:string;text:string}, read?:Read) {
+function transfer(input:{aircraft:true}|{file:File}|{name:string;text:string}, read?:Read) {
   const worker=new Worker(new URL('./DesktopWorker.ts',import.meta.url),{type:'module'});
   let timeout:number;
   return new Promise<Blob|Result>((resolve,reject)=>{
     let name='',before='';
-    timeout=window.setTimeout(()=>reject(Error('Transfer timed out. Your file is unchanged. Please try again.')),90000);
+    timeout=window.setTimeout(()=>reject(Error('Transfer timed out. Your file is unchanged. Please try again.')),180000);
     worker.onerror=e=>{e.preventDefault();reject(Error('Transfer failed. Keep your file and try again.'));};
     worker.onmessage=async({data})=>{
       if(data.error)return reject(Error(data.error));
@@ -23,6 +23,12 @@ function transfer(input:{file:File}|{name:string;text:string}, read?:Read) {
     };
     worker.postMessage(input);
   }).finally(()=>{clearTimeout(timeout);worker.terminate();});
+}
+
+export async function nativeFile(section?:{name:string;text:string}){
+  const file=await transfer(section??{aircraft:true});
+  if(!(file instanceof Blob))throw Error('Could not prepare the design.');
+  return file;
 }
 
 export async function downloadDesktop(name:string,text:string,base:string) {

@@ -329,7 +329,7 @@ if (parent !== window && top === parent) {
     } catch { /* The loader page isn't there yet. */ }
   }
   const timer = setInterval(() => {
-    const app = frame.contentWindow.solidcraft;
+    let app = frame.contentWindow.solidcraft;
     if (!app) return reportLoading();
     if (port) return;
     clearInterval(timer);
@@ -656,6 +656,53 @@ if (parent !== window && top === parent) {
       try {
         let result;
         switch (method) {
+          case 'native': {
+            // No general-purpose URL, file path or command from the host.
+            const expected={"propulsion":"02_Propulsion","power":"03_Power","avionics":"04_Avionics_CMAIN","sensors":"05_Sensors","harness":"08_Harness","fasteners":"09_Fasteners","longshot":"10_Longshot"};
+            const whole=args.section==='aircraft';
+            if(context || typeof args.section!=='string' || (!whole&&!Object.hasOwn(expected,args.section)) || !(args.file instanceof Blob) ||
+               args.file.size<100 || args.file.size>104857600)throw Error('Invalid aircraft file.');
+            const previous=app;
+            window.takeArrowFile=()=>{
+              delete window.takeArrowFile;
+              return args.file;
+            };
+            // The stock workspace has File > Download design. Embedded mode
+            // does not; exporting the entire assembly as text can exhaust WASM.
+            const filename=whole?'Caribou-PT15-Work':'Caribou-PT15-'+args.section;
+            frame.src='/?webgl&open=/'+filename+'.sc';
+            const until=Date.now()+300000;
+            try{
+              let next;
+              while(Date.now()<until){
+                await new Promise(resolve=>setTimeout(resolve,350));
+                const current=frame.contentWindow.solidcraft;
+                if(!current || current===previous)continue;
+                if(next!==current){
+                  next=current;
+                  await next.execute('view.graphics_preset',{preset:'performance'});
+                  await next.execute('view.visual_style',{style:'shaded'});
+                }
+                const active=(await next.execute('document.list',{})).documents.find(d=>d.active);
+                if(!active || active.name==='Untitled')continue;
+                const state=await next.inspect({timeline:'summary',bodies:'names'});
+                if(!state.bodies.length)continue;
+                const names=whole?['01_Frame','06_Mounts_and_guides','07_Landing_gear',...Object.values(expected)]:[expected[args.section]];
+                if(names.some((n,i)=>state.timeline[i]?.name!==n) ||
+                  (whole&&(state.bodies.length!==22742||state.timeline.length!==10)))
+                  throw Error('Unexpected aircraft geometry.');
+                const rev=await next.request('document.revision');
+                if(rev.document_id!==active.document_id)continue;
+                app=next;
+                context=whole?{root:rev.document_id,viewer:true,internal:true}:{child:rev.document_id,label:args.section};
+                await app.execute('view.fit',{});
+                result={...rev,location:whole?'assembly':'section',internal:whole,errors:state.timeline.filter(f=>f.error).length};
+                break;
+              }
+              if(!result)throw Error('SolidCraft could not open the design. Try a single section or download the desktop file.');
+            }finally{delete window.takeArrowFile;}
+            break;
+          }
           case 'viewAssembly':
             result=await viewAssembly(app,args.items,loading=>port.postMessage({id,loading}),cached);
             break;
