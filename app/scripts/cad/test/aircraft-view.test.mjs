@@ -1,31 +1,51 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 import {sections} from '../../../src/modules/cad/assembly.ts';
-import {aircraftParts, aircraftSections, defaultShown, hiddenOccurrences, shownParts, validShown}
+import {releases} from '../../../src/modules/cad/releases.ts';
+import {aircraftParts, aircraftSections, aircraftView, defaultShown, hiddenOccurrences, shownParts, validShown}
   from '../../../src/modules/cad/aircraftView.ts';
 
 const bridge = readFileSync(new URL('../../../cad-editor/bridge.html', import.meta.url), 'utf8');
-const literal = name => {
-  const m = new RegExp('const ' + name + '=([\\[{][^;]*);').exec(bridge);
-  assert.ok(m, 'bridge.html has no ' + name);
-  return JSON.parse(m[1].replace(/\s+/g, '').replace(/([{,])'?([a-z-]+)'?:/g, '$1"$2":'));
+// The bridge's own tables, as it runs them.
+const tables = () => {
+  const start = bridge.indexOf('const aircraftSections='), end = bridge.indexOf('function sectionList');
+  assert.ok(start > 0 && end > start, 'bridge.html has no aircraft tables');
+  const {aircraftSections: placements, aircraftDetails} =
+    runInNewContext(bridge.slice(start, end) + ';({aircraftSections,aircraftDetails})', {Map});
+  // Plain objects of this realm, for deepEqual.
+  return {aircraftSections: JSON.parse(JSON.stringify(placements)),
+    aircraftDetails: new Map(JSON.parse(JSON.stringify([...aircraftDetails])))};
 };
+const OLD = 'd6b85169ed3b3230012ad8705862fff5f37db8cb23ec5bb912ff138e3a4e5819';
+const NEW = '75aab957b69cd4ed6b333f31ec34f9d86c1812713623c168615ce31038a7d559';
 
-test('the bridge and the app name the same placements of the release', () => {
-  const placements = literal('aircraftSections'), detail = literal('aircraftDetail');
+test('the bridge and the app name the same placements of each release', () => {
+  const {aircraftSections: placements, aircraftDetails} = tables();
   assert.deepEqual(Object.keys(placements), sections.map(s => s.key));
-  for (const s of aircraftSections) assert.equal(placements[s.key], s.occurrence, s.key);
-  assert.deepEqual(detail, aircraftSections.flatMap(s => s.detail ?? []));
-  for (const s of aircraftSections) for (const p of s.detail ?? []) assert.equal(p[0], s.occurrence);
+  assert.deepEqual([...aircraftDetails.keys()].sort(), releases.map(r => r.parts).sort());
+  for (const release of releases) {
+    const view = aircraftView(release.hash);
+    assert.equal(view.parts, release.parts, release.hash);
+    for (const s of view.sections) assert.equal(placements[s.key], s.occurrence, s.key);
+    assert.deepEqual(aircraftDetails.get(release.parts), view.sections.flatMap(s => s.detail ?? []));
+    for (const s of view.sections) for (const p of s.detail ?? []) assert.equal(p[0], s.occurrence);
+    assert.deepEqual(view.sections.map(s => s.key), aircraftSections.map(s => s.key));
+  }
 });
 
 test('every part is in one section; the parts shown add up', () => {
   const all = aircraftSections.map(s => s.key);
   assert.deepEqual(all, sections.map(s => s.key));
-  // Hidden PCB components: Power 14,526 of 14,555, Avionics 2,558 of 2,818 (#70's working copy).
-  assert.equal(shownParts(all) + 14526 + 2558, aircraftParts);
-  assert.equal(shownParts([]), 0);
+  // Hidden PCB components: Power 14,526 (of 14,555 on 16 Dec, of 14,556 from 17 Dec), Avionics 2,558 of 2,818.
+  for (const hash of [OLD, NEW]) {
+    assert.equal(shownParts(all, hash) + 14526 + 2558, aircraftParts(hash), hash);
+    assert.equal(shownParts([], hash), 0);
+  }
+  assert.equal(aircraftParts(OLD), 22742);
+  assert.equal(aircraftParts(NEW), 22678);
+  assert.equal(aircraftParts(), 22678, 'the newest release by default');
 });
 
 test("#70's working copy is one of the choices: every section but Fasteners, PCB detail hidden", () => {
@@ -34,8 +54,8 @@ test("#70's working copy is one of the choices: every section but Fasteners, PCB
     [591,701,702,703,1912,1913],[591,701,702,703,1912,1924],[591,701,702,703,2214,2215],[591,701,702,703,2214,2226],
     [2522,3686,3687,3688,3689],[2522,3686,3687,3688,3693],[2522,3686,3687,3688,4477],[2522,3686,3687,3688,4950,4951],[6627]];
   const shown = validShown(sections.map(s => s.key).filter(k => k !== 'fasteners'));
-  assert.deepEqual(hiddenOccurrences(shown).sort(), before.sort());
-  assert.equal(shownParts(shown), 4370);
+  assert.deepEqual(hiddenOccurrences(shown, OLD).sort(), before.sort());
+  assert.equal(shownParts(shown, OLD), 4370);
 });
 
 test('the editor opens with the light sections; the rest stay hidden as whole placements', () => {

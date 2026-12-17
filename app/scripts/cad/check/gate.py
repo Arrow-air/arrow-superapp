@@ -234,7 +234,7 @@ def fetch_object(digest, objects):
     if path.is_file() and file_sha256(path) == digest:
         return path
     objects.mkdir(parents=True, exist_ok=True)
-    if digest == verify.EMPTY or digest in {item[0] for item in verify.DETAILS.values()}:
+    if digest == verify.EMPTY or any(digest in records for records in verify.DETAILS.values()):
         verify.records(objects)
         return path
     partial = objects / (digest + ".part")

@@ -1,7 +1,18 @@
-import details from './details.json' with { type: 'json' };
+import { releaseByHash, releases, type Release } from './releases.ts';
 
-export const fullHash='d6b85169ed3b3230012ad8705862fff5f37db8cb23ec5bb912ff138e3a4e5819';
-export const aircraftDownload='https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-assemblies-v1/sha256/'+fullHash+'?download=Caribou-PT15-Full.sc';
+// Section labels and keys are the same in every release (releases.ts).
+const details = releases[0].details;
+/** The newest complete release; a Git revision may still use an older one (isFullRelease). */
+export const fullHash = releases[releases.length - 1].hash;
+export const isFullRelease = (hash: string) => releases.some(r => r.hash === hash);
+/** The desktop download of a complete release: the one a revision uses, else the newest. */
+export function aircraftDownload(hash: string = fullHash) {
+  const r = releaseByHash(hash) ?? releases[releases.length - 1];
+  return 'https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-assemblies-v1/sha256/' + r.hash +
+    '?download=Caribou-PT15-Full.sc';
+}
+export const aircraftMegabytes = (hash: string = fullHash) =>
+  Math.round(((releaseByHash(hash) ?? releases[releases.length - 1]).bytes) / 1e6);
 export function isDetail(name:string):name is keyof typeof details {
   return Object.hasOwn(details,name);
 }
@@ -34,24 +45,33 @@ const originalSources = [
   {name:'frame',src:'ae69890358226f229e6f0bad74a54d03234dde5981e9649f73dc29093701f11c'},
   {name:'mounts-and-guides',src:'0b6a72255ca5b104e1a5ddeeeed010aee750ec95b1f8c29267d7ace3610c3bd3'},
 ];
-const withGear = [...originalSources,
-  {name:'landing-gear',src:'8ad0e7f832d3c2632974f7d7cd8238835d851a85f0ad886bf9170fd53d9fac2a'},
-];
-const fullSources = [...withGear,...Object.entries(details).map(([name,{src}])=>({name,src}))];
+const airframeSources = (r: Release) =>
+  (['frame', 'mounts-and-guides', 'landing-gear'] as const).map(name => ({ name, src: r.airframe[name].src }));
+const fullSources = (r: Release) =>
+  [...airframeSources(r), ...Object.entries(r.details).map(([name, { src }]) => ({ name, src }))];
 async function hash(buffer:ArrayBuffer){
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buffer)),b=>b.toString(16).padStart(2,'0')).join('');
 }
 // This SolidCraft cache is for this exact pair, not every revision with the
 // same STEP blobs. Never pass user input, a draft hash or a PR URL to the editor.
 const airframeHash='d31dddf584d27dd0b6f6d61eb92e98020679c3ff75799929f921598c69392f67';
+// The cached document for exactly these Git sources: the 83-body pair, a release's three-section
+// airframe or a complete release (releases.ts). '' for anything else, which opens section by section.
 export async function airframeCache(items:{key:string;text:string}[]){
-  const sources=items.length===originalSources.length ? originalSources :
-    items.length===fullSources.length ? fullSources : withGear;
-  if(items.length!==sources.length || !globalThis.crypto?.subtle)return '';
-  for(const pin of sources){
-    const item=items.find(i=>i.key===pin.name);
-    if(!item || await hash(new TextEncoder().encode(item.text).buffer)!==pin.src)return '';
+  if(!globalThis.crypto?.subtle)return '';
+  const choices: [{name:string;src:string}[], string][] = [[originalSources, airframeHash]];
+  for (const r of releases) choices.push([airframeSources(r), r.airframeCache.hash], [fullSources(r), r.hash]);
+  const hashes = new Map<string,string>();
+  for (const [sources, cache] of choices) {
+    if (items.length !== sources.length) continue;
+    let all = true;
+    for (const pin of sources) {
+      const item = items.find(i => i.key === pin.name);
+      if (!item) { all = false; break; }
+      if (!hashes.has(item.key)) hashes.set(item.key, await hash(new TextEncoder().encode(item.text).buffer));
+      if (hashes.get(item.key) !== pin.src) { all = false; break; }
+    }
+    if (all) return cache;
   }
-  if(sources===fullSources)return fullHash;
-  return sources===originalSources ? airframeHash : '81606ebb482f8c429a0f91a6a33cca0429c46189def4071bcdfa0206973bbed8';
+  return '';
 }

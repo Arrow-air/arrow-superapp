@@ -16,6 +16,8 @@ const airframeHash='d31dddf584d27dd0b6f6d61eb92e98020679c3ff75799929f921598c6939
 const releases=new Map([
   [airframeHash,6534759],
   ['81606ebb482f8c429a0f91a6a33cca0429c46189def4071bcdfa0206973bbed8',8489854],
+  // The 17 Dec baseline's airframe (Julius's STEP; app releases.ts)
+  ['170429d1f8744f9c8f1b77fab3201a5c2e60aeee2f8f9e554453ec052070e9b5',3931567],
 ]);
 const loaded=new Map();
 async function loadAirframe(hash=airframeHash){

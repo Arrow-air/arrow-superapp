@@ -6,7 +6,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
 import { downloadDesktop, importDesktop, nativeFile } from './DesktopTransfer';
-import { airframeCache, fullHash, isDetail, sections, type AssemblyContext, type AssemblyViewSource, type Section } from './assembly';
+import { aircraftMegabytes, airframeCache, isDetail, isFullRelease, sections, type AssemblyContext, type AssemblyViewSource, type Section } from './assembly';
 import { rememberShown, sessionShown } from './aircraftView';
 import AircraftSections from './AircraftSections.vue';
 import { hasDisplay, rememberDisplay } from './CompareLoader';
@@ -37,12 +37,12 @@ const emit = defineEmits<{ solo: []; copy: []; close: []; baseline: [text: strin
 
 const origin = props.engine.origin;
 const detail = !props.viewer && isDetail(props.name) && props.text.includes('"records_blob"');
-const native = computed(()=>detail || airframe.value===fullHash);
+const native = computed(()=>detail || isFullRelease(airframe.value));
 const fileInput=ref<HTMLInputElement>();
 const label = sections.find(s => s.key === props.assembly?.name)?.label;
 // The complete aircraft: the sections shown, as last chosen in this tab (aircraftView.ts).
 const shown = ref<Section[]>(sessionShown());
-const aircraft = computed(() => !!props.viewer && airframe.value === fullHash);
+const aircraft = computed(() => !!props.viewer && isFullRelease(airframe.value));
 // An older bridge can't change what shows: the aircraft opens as chosen, without the toggles.
 const sectionsShown = computed(() => aircraft.value && ready.value && !outside.value && props.engine.supports('sections'));
 // Edit all, or Make this one independent, as picked in the assembly view (LinkedScope.vue).
@@ -79,7 +79,7 @@ watchEffect(() => {
 });
 
 const opening = computed(() => {
-  if (native.value) return {text:detail?'Opening section in SolidCraft':'Opening the full aircraft · 99 MB',usual:undefined};
+  if (native.value) return {text:detail?'Opening section in SolidCraft':'Opening the full aircraft · '+aircraftMegabytes(airframe.value)+' MB',usual:undefined};
   if (props.viewer) return airframe.value
     ? { text: 'Opening the airframe in SolidCraft', usual: typicalSeconds.airframe }
     : { text: 'Linking the published sections in SolidCraft', usual: undefined };
@@ -128,9 +128,9 @@ const stepNote = ref(!props.practice && importsStep(props.text));
 
 // What this session opens in the editor, and how (editorEngine.ts).
 async function sessionSpec(): Promise<OpenSpec> {
-  if (props.viewer && airframe.value===fullHash) return {
+  if (props.viewer && isFullRelease(airframe.value)) return {
     key:'aircraft:'+props.viewer.sha,reusable:false,
-    open:async request=>request('native',{section:'aircraft',file:await nativeFile(undefined,shown.value),shown:[...shown.value]}),
+    open:async request=>request('native',{section:'aircraft',file:await nativeFile(undefined,shown.value,airframe.value),shown:[...shown.value]}),
   };
   if (detail && !props.assembly) return {
     key:await sessionKey('import',props.name,'',props.text),reusable:false,
@@ -170,7 +170,7 @@ async function begin() {
       viewerItems = await Promise.all(names.map(async key => ({ key, text: await read(key, sha) })));
       stepNote.value = viewerItems.some(item => importsStep(item.text));
       airframe.value = await airframeCache(viewerItems);
-      if(viewerItems.some(item=>isDetail(item.key)) && airframe.value!==fullHash)
+      if(viewerItems.some(item=>isDetail(item.key)) && !isFullRelease(airframe.value))
         throw Error('The complete release differs from this revision. Open the current sections individually.');
       if (disposed) return;
     }
@@ -495,7 +495,7 @@ onBeforeUnmount(() => {
       <template v-else>Inspect this revision. Edits here will not change the draft or pull request.</template>
       <span v-if="viewer || name!=='harness'"> ⚠ Some imported parts need repair before direct modeling. Check the timeline.</span>
     </div>
-    <AircraftSections v-if="sectionsShown" :shown="shown" :disabled="busy" @change="showSections" />
+    <AircraftSections v-if="sectionsShown" :shown="shown" :disabled="busy" :release="airframe" @change="showSections" />
     <input v-if="detail" ref="fileInput" hidden type="file" @change="reviewFile" />
     <div v-if="!native && !outside && stepNote" class="note quiet">The ⚠ on the first timeline step is SolidCraft noting tolerances in the original STEP export. It doesn't change the model.</div>
     <LinkedScope v-if="editable && !practice && !viewer && !detail" ref="linked" :choice="choice" :text="text" :active="ready && !outside"

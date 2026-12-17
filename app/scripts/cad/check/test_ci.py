@@ -27,9 +27,12 @@ class CiSectionsTest(unittest.TestCase):
         self.rebuilt = []
         self.saved = (verify.install, verify.rebuild, os.getcwd())
         verify.install = lambda root: None
+        self.bases = {}
+
         def rebuild(root, name, raw, before=None, *, release_check):
             self.assertTrue(release_check)
             self.rebuilt.append(name)
+            self.bases[name] = before
             return {"section": name}
 
         verify.rebuild = rebuild
@@ -75,6 +78,25 @@ class CiSectionsTest(unittest.TestCase):
         head = self.commit({"sensors": None}, "drop sensors")
         with self.assertRaisesRegex(ValueError, "removed"):
             verify.ci(base, head)
+
+    def test_rebaseline_pair_rebuilds_on_its_own(self):
+        """Only the reviewed pair (16 Dec source -> 17 Dec source) replaces an import: it rebuilds without
+        its base. Any other change to a section is compared with its base as always."""
+        saved = verify.REBASELINE
+        verify.REBASELINE = {"frame": (verify.sha(b'{"old":1}'), verify.sha(b'{"new":1}'))}
+        try:
+            base = self.commit({"frame": '{"old":1}', "mounts-and-guides": "{}"}, "base")
+            head = self.commit({"frame": '{"new":1}'}, "17 Dec baseline")
+            verify.ci(base, head)
+            self.assertIsNone(self.bases["frame"])
+            self.assertEqual(self.bases["mounts-and-guides"], b"{}")
+            other = self.commit({"frame": '{"new":2}'}, "an edit on top")
+            verify.ci(head, other)
+            self.assertEqual(self.bases["frame"], b'{"new":1}')
+            verify.ci(base, other)  # not the reviewed pair: compared with its base
+            self.assertEqual(self.bases["frame"], b'{"old":1}')
+        finally:
+            verify.REBASELINE = saved
 
     def test_required_sections_must_exist(self):
         base = self.commit({"frame": "{}"}, "base")

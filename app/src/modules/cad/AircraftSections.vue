@@ -3,17 +3,19 @@
 // The heavy ones start hidden: zoomed in with everything shown, the browser editor stalls for
 // seconds at a time. The desktop download has every part.
 import { computed } from 'vue';
-import { aircraftDownload, sections, type Section } from './assembly';
-import { aircraftParts, aircraftSections, shownParts } from './aircraftView';
+import { aircraftDownload, aircraftMegabytes, sections, type Section } from './assembly';
+import { aircraftParts, aircraftView, shownParts } from './aircraftView';
 
-const props = defineProps<{ shown: Section[]; disabled: boolean }>();
+// release: the complete release open in the editor (its SHA-256, releases.ts).
+const props = defineProps<{ shown: Section[]; disabled: boolean; release: string }>();
 const emit = defineEmits<{ change: [shown: Section[]] }>();
 const label = (key: Section) => sections.find(s => s.key === key)?.label ?? key;
 const count = (n: number) => n.toLocaleString('en-US');
-const showing = computed(() => shownParts(props.shown));
+const showing = computed(() => shownParts(props.shown, props.release));
+const listed = computed(() => aircraftView(props.release).sections);
 
 function toggle(key: Section, on: boolean) {
-  const next = aircraftSections.map(s => s.key).filter(k => k === key ? on : props.shown.includes(k));
+  const next = listed.value.map(s => s.key).filter(k => k === key ? on : props.shown.includes(k));
   emit('change', next);
 }
 </script>
@@ -21,12 +23,12 @@ function toggle(key: Section, on: boolean) {
 <template>
   <div class="aircraft" role="group" aria-label="Sections shown in SolidCraft">
     <p>
-      Showing {{ count(showing) }} of {{ count(aircraftParts) }} parts. Heavy sections slow zooming here; show them one at a
-      time, or <a :href="aircraftDownload" referrerpolicy="no-referrer">download the aircraft for SolidCraft desktop</a>
-      (99 MB, every part).
+      Showing {{ count(showing) }} of {{ count(aircraftParts(release)) }} parts. Heavy sections slow zooming here; show them one at a
+      time, or <a :href="aircraftDownload(release)" referrerpolicy="no-referrer">download the aircraft for SolidCraft desktop</a>
+      ({{ aircraftMegabytes(release) }} MB, every part).
     </p>
     <ul>
-      <li v-for="s in aircraftSections" :key="s.key">
+      <li v-for="s in listed" :key="s.key">
         <label :class="{ heavy: !s.light }">
           <input type="checkbox" :checked="shown.includes(s.key)" :disabled="disabled"
             @change="toggle(s.key, ($event.target as HTMLInputElement).checked)" />

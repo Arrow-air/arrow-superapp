@@ -6,7 +6,7 @@ type Read = (name:string)=>Promise<string>;
 export type DesktopInput = File|FolderFile[];
 
 // The worker's lifetime bounds both an untrusted archive and a stalled storage fetch.
-function transfer(input:{aircraft:true;shown:readonly string[]}|{file:File}|{folder:FolderFile[]}|{name:string;text:string}, read?:Read) {
+function transfer(input:{aircraft:true;shown:readonly string[];release:string}|{file:File}|{folder:FolderFile[]}|{name:string;text:string}, read?:Read) {
   const worker=new Worker(new URL('./DesktopWorker.ts',import.meta.url),{type:'module'});
   let timeout:number;
   return new Promise<Blob|Result>((resolve,reject)=>{
@@ -29,9 +29,10 @@ function transfer(input:{aircraft:true;shown:readonly string[]}|{file:File}|{fol
   }).finally(()=>{clearTimeout(timeout);worker.terminate();});
 }
 
-// The whole aircraft (no section) opens with the sections in `shown` showing (aircraftView.ts).
-export async function nativeFile(section?:{name:string;text:string}, shown:readonly string[]=[]){
-  const file=await transfer(section??{aircraft:true,shown:[...shown]});
+// The whole aircraft (no section) opens with the sections in `shown` showing (aircraftView.ts),
+// from the complete release `release` (its SHA-256, releases.ts).
+export async function nativeFile(section?:{name:string;text:string}, shown:readonly string[]=[], release=''){
+  const file=await transfer(section??{aircraft:true,shown:[...shown],release});
   if(!(file instanceof Blob))throw Error('Could not prepare the design.');
   return file;
 }
