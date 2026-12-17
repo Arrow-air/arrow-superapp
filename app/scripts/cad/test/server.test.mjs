@@ -2,7 +2,42 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
+import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {production} from '../production.mjs';
+
+// The site's own pages (public/serve.json): no other site may frame them, except the shared sign-in
+// bridge, which flights.arrowair.com frames (decision d-899a4).
+test('production: pages refuse framing and sniffing; the sign-in bridge stays frameable by flights only',async()=>{
+  const home=process.cwd(), site=mkdtempSync(join(tmpdir(),'arrow-site-'));
+  mkdirSync(join(site,'dist'));
+  writeFileSync(join(site,'dist','index.html'),'<!doctype html><title>Arrow</title>');
+  writeFileSync(join(site,'dist','session-bridge.html'),'<!doctype html><title>bridge</title>');
+  process.chdir(site);
+  const server=createServer(production({})).listen(0,'127.0.0.1');
+  try{
+    await once(server,'listening');
+    const at=path=>fetch('http://127.0.0.1:'+server.address().port+path);
+    for(const path of ['/','/index.html','/caribou/overview/cad']){
+      const res=await at(path);
+      assert.equal(res.status,200,path);
+      assert.match(res.headers.get('content-security-policy'),/frame-ancestors 'none'/,path);
+      assert.equal(res.headers.get('x-content-type-options'),'nosniff',path);
+      assert.equal(res.headers.get('referrer-policy'),'strict-origin-when-cross-origin',path);
+      assert.match(res.headers.get('strict-transport-security'),/^max-age=\d+/,path);
+    }
+    const bridge=await at('/session-bridge.html');
+    assert.equal(bridge.status,200);
+    assert.equal(bridge.headers.get('content-security-policy'),'frame-ancestors https://flights.arrowair.com');
+    assert.equal(bridge.headers.get('cache-control'),'no-cache');
+    assert.equal(bridge.headers.get('x-content-type-options'),'nosniff');
+  }finally{
+    server.close();
+    process.chdir(home);
+    rmSync(site,{recursive:true,force:true});
+  }
+});
 
 test('production: missing relay fails closed; single-project, same-origin, no publishing',async()=>{
   const server=createServer(production({})).listen(0,'127.0.0.1');
