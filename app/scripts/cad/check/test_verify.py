@@ -3,6 +3,7 @@ from pathlib import Path
 import json
 import math
 import os
+import resource
 import subprocess
 import tempfile
 import unittest
@@ -56,9 +57,15 @@ class RebuildTest(unittest.TestCase):
             with self.subTest(section=name):
                 raw = subprocess.check_output(["node", split, name, record], input=aircraft, timeout=30)
                 self.assertEqual(verify.sha(raw), digest)
-                result = verify.rebuild(store, name, raw)
+                self.assertEqual(verify.address_gib(name, raw), 2)  # the HTTP worker
+                self.assertEqual(verify.address_gib(name, raw + b" ", release_check=True), 2)
+                self.assertEqual(verify.address_gib(name, raw, release_check=True), verify.RELEASE_GIB.get(name, 2))
+                start = resource.getrusage(resource.RUSAGE_CHILDREN)
+                result = verify.rebuild(store, name, raw, release_check=True)
+                end = resource.getrusage(resource.RUSAGE_CHILDREN)
+                cpu = end.ru_utime + end.ru_stime - start.ru_utime - start.ru_stime
                 self.assertEqual(result["bodies"], expected[name])
-                print(f'{name}: {result["bodies"]} bodies', flush=True)
+                print(f'{name}: {result["bodies"]} bodies, {cpu:.1f} CPU seconds', flush=True)
 
     def test_published_aircraft_sections(self):
         for name in verify.DETAILS:

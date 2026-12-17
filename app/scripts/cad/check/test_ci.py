@@ -27,7 +27,7 @@ class CiSectionsTest(unittest.TestCase):
         self.rebuilt = []
         self.saved = (verify.install, verify.rebuild, os.getcwd())
         verify.install = lambda root: None
-        verify.rebuild = lambda root, name, raw, before=None: self.rebuilt.append(name) or {"section": name}
+        verify.rebuild = lambda root, name, raw, before=None, *, release_check: self.rebuilt.append(name) or {"section": name}
         os.chdir(self.repo)
 
     def tearDown(self):

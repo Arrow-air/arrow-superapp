@@ -325,7 +325,18 @@ def independent_placements(base, doc):
     return pairs
 
 
-def limits(large=False):
+# Only a CI rebuild of an exact initial document, never a contributor edit
+# or an HTTP request. Power alone peaked above 11 GB in the release test.
+RELEASE_GIB = {"propulsion": 3, "power": 13, "avionics": 3}
+
+
+def address_gib(section, raw, *, release_check=False):
+    if release_check and section in RELEASE_GIB and sha(raw) == DETAILS[section][2]:
+        return RELEASE_GIB[section]
+    return 2
+
+
+def limits(large=False, gib=2):
     # CPU is summed over evaluator threads. Power alone has 14,555
     # bodies; its baseline takes ~135 CPU seconds. Keep separate wall,
     # address-space and file-size limits and the one-job worker.
@@ -333,10 +344,10 @@ def limits(large=False):
     resource.setrlimit(resource.RLIMIT_FSIZE, (64 * 1024**2, 64 * 1024**2))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     if sys.platform.startswith("linux"):
-        resource.setrlimit(resource.RLIMIT_AS, (2 * 1024**3, 2 * 1024**3))
+        resource.setrlimit(resource.RLIMIT_AS, (gib * 1024**3, gib * 1024**3))
 
 
-def rebuild(root, section, raw, before=None):
+def rebuild(root, section, raw, before=None, *, release_check=False):
     doc = parse(section, raw)
     if before is not None:
         base = parse(section, before)
@@ -357,11 +368,15 @@ def rebuild(root, section, raw, before=None):
             z.writestr("container.json", '{"format":"solidcraft-container/1"}')
         # Native evaluator receives no tokens, no shell and no user-controlled paths.
         large = section == "power"
+        gib = address_gib(section, raw, release_check=release_check)
         timeout = 180 if large else 55
+        env = {"HOME": td, "RAYON_NUM_THREADS": "2"}
+        if gib > 2:
+            env["MALLOC_ARENA_MAX"] = "2"
         p = subprocess.run([root.resolve() / "solidcraft-cli", "eval", "--in", "part.sc",
-                            "--quiet", "--json-out", "report.json"], cwd=td, env={"HOME": td, "RAYON_NUM_THREADS": "2"},
+                            "--quiet", "--json-out", "report.json"], cwd=td, env=env,
                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                           preexec_fn=lambda: limits(large), timeout=timeout)
+                           preexec_fn=lambda: limits(large, gib), timeout=timeout)
         if p.returncode in (-24, -9):
             raise subprocess.TimeoutExpired("rebuild", timeout)
         report = folder / "report.json"
@@ -444,7 +459,7 @@ def ci(base, head):
                 continue
             if before is None:
                 ensure(optional and sha(raw) == (DETAILS[name][2] if name in DETAILS else GEAR_BASELINE), "Unreviewed section baseline.")
-            report = rebuild(root, name, raw, before)
+            report = rebuild(root, name, raw, before, release_check=True)
             print(json.dumps(report), flush=True)
     print("Rebuild only. Fit, tolerances, materials and engineering acceptance require human review.")
 
