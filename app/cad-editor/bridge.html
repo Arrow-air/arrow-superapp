@@ -278,6 +278,29 @@ async function openAssembly(app,args,progress) {
   return await resumeSection(app);
 }
 
+// Between edits the app keeps this editor running instead of loading SolidCraft again. Starting
+// over closes every design without saving it (the app keeps the drafts; nothing in here is the only
+// copy), forgets the section this bridge opened and checks that SolidCraft is back to one empty,
+// unsaved design, as on a fresh start. Anything else fails, and the app loads a new editor instead.
+async function resetSession(app) {
+  context=undefined;
+  original=undefined;
+  bodyOffsets=undefined;
+  for(let closed=0;;closed++){
+    const {documents,active_document_id}=await app.execute('document.list',{});
+    const active=documents.find(d=>d.document_id===active_document_id);
+    if(documents.length===1 && active && active.path==null && !active.dirty){
+      const state=await app.inspect({timeline:'summary',bodies:'names'});
+      const now=await app.request('document.revision');
+      if(!state.bodies.length && !state.timeline.length && now.document_id===active.document_id)
+        return {document_id:now.document_id,revision:now.revision};
+    }
+    // Closing the last tab leaves SolidCraft's fresh blank design, so this ends after one more round.
+    if(closed>=16)throw Error('SolidCraft kept a design open.');
+    await app.execute('document.close',{document_id:active_document_id,discard:true});
+  }
+}
+
 let port;
 if (parent !== window && top === parent) {
   const params = new URLSearchParams(location.search);
@@ -286,14 +309,29 @@ if (parent !== window && top === parent) {
   const stamp=params.get('draft');
   const draft=stamp && /^(?:[0-9a-f]{64}|[0-9a-f]{40})$/.test(stamp) ? 'drafts/'+part+'/'+stamp : part;
   const release=params.get('airframe');
-  const cached=!part && (release===airframeHash || release===gearHash) ? release : '';
+  // The airframe this editor opened on load. A reset closes it, and the next assembly is linked live.
+  let cached=!part && (release===airframeHash || release===gearHash) ? release : '';
   const url = cached ? '/airframe/'+cached+'/Caribou-PT15-Airframe.sc'
     : packaged ? '/cad-preview/' + draft + '.sc' : '';
   frame.src = '/?embed=editor' + (url ? '&open='+encodeURIComponent(url) : params.has('sample') ? '&sample' : '') +
     (isSecureContext ? '' : '&webgl');
+  // Until SolidCraft runs: how much of its engine has arrived, read from the loader's own progress
+  // bar, so the app can show it. Two numbers, only when they change.
+  let reported='';
+  function reportLoading() {
+    try {
+      const bar=frame.contentDocument?.querySelector('progress');
+      if(!bar || !(bar.max>0))return;
+      const loaded=Math.round(bar.value), total=Math.round(bar.max);
+      if(reported===loaded+'/'+total)return;
+      reported=loaded+'/'+total;
+      parent.postMessage({type:'cad-loading',loaded,total},host);
+    } catch { /* The loader page isn't there yet. */ }
+  }
   const timer = setInterval(() => {
     const app = frame.contentWindow.solidcraft;
-    if (!app || port) return;
+    if (!app) return reportLoading();
+    if (port) return;
     clearInterval(timer);
     const pipe = new MessageChannel();
     port = pipe.port1;
@@ -595,8 +633,26 @@ if (parent !== window && top === parent) {
       if(!inline)void check();
       return;
     }
+    // A reset waits for every request already running, then runs alone: nothing from one edit may
+    // act on the next one's design. Requests that arrive meanwhile wait for it.
+    let running=0, resetting=null;
+    async function startOver() {
+      for(const until=Date.now()+240000;running;await new Promise(resolve=>setTimeout(resolve,50)))
+        if(Date.now()>until)throw Error('SolidCraft is still busy.');
+      independence=undefined;
+      cached='';
+      return resetSession(app);
+    }
     port.onmessage = async ({ data }) => {
       const { id, method, args } = data;
+      if (method === 'reset') {
+        resetting ??= startOver().finally(() => { resetting = null; });
+        try { port.postMessage({ id, result: await resetting }); }
+        catch (e) { port.postMessage({ id, error: String(e.message || e) }); }
+        return;
+      }
+      while (resetting) await resetting.catch(() => {});
+      running++;
       try {
         let result;
         switch (method) {
@@ -645,13 +701,14 @@ if (parent !== window && top === parent) {
             break;
           case 'inspect': result = await app.inspect({timeline:'summary', bodies:'names'}); break;
           // Operations added after arrow.cad.v1. An older bridge answers 'Unknown CAD operation.'
-          case 'capabilities': result={operations:['independent','undoIndependent']}; break;
+          case 'capabilities': result={operations:['independent','undoIndependent','reset']}; break;
           case 'independent': result=await makeIndependent(args); break;
           case 'undoIndependent': result=await undoIndependent(); break;
           default: throw Error('Unknown CAD operation.');
         }
         port.postMessage({ id, result });
       } catch (e) { port.postMessage({ id, error: String(e.message || e) }); }
+      finally { running--; }
     };
     parent.postMessage('arrow.cad.v1', host, [pipe.port2]);
   }, 150);

@@ -41,8 +41,8 @@ test('refuse arbitrary references before fetching, reject damaged public objects
 const active=()=>{
   const code=extract('const objects =','let port;');
   return runInNewContext(code+ `;({
-    sections,validateSource,position,assertTarget,resumeSection,viewAssembly,
-    setContext(c){context=c;}
+    sections,validateSource,position,assertTarget,resumeSection,viewAssembly,resetSession,
+    setContext(c){context=c;}, getContext(){return context;}
   })`,{crypto:webcrypto,TextEncoder,TextDecoder,Blob});
 };
 test('native assembly rejects swapped sources, extra imports and links before opening a file',()=>{
@@ -99,4 +99,47 @@ test('native assembly never exports the parent or another document after Finish 
   assert.equal((await position(app)).location,'other');
   assert.throws(()=>assertTarget({document_id}),/Return to Frame/);
   assert.equal(ctx.child,'edit');
+});
+
+// A fake SolidCraft with the behaviour of 0.66.0 (Dec 16): closing the last tab leaves a fresh blank design.
+function solidcraft(open,{refuse=false}={}){
+  let next=100;
+  const blank=()=>({document_id:'blank'+(++next),name:'Untitled',path:null,dirty:false,bodies:0});
+  let documents=open.map(d=>({path:null,dirty:false,bodies:1,...d}));
+  const active=()=>documents.at(-1);
+  return {
+    get documents(){return documents;},
+    execute:async(command,args)=>{
+      if(command==='document.list')return {documents:documents.map(d=>({...d,active:d===active()})),active_document_id:active().document_id};
+      if(command==='document.close'){
+        if(refuse)throw Error('Finish the open prompt first.');
+        if(args.document_id!==active().document_id || args.discard!==true)throw Error('unexpected close');
+        documents=documents.slice(0,-1);
+        if(!documents.length)documents=[blank()];
+        return {documents:documents.length};
+      }
+      throw Error('unexpected '+command);
+    },
+    inspect:async()=>({bodies:Array(active().bodies).fill('b'),timeline:active().bodies?[1]:[]}),
+    request:async method=>{
+      if(method==='document.revision')return {document_id:active().document_id,revision:7};
+      throw Error('unexpected '+method);
+    },
+  };
+}
+test('reset closes every design without saving and leaves one blank one, the section forgotten',async()=>{
+  const {resetSession,setContext,getContext,position}=active();
+  setContext({root:'assembly',child:'frame',path:'Frame-x.sc',label:'Frame'});
+  const app=solidcraft([{document_id:'assembly',path:'Caribou PT1.5-x.sc'},{document_id:'frame',path:'Frame-x.sc',dirty:true}]);
+  const result=await resetSession(app);
+  assert.equal(getContext(),undefined);
+  assert.equal(app.documents.length,1);
+  assert.deepEqual({...result},{document_id:app.documents[0].document_id,revision:7});
+  assert.equal((await position(app)).location,undefined,'no section or assembly after a reset');
+  // Already blank: nothing to close.
+  assert.deepEqual({...await resetSession(app)},{...result});
+});
+test('reset fails when SolidCraft keeps a design open, so the app loads a fresh editor',async()=>{
+  const {resetSession}=active();
+  await assert.rejects(resetSession(solidcraft([{document_id:'sample',bodies:1}],{refuse:true})),/open prompt/);
 });

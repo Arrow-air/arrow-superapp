@@ -118,9 +118,10 @@ async function run(){
     assert.equal(await foot.getByText(/Used in/).count(),0);
     assert.equal(await card.locator('.parts button.related').count(),0);
     await button(card,'Edit a copy').waitFor();
-    // Whether this editor can make one placement independent is unknown yet: only Edit all.
+    // Selecting a part loads the editor ahead of a click, and it says it can make one placement
+    // independent: the card offers that before any edit. (An older bridge never gets it: below.)
     await pickGuide();
-    assert.equal(await button(card,'Make this one independent').count(),0);
+    await button(card,'Make this one independent').waitFor();
 
     // Edit all 6: the editor says so, Review draft needs no second question, 6 changed / 14 unchanged.
     await button(card,'Edit all 6').click();
