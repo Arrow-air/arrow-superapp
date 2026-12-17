@@ -5,7 +5,18 @@ import {once} from 'node:events';
 import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {production} from '../production.mjs';
+import {production,requestLimits} from '../production.mjs';
+
+test('request limits: anonymous requests share a budget; each signed-in session has its own',()=>{
+  let clock=0;
+  const allow=requestLimits({anonymous:3,perSession:2,now:()=>clock});
+  assert.deepEqual([allow(null),allow(null),allow(null),allow(null)],[true,true,true,false]);
+  // A flood without a session can't use up a contributor's requests, nor one session another's.
+  assert.deepEqual([allow('s1'),allow('s1'),allow('s1')],[true,true,false]);
+  assert.deepEqual([allow('s2'),allow(undefined)],[true,false]);
+  clock+=60000;
+  assert.deepEqual([allow(null),allow('s1')],[true,true]);
+});
 
 // The site's own pages (public/serve.json): no other site may frame them, except the shared sign-in
 // bridge, which flights.arrowair.com frames (decision d-899a4).

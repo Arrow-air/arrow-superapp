@@ -21,6 +21,9 @@ const ROUTES=['verify-fork','list','read','review','status',...WRITES];
 // Handled by the publisher (publishing.mjs), which also reads the Arrow sign-in.
 const PUBLISHING=['publish-options','publish','check','accept-cla'];
 const BLOCKED='This GitHub account can’t use Arrow’s Shared CAD.';
+// In memory, one replica: GitHub sign-ins waiting for GitHub's answer, signed-in sessions in all, and
+// the signed-in sessions one GitHub account may hold (its oldest ends when it signs in again).
+const PENDING_SIGN_INS=1000, SIGNED_SESSIONS=2000, SESSIONS_PER_ACCOUNT=5;
 // Sign-in returns to the same CAD page (e.g. ?pr=12), never to another path or origin.
 const back=(project,path)=>typeof path==='string' && path.length<=200 &&
   new RegExp('^/'+project+'/overview/cad(\\?[A-Za-z0-9&=._-]{1,160})?$').test(path) ? path : '/'+project+'/overview/cad';
@@ -41,13 +44,25 @@ export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch
     if(sessions.get(sid)?.until<=Date.now())sessions.delete(sid);
     return {sid,current:sessions.get(sid)};
   }
+  // A sign-in still on its way to GitHub (state and verifier) costs nothing to start, so anyone can
+  // start thousands of them: they wait in a line of their own, and the oldest makes room for a new one
+  // (a person comes back from GitHub within minutes). A signed-in session needs a GitHub account: each
+  // account keeps its newest few, so filling the table takes hundreds of accounts, never one script,
+  // and a flood of either kind never blocks or signs out anyone else.
   function session(res,old,entry,seconds){
     sessions.delete(old);
-    for(const [key,s] of sessions) if(s.until<=Date.now()) sessions.delete(key);
+    const now=Date.now();
+    for(const [key,s] of sessions) if(s.until<=now) sessions.delete(key);
     const sid=nonce();
     if(seconds) {
-      if(sessions.size>=2000)throw Error('Too many sessions');
-      sessions.set(sid,{...entry,until:Date.now()+seconds*1000});
+      const owner=s=>s.login===undefined ? null : s.id===undefined ? 'login:'+s.login : 'github:'+s.id;
+      const mine=owner(entry);
+      const same=[...sessions].filter(([,s])=>owner(s)===mine);
+      const keep=mine===null ? PENDING_SIGN_INS : SESSIONS_PER_ACCOUNT;
+      for(const [key] of same.slice(0,Math.max(0,same.length-keep+1))) sessions.delete(key);
+      if(mine!==null && [...sessions.values()].filter(s=>owner(s)!==null).length>=SIGNED_SESSIONS)
+        throw Error('Too many sessions');
+      sessions.set(sid,{...entry,until:now+seconds*1000});
     }
     res.setHeader('Set-Cookie',cookie+'='+sid+'; Max-Age='+seconds+'; Secure; HttpOnly; SameSite=Lax; Path=/');
   }
@@ -167,6 +182,12 @@ export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch
     }catch {return json(res,400,{error:'Request failed. Reconnect GitHub from Shared CAD.'});}
   }
   handle.signedIn=req=>!!currentSession(req).current?.login;
+  // The signed-in session a request belongs to (its cookie value), or null: production.mjs gives each
+  // one its own request budget. Stays in this process; never sent anywhere.
+  handle.sessionOf=req=>{
+    const {sid,current}=currentSession(req);
+    return current?.login ? sid : null;
+  };
   return handle;
 }
 

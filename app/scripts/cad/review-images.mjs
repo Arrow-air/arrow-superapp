@@ -137,8 +137,13 @@ function chunk(name, body) {
   return out;
 }
 
-/** A new PNG of these pixels and nothing else: RGB when every pixel is opaque, else RGBA. */
-export async function encodePng({ width, height, channels, pixels }) {
+/**
+ * A new PNG of these pixels and nothing else: RGB when every pixel is opaque, else RGBA.
+ * Compressed at zlib's default level. Level 9 searches far longer for little gain, and on pixels
+ * chosen to defeat it took 15.6 s for one 2048-pixel image instead of 0.6 s (on the zlib thread pool
+ * the app's file reads and DNS lookups share), so it runs only when `max` bytes aren't met otherwise.
+ */
+export async function encodePng({ width, height, channels, pixels }, { max = Infinity } = {}) {
   let opaque = channels === 4;
   for (let i = 3; opaque && i < pixels.length; i += 4) opaque = pixels[i] === 255;
   const ch = opaque ? 3 : channels;
@@ -170,8 +175,31 @@ export async function encodePng({ width, height, channels, pixels }) {
   header.writeUInt32BE(height, 4);
   header[8] = 8;
   header[9] = ch === 4 ? 6 : 2;
-  const idat = await deflateAsync(filtered, { level: 9, memLevel: 9 });
-  return Buffer.concat([SIGNATURE, chunk('IHDR', header), chunk('IDAT', idat), chunk('IEND', Buffer.alloc(0))]);
+  const png = (idat) => Buffer.concat([SIGNATURE, chunk('IHDR', header), chunk('IDAT', idat), chunk('IEND', Buffer.alloc(0))]);
+  const quick = png(await deflateAsync(filtered, { level: 6, memLevel: 8 }));
+  if (quick.length <= max) return quick;
+  const small = png(await deflateAsync(filtered, { level: 9, memLevel: 9 }));
+  return small.length < quick.length ? small : quick;
+}
+
+// One image at a time for the whole server, with a short line behind it. Each re-encode holds about
+// 50 MB and a zlib thread, so requests in parallel would slow every page; more than WAITING images
+// waiting is refused for now instead of queueing without end.
+const WAITING = 12;
+let line = Promise.resolve(), waiting = 0;
+export async function oneAtATime(work, limit = WAITING) {
+  if (waiting >= limit) fail('Arrow is busy with other images right now. Try again in a minute.', 503);
+  waiting++;
+  const before = line;
+  let done;
+  line = new Promise((resolve) => { done = resolve; });
+  try {
+    await before;
+    return await work();
+  } finally {
+    waiting--;
+    done();
+  }
 }
 
 /**
@@ -187,7 +215,7 @@ export async function reencode(base64, kind) {
   const input = Buffer.from(base64, 'base64');
   if (input.length > limit.bytes) fail('This image is too large to attach. Use a smaller one.');
   const image = await decodePng(input, limit);
-  const png = await encodePng(image);
+  const png = await encodePng(image, { max: limit.out });
   if (png.length > limit.out) fail('This image is too large to attach. Use a smaller one.');
   return { png, sha256: sha256(png), width: image.width, height: image.height };
 }
@@ -213,8 +241,9 @@ export async function preparePictures(offered) {
   const prepared = [];
   for (const item of images) {
     try {
-      prepared.push({ view: item.view, state: item.state, ...(await reencode(item.data, 'picture')) });
-    } catch {
+      prepared.push({ view: item.view, state: item.state, ...(await oneAtATime(() => reencode(item.data, 'picture'))) });
+    } catch (e) {
+      if (e.status === 503) throw e;
       fail(PICTURES);
     }
   }
@@ -332,7 +361,7 @@ export function imageHost({ grants, fetchImpl = globalThis.fetch, perHour = 20, 
       if (offered.length > COMMENT_IMAGE_LIMIT) fail('Attach up to ' + COMMENT_IMAGE_LIMIT + ' images to one comment.');
       allow(actor, offered.length);
       const images = [];
-      for (const data of offered) images.push(await reencode(data, 'comment'));
+      for (const data of offered) images.push(await oneAtATime(() => reencode(data, 'comment')));
       return images;
     },
     /** Stores a comment's images for pull request `number`; returns the Markdown that shows them. */

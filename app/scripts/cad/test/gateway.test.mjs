@@ -46,8 +46,47 @@ async function start(blocked) {
     if (issued) cookie = issued.split(';')[0];
     return callback;
   }
-  return { server, post, signIn, published, cookie: () => cookie };
+  return { server, post, signIn, published, cookie: () => cookie, api };
 }
+
+test('sessions: a flood of unfinished sign-ins never blocks one; an account keeps its newest five sessions', async () => {
+  const { server, signIn, cookie, api } = await start(new Set());
+  const session = async (with_) => (await (await fetch(api + 'session', {
+    method: 'POST', headers: { origin, cookie: with_, 'Content-Type': 'application/json' }, body: '{"project":"caribou"}',
+  })).json()).login;
+  try {
+    // More sign-ins started and never finished than the table used to hold in all (2,000).
+    for (let i = 0; i < 2100; i++) {
+      const started = await fetch(api + 'connect', { method: 'POST', headers: { origin, 'Content-Type': 'application/json' },
+        body: '{"project":"caribou"}' });
+      assert.equal(started.status, 200);
+      await started.arrayBuffer();
+    }
+    assert.equal((await signIn('token-8')).status, 303, 'a real sign-in still completes');
+    const first = cookie();
+    assert.equal(await session(first), 'maker');
+    // The same account signing in from six more browsers (fresh cookies): it keeps its newest five.
+    const fresh = async () => {
+      const started = await fetch(api + 'connect', { method: 'POST', headers: { origin, 'Content-Type': 'application/json' },
+        body: '{"project":"caribou"}' });
+      const jar = started.headers.get('set-cookie').split(';')[0];
+      const state = new URL((await started.json()).url).searchParams.get('state');
+      const back = await fetch(api + 'callback?state=' + state + '&code=sample', { redirect: 'manual', headers: { cookie: jar } });
+      assert.equal(back.status, 303);
+      return back.headers.get('set-cookie').split(';')[0];
+    };
+    const cookies = [first];
+    for (let i = 0; i < 6; i++) cookies.push(await fresh());
+    const who = await Promise.all(cookies.map(session));
+    assert.deepEqual(who, [null, null, 'maker', 'maker', 'maker', 'maker', 'maker']);
+    // Another account is untouched by it.
+    assert.equal((await signIn('token-7')).status, 303);
+    assert.equal(await session(cookie()), 'spammer');
+    assert.equal(await session(cookies.at(-1)), 'maker');
+  } finally {
+    server.close();
+  }
+});
 
 test('denylist: a blocked GitHub account is refused at sign-in and gets no session', async () => {
   const { server, post, signIn, published } = await start(actorList('github:7'));
