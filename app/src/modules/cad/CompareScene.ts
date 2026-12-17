@@ -157,11 +157,14 @@ export class CompareScene {
   }
 
   private highlightMaterial?:THREE.MeshLambertMaterial;
-  highlight(section?:string, body?:string) {
+  private relatedMaterial?:THREE.MeshLambertMaterial;
+  // The picked body, and the other placements of a shared part (related) in a second colour.
+  highlight(section?:string, body?:string, related:string[]=[]) {
+    const others=new Set(related);
     for(const [key,layer] of this.layers)for(const child of layer.group.children){
-      const mesh=child as THREE.Mesh;
-      mesh.material=body && key===section && mesh.name===body
-        ? (this.highlightMaterial ??= this.material(0x43efd0)) : layer.material;
+      const mesh=child as THREE.Mesh, here=!!body && key===section;
+      mesh.material=here && mesh.name===body ? (this.highlightMaterial ??= this.material(0x43efd0))
+        : here && others.has(mesh.name) ? (this.relatedMaterial ??= this.material(0xc58bff)) : layer.material;
     }
     this.render();
   }

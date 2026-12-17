@@ -11,7 +11,7 @@
     "data": "node scripts/build-data.mjs && node scripts/build-prs.mjs && node scripts/build-activity.mjs",
     "e2e": "node e2e/flow.cjs",
     "start": "node scripts/cad/production.mjs",
-    "test:cad:browser": "node e2e/cad-beta.cjs && node e2e/cad-pilot.cjs && node e2e/cad-propose.cjs && node e2e/cad-assembly.cjs && node e2e/cad-drafts.cjs",
+    "test:cad:browser": "node e2e/cad-beta.cjs && node e2e/cad-pilot.cjs && node e2e/cad-propose.cjs && node e2e/cad-assembly.cjs && node e2e/cad-drafts.cjs && node e2e/cad-linked.cjs",
     "test:cad": "node --test scripts/cad/test/*.test.mjs"
   },
   "dependencies": {

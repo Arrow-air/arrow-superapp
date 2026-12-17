@@ -168,6 +168,98 @@ def parse(section, raw):
     return doc
 
 
+LAYOUT = "The linked component layout changed. Keep the original placements."
+COPY = ("An independent placement must be an unmoved copy of its linked part, in the same place. "
+        "Make it with Make this one independent in the editor.")
+IDENTITY = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
+COMPONENT_KEYS = {"id", "identification_color_index", "name", "parent"}
+COPY_KEYS = {"bodies", "body_names", "component", "copy", "copy_frames", "id", "name", "param_names", "suppressed",
+             "translate", "type"}
+TRANSFER_KEYS = {"bodies", "component", "from", "id", "name", "suppressed", "to", "transform", "type"}
+
+
+def by_id(items):
+    ensure(isinstance(items, list), LAYOUT)
+    out = {}
+    for item in items:
+        ensure(isinstance(item, dict) and type(item.get("id")) is int and item["id"] not in out, LAYOUT)
+        out[item["id"]] = item
+    return out
+
+
+def independent_placements(base, doc):
+    """[(removed occurrence, new component)] for each placement made independent, else ValueError.
+
+    A section keeps its base's components, occurrences, body maps and assembly, except that a
+    placement of a shared definition may become a definition of its own, made the way the editor's
+    Make this one independent makes it: in the same parent, placed once at identity, holding a copy
+    of every body of the shared definition, unmoved, that a body transfer moved there by the old
+    placement's exact transform. Mirrors scripts/cad/placements.mjs; both run
+    test/fixtures/caribou-pt15/layout-cases.json.
+    """
+    layout = ("assembly", "body_components", "body_offsets", "components", "occurrences")
+    if all(doc.get(k) == base.get(k) for k in layout):
+        return []
+    for k in ("body_offsets", "body_components"):
+        ensure(doc.get(k) == base.get(k), LAYOUT)
+    ca, cb = by_id(base.get("components")), by_id(doc.get("components"))
+    oa, ob = by_id(base.get("occurrences")), by_id(doc.get("occurrences"))
+    ensure(all(cb.get(i) == c for i, c in ca.items()), LAYOUT)
+    ensure(all(o == oa[i] for i, o in ob.items() if i in oa), LAYOUT)
+    removed = [o for i, o in oa.items() if i not in ob]
+    added = [o for i, o in ob.items() if i not in oa]
+    created = [c for i, c in cb.items() if i not in ca]
+    ensure(0 < len(removed) == len(added) == len(created) <= 16, LAYOUT)
+    known = {f.get("id") for f in base["features"] if isinstance(f, dict)}
+    fresh = [f for f in doc["features"] if isinstance(f, dict) and f.get("id") not in known]
+    owners = base.get("body_components") or {}
+    pairs, taken = [], set()
+    for r in removed:
+        shared = r["component"]
+        bodies = sorted(n for n, c in owners.items() if c == shared)
+        # A placed definition with bodies and nothing placed inside it, still placed elsewhere.
+        ensure(bodies and not any(o.get("parent") == shared for o in oa.values()), LAYOUT)
+        ensure(any(o.get("component") == shared for o in ob.values()), LAYOUT)
+        transfers = [f for f in fresh if f.get("type") == "body_transfer" and f.get("from") == shared
+                     and f.get("transform") == r.get("transform")
+                     and any(c["id"] == f.get("to") and c.get("parent") == r.get("parent") for c in created)]
+        ensure(len(transfers) == 1, COPY)
+        t = transfers[0]
+        own = t["to"]
+        ensure(own not in taken, COPY)
+        taken.add(own)
+        component = cb[own]
+        ensure(set(component) == COMPONENT_KEYS and isinstance(component["name"], str)
+               and 0 < len(component["name"]) <= 200, COPY)
+        places = [o for o in added if o.get("component") == own]
+        ensure(len(places) == 1 and not any(o.get("parent") == own for o in added), COPY)
+        n = places[0]
+        ensure(set(n) == set(r) and n.get("parent") == r.get("parent") and n.get("grounded") == r.get("grounded")
+               and n.get("transform") == IDENTITY and isinstance(n.get("name"), str) and len(n["name"]) <= 200, COPY)
+        ensure(set(t) == TRANSFER_KEYS and t["component"] == own and t["suppressed"] is False
+               and isinstance(t["bodies"], list), COPY)
+        # The copy: every body of the shared definition, unmoved, made just before the transfer.
+        copies = [f for f in fresh if f.get("type") == "move" and f.get("copy") is True and f.get("body_names") == t["bodies"]]
+        ensure(len(copies) == 1, COPY)
+        c = copies[0]
+        names = c.get("body_names")
+        ensure(set(c) == COPY_KEYS and c["component"] == shared and c["suppressed"] is False
+               and isinstance(c["bodies"], list) and sorted(c["bodies"]) == bodies
+               and len(names) == len(set(names)) == len(bodies)
+               and all(isinstance(x, str) and x not in owners for x in names)
+               and isinstance(c["copy_frames"], list) and len(c["copy_frames"]) == len(bodies)
+               and all(m == IDENTITY for m in c["copy_frames"]) and c["translate"] == ["0", "0", "0"]
+               and doc["features"].index(c) < doc["features"].index(t), COPY)
+        pairs.append([r["id"], own])
+    # The section's rigid groups lose the removed placements and nothing else.
+    gone = {r["id"] for r in removed}
+    expected = json.loads(json.dumps(base.get("assembly")))
+    for group in (expected or {}).get("rigid_groups", []):
+        group["members"] = [m for m in group["members"] if m not in gone]
+    ensure(doc.get("assembly") == expected, LAYOUT)
+    return pairs
+
+
 def limits():
     # CPU time is summed over both worker threads; the wall clock is capped separately.
     resource.setrlimit(resource.RLIMIT_CPU, (103, 106))
@@ -182,8 +274,7 @@ def rebuild(root, section, raw, before=None):
     if before is not None:
         base = parse(section, before)
         ensure(doc["features"][0] == base["features"][0], "Original import changed.")
-        ensure(all(doc.get(k) == base.get(k) for k in ("body_offsets", "body_components", "occurrences", "components", "assembly")),
-               "The linked component layout changed. Keep the original placements.")
+        independent_placements(base, doc)
     key, size = SECTIONS[section]
     blob = (root / key).read_bytes()
     ensure(len(blob) == size and sha(blob) == key, "Invalid STEP object.")
