@@ -44,7 +44,11 @@ function dropped(event: DragEvent) {
   if (!carriesFiles(event)) return;
   event.preventDefault();
   over.value = false;
-  if (!props.busy) emit('import', droppedDesign(event.dataTransfer!));
+  if (props.busy) return;
+  // Its errors show where the import runs; if no import runs (a draft is open), they go nowhere.
+  const files = droppedDesign(event.dataTransfer!);
+  files.catch(() => {});
+  emit('import', files);
 }
 </script>
 
@@ -59,7 +63,7 @@ function dropped(event: DragEvent) {
         <h3>Work in SolidCraft on your computer</h3>
         <p>Select a section in the model and choose Download .sc. Open it in SolidCraft, add a feature and save.
           Bring the file back here to compare it in 3D and keep it as a draft. No Git setup.</p>
-        <input ref="file" hidden type="file" data-desktop-import @change="chosen" />
+        <input ref="file" hidden type="file" @change="chosen" />
         <button type="button" :disabled="busy" @click="file?.click()">Import desktop changes</button>
         <p class="drop">{{ over ? 'Drop it to import.' : 'You can also drop it here: the file (renamed or zipped is fine) or its unzipped folder.' }}</p>
       </section>

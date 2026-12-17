@@ -365,8 +365,8 @@ async function backup() {
   finally { busy.value = false; }
 }
 
-// Large imports exceed SolidCraft's text channel. Read the native .sc
-// locally and apply exactly the same checks as a desktop contribution.
+// Large imports exceed SolidCraft's text channel. Read the native .sc (under
+// any name, zipped or not) locally with exactly the checks of a desktop contribution.
 async function reviewFile(){
   const input=fileInput.value, file=input?.files?.[0];
   if(!input||!file||busy.value||!ready.value||outside.value)return;
@@ -496,7 +496,7 @@ onBeforeUnmount(() => {
       <span v-if="viewer || name!=='harness'"> ⚠ Some imported parts need repair before direct modeling. Check the timeline.</span>
     </div>
     <AircraftSections v-if="sectionsShown" :shown="shown" :disabled="busy" @change="showSections" />
-    <input v-if="detail" ref="fileInput" hidden type="file" data-desktop-import @change="reviewFile" />
+    <input v-if="detail" ref="fileInput" hidden type="file" @change="reviewFile" />
     <div v-if="!native && !outside && stepNote" class="note quiet">The ⚠ on the first timeline step is SolidCraft noting tolerances in the original STEP export. It doesn't change the model.</div>
     <LinkedScope v-if="editable && !practice && !viewer && !detail" ref="linked" :choice="choice" :text="text" :active="ready && !outside"
       :busy="busy" :origin="origin" :request="request" @busy="busy = $event" @proceed="save" />
