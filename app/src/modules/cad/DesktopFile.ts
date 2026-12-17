@@ -1,6 +1,7 @@
 // Only the reviewed Caribou imports. A file never chooses a URL, repository or write path.
 // ZIP and STEP bytes are processed in a disposable worker, not in Vue, Git or IndexedDB.
 import { Zip, ZipDeflate, unzipSync, zipSync } from 'fflate';
+import { damaged, findDesign, notDesign, type FolderFile } from './DesktopArchive.ts';
 import { findLinks, isLink, linkedSketches } from '../../../scripts/cad/design-links.mjs';
 import { layoutChanges } from '../../../scripts/cad/placements.mjs';
 import solidcraft from '../../../scripts/cad/solidcraft.json' with { type: 'json' };
@@ -26,11 +27,9 @@ const store = 'https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt1
 const MAX = 8 * 1024 * 1024;
 const enc = new TextEncoder();
 const decode = (v:Uint8Array) => new TextDecoder('utf-8',{fatal:true}).decode(v);
-const invalid = 'Choose the .sc design saved by SolidCraft, not a ZIP folder, STEP or JSON file.';
 const different = 'This isn’t a supported Caribou section. Download a section here and edit that copy.';
 const stale = 'This copy doesn’t match the current parts or placements. Keep your file, download a fresh copy and reapply the edit.';
 const older = 'If this copy is older than the section here, download a fresh copy and reapply the edit.';
-const damaged = 'The file is incomplete or damaged. Save a new .sc copy in SolidCraft and try again.';
 const unsupported = 'Keep the original assembly and add features to it. External files and replacement imports aren’t supported.';
 const records=(key:Part)=>Object.hasOwn(details,key);
 const ref = (key:Part) => 'blobs/'+parts[key].hash+(records(key)?'.records':'.step');
@@ -220,37 +219,36 @@ export async function desktopPackage(name:string, text:string, request:typeof fe
   },{level:3});
 }
 
-export async function openDesktop(file:File) {
-  requireFile(/\.sc$/i.test(file.name) && file.size>=22,invalid);
-  requireFile(file.size<=64*1024*1024,'This file exceeds 64 MiB. Save just one Caribou section.');
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  requireFile(bytes[0]===80 && bytes[1]===75 && bytes[2]===3 && bytes[3]===4,invalid);
-  const entries = new Map<string,number>();
+// A .sc under any name, zipped, or unpacked (DesktopArchive.ts finds the one design in it), then
+// the same checks whatever the wrapping: SolidCraft's files only, sizes before anything is read,
+// the original import with its geometry byte for byte, and the design rules above.
+export async function openDesktop(input:File|FolderFile[]) {
+  const files = await findDesign(input);
+  requireFile(files.size<=64,damaged);
   let key:Part|undefined;
-  const data = unzipSync(bytes,{filter:({name,originalSize,size,compression})=>{
-    requireFile(entries.size<64 && !entries.has(name) && size<=file.size,damaged);
-    entries.set(name,originalSize);
-    // SolidCraft's disposable preview and mesh caches are never inflated.
-    if(/^cache\/[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+$/.test(name))return false;
-    requireFile((compression===0 && size===originalSize) || compression===8,damaged);
-    if(name==='document.json')requireFile(originalSize<=MAX,damaged);
-    else if(name==='container.json')requireFile(originalSize<=512,damaged);
-    else if(name===emptyStep)requireFile(originalSize===0 && size<=8,damaged);
+  for(const [name,{size}] of files) {
+    // SolidCraft's disposable preview and mesh caches are never read.
+    if(/^cache\/[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+$/.test(name))continue;
+    if(name==='document.json')requireFile(size<=MAX,damaged);
+    else if(name==='container.json')requireFile(size<=512,damaged);
+    else if(name===emptyStep)requireFile(size===0,damaged);
     else {
       const match = keys.find(k=>ref(k)===name);
       requireFile(match && !key,different);
-      requireFile(originalSize===parts[match].bytes,damaged);
+      requireFile(size===parts[match].bytes,damaged);
       key = match;
     }
-    return true;
-  }});
-  requireFile(key && data['document.json'] && data['container.json'],different);
-  requireFile(records(key)===entries.has(emptyStep),different);
-  for(const [name,v] of Object.entries(data))requireFile(v.byteLength===entries.get(name),damaged);
-  requireFile(JSON.parse(decode(data['container.json']))?.format==='solidcraft-container/1',invalid);
-  const document = decode(data['document.json']);
+  }
+  requireFile(key && files.has('document.json') && files.has('container.json'),different);
+  requireFile(records(key)===files.has(emptyStep),different);
+  const read = (name:string) => files.get(name)!.read();
+  const marker = await read('container.json');
+  let format:unknown;
+  try { format = JSON.parse(decode(marker))?.format; } catch { /* not JSON: not SolidCraft's marker */ }
+  requireFile(format==='solidcraft-container/1',notDesign);
+  const document = decode(await read('document.json'));
   design(document,key);
-  await verify(key,new Uint8Array(data[ref(key)]));
+  await verify(key,await read(ref(key)));
   return {name:key, document};
 }
 

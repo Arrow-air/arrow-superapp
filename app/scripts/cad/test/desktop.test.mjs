@@ -77,6 +77,28 @@ test('desktop: only pinned storage paths can be fetched and downloads require th
   await assert.rejects(desktopPackage(section,JSON.stringify(base),request));
   assert.equal(calls,1);
 });
+test('desktop: a .sc renamed, zipped or unpacked gets every check a .sc gets',async()=>{
+  const files=(doc,prefix='')=>({[prefix+'container.json']:strToU8('{"format":"solidcraft-container/1"}'),
+    [prefix+'document.json']:strToU8(JSON.stringify(doc)),[prefix+path]:new Uint8Array(2883878),
+    [prefix+'cache/thumbnail.png']:strToU8('not read')});
+  const sc=doc=>zipSync(files(doc),{level:1});
+  const shapes=doc=>[
+    ['renamed',new File([sc(doc)],'Caribou-mounts-and-guides.zip')],
+    ['no extension',new File([sc(doc)],'Caribou-mounts-and-guides')],
+    ['zipped',new File([zipSync({'Caribou-mounts-and-guides.sc':sc(doc)})],'Caribou-mounts-and-guides.sc.zip')],
+    ['zipped in a folder',new File([zipSync({'From Julius/Caribou.sc':sc(doc),'__MACOSX/From Julius/._Caribou.sc':strToU8('x')})],'a.zip')],
+    ['unpacked, zipped again',new File([zipSync(files(doc,'Caribou-mounts-and-guides/'))],'Caribou-mounts-and-guides.zip')],
+    ['dropped folder',Object.entries(files(doc)).map(([p,data])=>({path:p,file:new File([data],p.split('/').pop())}))],
+  ];
+  // Fake geometry of the right size: each shape gets as far as the last check, the original geometry's hash.
+  for(const [label,file] of shapes(input))await assert.rejects(openDesktop(file),/original geometry changed/,label);
+  // The design's own rules hold inside any wrapping.
+  for(const [label,file] of shapes({...input,features:[...input.features,{id:3,type:'import'}]}))
+    await assert.rejects(openDesktop(file),/Keep the original assembly/,label);
+  // In an unpacked folder, only SolidCraft's files, as in a .sc.
+  await assert.rejects(openDesktop(new File([zipSync({...files(input,'x/'),'x/notes.txt':strToU8('mine')})],'x.zip')),
+    /isn’t a supported Caribou section/);
+});
 test('desktop: reject arbitrary archives, path traversal and a tampered STEP even at the expected size',async()=>{
   const file=data=>new File([zipSync(data,{level:1})],'example.sc');
   await assert.rejects(openDesktop(new File(['not CAD'],'wrong.sc')));

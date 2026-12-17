@@ -4,39 +4,68 @@
 // reviewing pull requests (open CAD pull requests, or any by number).
 import { ref, watch } from 'vue';
 import type { Pull } from './GitApi';
+import { droppedDesign, type DesktopInput } from './DesktopTransfer';
 
 const props = defineProps<{
   project: string; pulls: Pull[]; desktop: boolean; busy: boolean;
   transfer: string; desktopHint: string; desktopError: string;
 }>();
-const emit = defineEmits<{ import: [file: File] }>();
+const emit = defineEmits<{ import: [input: DesktopInput | Promise<DesktopInput>] }>();
 
 const open = ref(false);
+const over = ref(false);
 const file = ref<HTMLInputElement>();
 const number = ref('');
 // After Download .sc on the model, the next step is in here: bring the edited file back.
 watch(() => props.desktopHint, hint => { if (hint && props.desktop) open.value = true; });
 
+// Any file can be chosen: a .sc renamed or zipped on its way back is judged by its content.
 function chosen(event: Event) {
   const input = event.target as HTMLInputElement;
   const picked = input.files?.[0];
   input.value = '';
   if (picked) emit('import', picked);
 }
+
+// Files dragged onto this card open it and show where they go. dragover repeats while they are
+// over it; when it stops, the highlight goes.
+let overTimer = 0;
+const carriesFiles = (event: DragEvent) => props.desktop && !!event.dataTransfer?.types.includes('Files');
+function dragging(event: DragEvent) {
+  if (!carriesFiles(event)) return;
+  event.preventDefault();
+  event.dataTransfer!.dropEffect = props.busy ? 'none' : 'copy';
+  open.value = true;
+  over.value = true;
+  clearTimeout(overTimer);
+  overTimer = window.setTimeout(() => { over.value = false; }, 300);
+}
+function dropped(event: DragEvent) {
+  if (!carriesFiles(event)) return;
+  event.preventDefault();
+  over.value = false;
+  if (props.busy) return;
+  // Its errors show where the import runs; if no import runs (a draft is open), they go nowhere.
+  const files = droppedDesign(event.dataTransfer!);
+  files.catch(() => {});
+  emit('import', files);
+}
 </script>
 
 <template>
   <p v-if="transfer || desktopHint" class="feedback" role="status">{{ transfer || desktopHint }}</p>
   <p v-if="desktopError" class="feedback error" role="alert">{{ desktopError }}</p>
-  <details class="more" :open="open" @toggle="open = ($event.target as HTMLDetailsElement).open">
+  <details class="more" :open="open" @toggle="open = ($event.target as HTMLDetailsElement).open"
+    @dragenter="dragging" @dragover="dragging" @drop="dropped">
     <summary>More ways to contribute <span v-if="pulls.length" class="count">{{ pulls.length }} open pull request{{ pulls.length === 1 ? '' : 's' }}</span></summary>
     <div class="ways">
-      <section v-if="desktop">
+      <section v-if="desktop" class="desktop" :class="{ over }">
         <h3>Work in SolidCraft on your computer</h3>
         <p>Select a section in the model and choose Download .sc. Open it in SolidCraft, add a feature and save.
           Bring the file back here to compare it in 3D and keep it as a draft. No Git setup.</p>
-        <input ref="file" hidden type="file" accept=".sc" @change="chosen" />
+        <input ref="file" hidden type="file" @change="chosen" />
         <button type="button" :disabled="busy" @click="file?.click()">Import desktop changes</button>
+        <p class="drop">{{ over ? 'Drop it to import.' : 'You can also drop it here: the file (renamed or zipped is fine) or its unzipped folder.' }}</p>
       </section>
       <section>
         <h3>Work with an AI agent</h3>
@@ -79,6 +108,9 @@ button:hover { border-color: var(--border-strong); background: var(--surface-hov
 button:disabled { opacity: .55; cursor: not-allowed; }
 .feedback { margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; background: var(--surface-hover); color: var(--fg-2); font-size: 12px; }
 .feedback.error { color: var(--red-11, #c43c3c); }
+.desktop { border-radius: 10px; outline: 1px dashed transparent; outline-offset: 6px; }
+.desktop.over { outline-color: var(--accent); background: var(--surface-hover); }
+.drop { margin: 8px 0 0; font-size: 11px; }
 @media (max-width: 860px) { .ways { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 560px) { button { min-height: 40px; } }
 </style>
