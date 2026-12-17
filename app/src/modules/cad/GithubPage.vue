@@ -913,6 +913,9 @@ watch(() => route.query.pr, load, { immediate: true });
       </article>
     </div>
 
+    <!-- The catalogue and local/account storage race on reload. Don't launch
+         main's renderer (or ten reads) until a restored draft has first refusal. -->
+    <p v-else-if="caribou && index && !restoredDraftChecked" class="box" role="status">Checking for saved drafts…</p>
     <template v-else-if="index">
       <AssemblyView v-if="caribou && publishedSections.length" class="overview"
         :key="index.base_sha + ':' + publishedSections.join(',')" :names="publishedSections" :sha="index.base_sha"

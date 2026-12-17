@@ -209,6 +209,22 @@ async function run(){
     assert.deepEqual(bridges,['editor','reader','reader','editor','editor','editor']);
     // The other section must be read at the DRAFT base even when main has moved.
     sha=newer;reads.length=0;
+    // Make storage lose the race with the catalogue. No main assembly may
+    // mount while the page is deciding whether to reopen the old draft.
+    await p.addInitScript(()=>{
+      if(window!==top)return;
+      const open=indexedDB.open.bind(indexedDB);
+      indexedDB.open=(name,...args)=>{
+        const request=open(name,...args);
+        if(name==='arrow-cad-github'){
+          const success=Object.getOwnPropertyDescriptor(IDBRequest.prototype,'onsuccess');
+          Object.defineProperty(request,'onsuccess',{set(handler){
+            success.set.call(request,e=>setTimeout(()=>handler.call(request,e),350));
+          }});
+        }
+        return request;
+      };
+    });
     await p.reload({waitUntil:'domcontentloaded'});
     await p.getByText(/Main moved to/).first().waitFor();
     await button(p,'Keep editing').click();await dlg.getByText(/1 body ·/).waitFor();
