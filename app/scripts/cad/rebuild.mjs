@@ -2,7 +2,7 @@
 // The worker is isolated from GitHub, Arrow auth and the public app server.
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
-import {sameGeometry} from './lib.mjs';
+import {CARIBOU_SECTIONS, sameGeometry} from './lib.mjs';
 import {pinnedOrNewer} from './solidcraft.mjs';
 const digest=s=>createHash('sha256').update(s).digest('hex');
 const fail=(message,status=422)=>{throw Object.assign(Error(message),{status})};
@@ -12,7 +12,8 @@ export function rebuildGate({token,read,fetchImpl=fetch,now=Date.now}) {
   const id=(actor,a)=>digest(JSON.stringify([actor,a.name,a.base_sha,digest(a.document)]));
   const ttl=15*60*1000;
   function validate(a){
-    if(a.project!=='caribou'||!['frame','mounts-and-guides'].includes(a.name)||
+    // A section that isn't on main yet (the landing gear before Caribou #79) fails the base read below.
+    if(a.project!=='caribou'||!CARIBOU_SECTIONS.includes(a.name)||
        typeof a.base_sha!=='string'||!/^[a-f0-9]{40}$/.test(a.base_sha)||
        typeof a.document!=='string'||!a.document.isWellFormed()||Buffer.byteLength(a.document)>2*1024*1024)
       fail('Choose an existing Caribou section up to 2 MiB.');

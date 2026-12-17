@@ -66,7 +66,9 @@ function finishPractice(){exercise.value=undefined;sampleBase.value='';}
 
 const error=ref(''), working=ref(false), loading=ref(false), name=ref(''), pr=ref('');
 const busy=computed(()=>working.value || loading.value);
-const draftOnly=computed(()=>draft.value?.name==='landing-gear' || !!index.value?.staleAt || candidate.value || !!auth.value?.reviewer || !(auth.value?.configured || auth.value?.dual));
+// The landing gear can be proposed once it is on main (Caribou #79); until then its drafts stay local.
+const gearUnpublished=computed(()=>draft.value?.name==='landing-gear' && !index.value?.designs.some(d=>d.name==='landing-gear'));
+const draftOnly=computed(()=>gearUnpublished.value || !!index.value?.staleAt || candidate.value || !!auth.value?.reviewer || !(auth.value?.configured || auth.value?.dual));
 const conflict=ref(false);
 let revision:string|null=null;
 let loadId=0;
@@ -405,7 +407,8 @@ watch(()=>route.query.pr,load,{immediate:true});
       </div>
       <div class="row" v-if="auth">
         <span v-if="auth.login">@{{ auth.login }}</span>
-        <button v-if="auth.configured && !draftOnly" :disabled="busy" @click="connect">{{ auth.login?'Disconnect':'Connect GitHub' }}</button>
+        <!-- With a draft open, Propose this change offers Connect GitHub as a step of its GitHub path. -->
+        <button v-if="auth.configured && !draftOnly && (auth.login || !(auth.dual && draft))" :disabled="busy" @click="connect">{{ auth.login?'Disconnect':'Connect GitHub' }}</button>
         <span class="state" v-if="draftOnly">Local drafts · GitHub read only</span>
         <button :disabled="busy" @click="load">Refresh</button>
       </div>
@@ -440,6 +443,7 @@ watch(()=>route.query.pr,load,{immediate:true});
     <article v-else-if="published" class="box">
       <h2>Pull request opened</h2>
       <p>#{{ published.number }} · {{ published.title }}. Checks, reviews and discussion are on its review page.</p>
+      <p v-if="published.first_pr">{{ published.mode==='managed' ? 'A maintainer starts the checks on this PR.' : 'A maintainer starts the checks on your first PR.' }}</p>
       <div class="row actions">
         <RouterLink :to="url(published.number)">Review #{{ published.number }} in 3D</RouterLink>
         <a :href="published.url" target="_blank" rel="noopener">Open on GitHub ↗</a>

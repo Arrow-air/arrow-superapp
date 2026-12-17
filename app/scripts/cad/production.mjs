@@ -4,7 +4,7 @@ import {pathToFileURL} from 'node:url';
 import serve from 'serve-handler';
 import {readFileSync} from 'node:fs';
 import {githubGateway} from './github-gateway.mjs';
-import {configuredPublisher} from './publishing.mjs';
+import {actorList,configuredPublisher,publishingMode} from './publishing.mjs';
 import {pin} from './solidcraft.mjs';
 
 // The SolidCraft release this deployment accepts designs from. The daily upgrade reads it to
@@ -53,8 +53,9 @@ export function production(env) {
   const origin='https://app.arrowair.com';
   const reader=relay(env.CAD_READER_TOKEN);
   const publish=configuredPublisher(env,{read:reader});
-  const gateway=githubGateway({origin,publish,reader,pilot:env.CAD_PUBLISHING==='pilot',projects:['caribou'],clientId:publish && env.CAD_GITHUB_CLIENT_ID,
-    secret:publish && env.CAD_GITHUB_CLIENT_SECRET});
+  // CAD_PUBLISHING: 'pilot', 'open' or unset (read-only); CAD_BLOCKED_ACTORS applies in every mode.
+  const gateway=githubGateway({origin,publish,reader,pilot:publishingMode(env.CAD_PUBLISHING)==='pilot',projects:['caribou'],
+    blocked:actorList(env.CAD_BLOCKED_ACTORS),clientId:publish && env.CAD_GITHUB_CLIENT_ID,secret:publish && env.CAD_GITHUB_CLIENT_SECRET});
   let minute=0, calls=0;
   return async (req,res)=>{
     try {

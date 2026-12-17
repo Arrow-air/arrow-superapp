@@ -32,8 +32,9 @@ async function run(){
           case 'list':return r.fulfill({json:{repo,base_sha,pulls:[],designs:[{name,path:'cad/solidcraft/frame.json'}]}});
           case 'session':return r.fulfill({json:{configured:true,dual:true,pilot:true,login:mode==='managed'?null:'dev'}});
           case 'publish-options':return r.fulfill({json:{managed:mode==='managed'?'ready':'restricted',pilot:true,
-            credit:'Arrow member 64',repo:'Arrow-air/cad-submissions-caribou',login:'dev',
-            personal:{repo:'dev/project-caribou',state:mode==='personal'?'ready':'restricted'}}});
+            credit:{name:null,anonymous:'Arrow member 64'},repo:'Arrow-air/cad-submissions-caribou',login:'dev',
+            personal:mode==='personal'?{repo:'dev/project-caribou',state:'ready',cla:'signed',fork:'ok',app:'ok'}:
+              {repo:'dev/project-caribou',state:'restricted',cla:null}}});
           case 'check':
             checks.push(data);
             if(checks.length===1)return r.fulfill({status:422,json:{error:'Feature 2 failed to rebuild.'}});
@@ -58,11 +59,11 @@ async function run(){
       const check=button('Check geometry'),publish=button('Open public PR');
       async function open(){
         await p.reload({waitUntil:'domcontentloaded'});
-        if(mode!=='managed')await p.getByLabel('My GitHub fork',{exact:true}).check();
+        if(mode!=='managed')await p.getByLabel('Use my GitHub account',{exact:true}).check();
       }
       await open();
       if(mode==='restricted'){
-        await p.getByText(/This GitHub account is not in the pilot/).waitFor();
+        await p.getByText(/This GitHub account isn’t in the pilot/).waitFor();
         assert.equal(await check.count(),0);assert.equal(await publish.count(),0);assert.deepEqual(issues,[]);
         await ctx.close();console.log('PASS non-pilot denied');continue;
       }

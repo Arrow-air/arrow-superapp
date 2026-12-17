@@ -5,7 +5,7 @@
 // status/discuss: PR state, checks and conversation; a comment or review only on the
 // head the person reviewed. Merging stays on GitHub under the repository's own rules.
 import { createHash } from 'node:crypto';
-import { CAD_FOLDERS, GITHUB_PROJECTS, GITHUB_REPOS, HASHED_PROJECTS, sameGeometry, sectionRefs } from './lib.mjs';
+import { CAD_FOLDERS, CARIBOU_SECTIONS, GITHUB_PROJECTS, GITHUB_REPOS, HASHED_PROJECTS, sameGeometry, sectionRefs } from './lib.mjs';
 
 // Each upstream repository's design folders (lib.mjs CAD_FOLDERS): new designs go in the first.
 const FOLDERS = new Map(GITHUB_PROJECTS.map(p => [GITHUB_REPOS.get(p), CAD_FOLDERS.get(p)]));
@@ -48,8 +48,12 @@ function validate(text) {
   return text;
 }
 
+// A pull request's author_association when the repository's checks wait for a maintainer's
+// approval (project-caribou approves first-time contributors' workflow runs by hand).
+const FIRST_PR = new Set(['FIRST_TIMER', 'FIRST_TIME_CONTRIBUTOR', 'NONE']);
+
 export function githubCad({token, publication, fetchImpl = globalThis.fetch} = {}) {
-  async function api(path, {body, raw=false, missing=false, anon=false} = {}) {
+  async function api(path, {body, method, raw=false, missing=false, anon=false} = {}) {
     const headers = {Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json',
       'X-GitHub-Api-Version':'2022-11-28','User-Agent':'Arrow-shared-CAD'};
     const scoped=publication?.forkToken && (path==='/repos/'+publication.repo||path.startsWith('/repos/'+publication.repo+'/'));
@@ -57,7 +61,7 @@ export function githubCad({token, publication, fetchImpl = globalThis.fetch} = {
     if (body) headers['Content-Type'] = 'application/json';
     let r;
     try {
-      r = await fetchImpl('https://api.github.com' + path, {method:body ? 'POST' : 'GET', headers,
+      r = await fetchImpl('https://api.github.com' + path, {method:method || (body ? 'POST' : 'GET'), headers,
         body:body ? JSON.stringify(body) : undefined, redirect:'error', signal:AbortSignal.timeout(45000)});
     } catch { throw Error('GitHub did not respond. Check your fork and open PRs before retrying.'); }
     if (r.status === 404 && missing) return null;
@@ -274,14 +278,55 @@ export function githubCad({token, publication, fetchImpl = globalThis.fetch} = {
     check(typeof title==='string' && title.trim() && title.length<=160 && !/[\r\n]/.test(title),'Enter a single-line PR title up to 160 characters.');
     check(typeof body==='string' && body.length<=20000,'PR description exceeds 20,000 characters.');
     const bot=!!publication?.forkToken;
-    check(!publication || (publication.source && publication.id && (!hashed || ['frame','mounts-and-guides'].includes(name))), 'Unsupported publication target.');
+    // A Caribou section must also exist at the base (checked below): the landing gear can be
+    // proposed once it is on main.
+    check(!publication || (publication.source && publication.id && (!hashed || CARIBOU_SECTIONS.includes(name))), 'Unsupported publication target.');
     const login=bot?publication.owner:await user(), root='/repos/'+repo;
     if(publication){
       check(login===publication.owner && login!=='', 'Account changed. Reconnect and review.');
-      if(bot){
-        body='Submitted via Arrow Shared CAD by '+publication.credit+'.\n\n'+body;
-        check(body.length<=20000,'Shorten the description to include contributor credit.');
+      check(typeof publication.credit==='string' && publication.credit && !publication.credit.includes('\n'), 'Unsupported publication target.');
+    }
+    // Credit names come from publishing.mjs (an Arrow display name, an anonymous tag or a GitHub
+    // login), never an email address; the commit says the same as the PR.
+    const creditLine=publication?'Proposed by '+publication.credit+' via Arrow Shared CAD.':null;
+    const message=title.trim()+(creditLine?'\n\n'+creditLine:'');
+    // The PR description: the person's own text, then who proposed it and, for Arrow-path PRs,
+    // the CLA note and the hidden submitter marker. The 3D review link joins once GitHub numbers the PR.
+    function proposalBody(branch,review){
+      if(!publication)return body;
+      const footer=['---',creditLine];
+      if(publication.note)footer.push(publication.note);
+      if(review)footer.push('Review in 3D: '+review);
+      let text=(body.trim()?body.trimEnd()+'\n\n':'')+footer.join('\n');
+      if(publication.marker)text+='\n\n'+publication.marker(branch);
+      return text;
+    }
+    // At most publication.openLimit.max open CAD PRs per person upstream, counted before any write.
+    async function withinOpenLimit(){
+      const limit=publication?.openLimit;
+      if(!limit)return;
+      let open=0;
+      for(let page=1;page<=10;page++){
+        const pulls=await api(root+'/pulls?state=open&base=main&per_page=100&page='+page);
+        open+=pulls.filter(limit.mine).length;
+        if(pulls.length<100)break;
       }
+      check(open<limit.max,'You have '+open+' open CAD pull requests, the most Arrow takes from one person at a time. '+
+        'Wait for a review or close one on GitHub, then propose this one.');
+    }
+    // Adds the review link to the PR this flow just opened. A PR found again after a lost response
+    // gets it only if nobody has edited its description since.
+    async function linked(pr,branch,fresh){
+      const review=publication?.reviewUrl?publication.reviewUrl(pr.number):null;
+      let added=false;
+      if(review && (fresh || pr.body===proposalBody(branch,null))){
+        try{
+          await api(root+'/pulls/'+pr.number,{method:'PATCH',body:{body:proposalBody(branch,review)}});
+          added=true;
+        }catch{ /* The PR stands; the page shows the same link. */ }
+      }
+      return {...pull(repo,pr),branch,review_url:review,review_link:added||(!!review&&typeof pr.body==='string'&&pr.body.includes(review)),
+        first_pr:FIRST_PR.has(pr.author_association)};
     }
     check(confirmLogin===undefined || confirmLogin===login,'Your GitHub account changed. Reconnect and confirm again.');
     async function checkBase() {
@@ -340,17 +385,20 @@ export function githubCad({token, publication, fetchImpl = globalThis.fetch} = {
       if(open.length) {
         validatePull(open[0]);
         check(open.length===1 && open[0].head.sha===head_sha && (!publication||open[0].state==='open'),'Existing PR changed or closed. Inspect it on GitHub.');
-        return {...pull(repo,open[0]),branch};
+        return linked(open[0],branch,false);
       }
+      // The branch is there but its PR was never opened.
+      await withinOpenLimit();
     } else {
       if(publication){
         await checkBase();
         const prior=await api(root+'/pulls?state=all&base=main&head='+encodeURIComponent(login+':'+branch));
         check(prior.length===0,'A previous proposal exists. Check the pull request list.');
       }
+      await withinOpenLimit();
       const blob=await api(fork+'/git/blobs',{body:{content:Buffer.from(document).toString('base64'),encoding:'base64'}});
       const updated=await api(fork+'/git/trees',{body:{base_tree:oid(base.tree.sha),tree:[{path,mode:'100644',type:'blob',sha:oid(blob.sha)}]}});
-      const created=await api(fork+'/git/commits',{body:{message:title.trim(),tree:oid(updated.sha),parents:[base_sha]}});
+      const created=await api(fork+'/git/commits',{body:{message,tree:oid(updated.sha),parents:[base_sha]}});
       head_sha=oid(created.sha);
       if(publication)await checkBase();
       await api(fork+'/git/refs',{body:{ref:'refs/heads/'+branch,sha:head_sha}});
@@ -363,11 +411,11 @@ export function githubCad({token, publication, fetchImpl = globalThis.fetch} = {
       await checkBase();
       check((await api(refPath)).object.sha===head_sha,'The fork changed before opening the PR.');
     }
-    const pr=await api(root+'/pulls',{body:{title:title.trim(),body,base:'main',head:login+':'+branch,
+    const pr=await api(root+'/pulls',{body:{title:title.trim(),body:proposalBody(branch,null),base:'main',head:login+':'+branch,
       ...(bot?{head_repo:publication.repo.split('/')[1]}:{}),maintainer_can_modify:false}});
     validatePull(pr);
     check(pr.head.sha===head_sha,'GitHub opened a PR with a different head. Review it directly on GitHub.');
-    return {...pull(repo,pr),branch};
+    return linked(pr,branch,true);
   }
   return {user, identity, async call(action,args={}) {
     const repo=GITHUB_REPOS.get(args?.project), hashed=HASHED_PROJECTS.has(args?.project);
