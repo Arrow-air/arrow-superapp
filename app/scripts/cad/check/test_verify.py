@@ -57,9 +57,10 @@ class RebuildTest(unittest.TestCase):
             with self.subTest(section=name):
                 raw = subprocess.check_output(["node", split, name, record], input=aircraft, timeout=30)
                 self.assertEqual(verify.sha(raw), digest)
-                self.assertEqual(verify.address_gib(name, raw), 2)  # the HTTP worker
-                self.assertEqual(verify.address_gib(name, raw + b" ", release_check=True), 2)
-                self.assertEqual(verify.address_gib(name, raw, release_check=True), verify.RELEASE_GIB.get(name, 2))
+                ordinary = (200, 180, 2) if name == "power" else (103, 55, 2)
+                self.assertEqual(verify.budget(name, raw), ordinary)  # the HTTP worker
+                self.assertEqual(verify.budget(name, raw + b" ", release_check=True), ordinary)
+                self.assertEqual(verify.budget(name, raw, release_check=True), verify.RELEASE.get(name, ordinary))
                 start = resource.getrusage(resource.RUSAGE_CHILDREN)
                 result = verify.rebuild(store, name, raw, release_check=True)
                 end = resource.getrusage(resource.RUSAGE_CHILDREN)

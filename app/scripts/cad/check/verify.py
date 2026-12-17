@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from typing import NamedTuple
 import urllib.request
 import zipfile
 
@@ -325,26 +326,37 @@ def independent_placements(base, doc):
     return pairs
 
 
-# Only a CI rebuild of an exact initial document, never a contributor edit
-# or an HTTP request. Power alone peaked above 11 GB in the release test.
-RELEASE_GIB = {"propulsion": 3, "power": 13, "avionics": 3}
+class Budget(NamedTuple):
+    cpu: int  # seconds summed over all evaluator threads
+    wall: int
+    gib: int  # Linux address space, not resident memory
 
 
-def address_gib(section, raw, *, release_check=False):
-    if release_check and section in RELEASE_GIB and sha(raw) == DETAILS[section][2]:
-        return RELEASE_GIB[section]
-    return 2
+DEFAULT = Budget(103, 55, 2)
+POWER = Budget(200, 180, 2)
+# Only CI can request these, and only for the exact release bytes.
+# The Linux runner exceeded 200 CPU seconds for Power, and reached
+# 105 for Avionics. Power alone peaked above 11 GB in local testing.
+RELEASE = {
+    "propulsion": Budget(165, 100, 3),
+    "power": Budget(380, 270, 13),
+    "avionics": Budget(165, 100, 3),
+}
 
 
-def limits(large=False, gib=2):
-    # CPU is summed over evaluator threads. Power alone has 14,555
-    # bodies; its baseline takes ~135 CPU seconds. Keep separate wall,
-    # address-space and file-size limits and the one-job worker.
-    resource.setrlimit(resource.RLIMIT_CPU, (200, 205) if large else (103, 106))
+def budget(section, raw, *, release_check=False):
+    if release_check and section in RELEASE and sha(raw) == DETAILS[section][2]:
+        return RELEASE[section]
+    return POWER if section == "power" else DEFAULT
+
+
+def limits(bound):
+    grace = 3 if bound == DEFAULT else 5
+    resource.setrlimit(resource.RLIMIT_CPU, (bound.cpu, bound.cpu + grace))
     resource.setrlimit(resource.RLIMIT_FSIZE, (64 * 1024**2, 64 * 1024**2))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     if sys.platform.startswith("linux"):
-        resource.setrlimit(resource.RLIMIT_AS, (gib * 1024**3, gib * 1024**3))
+        resource.setrlimit(resource.RLIMIT_AS, (bound.gib * 1024**3,) * 2)
 
 
 def rebuild(root, section, raw, before=None, *, release_check=False):
@@ -367,18 +379,18 @@ def rebuild(root, section, raw, before=None, *, release_check=False):
                 z.writestr("blobs/" + key + ".step", blob)
             z.writestr("container.json", '{"format":"solidcraft-container/1"}')
         # Native evaluator receives no tokens, no shell and no user-controlled paths.
-        large = section == "power"
-        gib = address_gib(section, raw, release_check=release_check)
-        timeout = 180 if large else 55
+        bound = budget(section, raw, release_check=release_check)
         env = {"HOME": td, "RAYON_NUM_THREADS": "2"}
-        if gib > 2:
+        if bound.gib > 2:
             env["MALLOC_ARENA_MAX"] = "2"
         p = subprocess.run([root.resolve() / "solidcraft-cli", "eval", "--in", "part.sc",
                             "--quiet", "--json-out", "report.json"], cwd=td, env=env,
                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                           preexec_fn=lambda: limits(large, gib), timeout=timeout)
-        if p.returncode in (-24, -9):
-            raise subprocess.TimeoutExpired("rebuild", timeout)
+                           preexec_fn=lambda: limits(bound), timeout=bound.wall)
+        if p.returncode == -24:
+            raise subprocess.TimeoutExpired(section + " CPU", bound.cpu)
+        if p.returncode == -9:
+            raise ValueError(f"{section}: SolidCraft was killed before completion.")
         report = folder / "report.json"
         ensure(p.returncode == 0 or report.is_file(),
                f"{section}: SolidCraft exited with status {p.returncode} without a report.")
