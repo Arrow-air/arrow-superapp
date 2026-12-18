@@ -3,7 +3,7 @@
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {CARIBOU_SECTIONS, sameGeometry} from './lib.mjs';
-import {independentPlacements} from './placements.mjs';
+import {layoutChanges} from './placements.mjs';
 import {pinnedOrNewer} from './solidcraft.mjs';
 const digest=s=>createHash('sha256').update(s).digest('hex');
 const fail=(message,status=422)=>{throw Object.assign(Error(message),{status})};
@@ -39,15 +39,15 @@ export function rebuildGate({token,read,fetchImpl=fetch,now=Date.now}) {
       sameGeometry(base.document,document);
       const a=JSON.parse(base.document),b=JSON.parse(document);
       if(!isDeepStrictEqual(a.features[0],b.features[0]))
-        fail('Keep the original import, linked components and placements.');
-      // The same placements, or some made independent in the editor (placements.mjs).
-      try{independentPlacements(a,b);}catch(e){fail(e.message);}
+        fail('Keep the original import. Add parts, features and moves on top of it.');
+      // Imported parts stay as they are; new parts, placements and moves as placements.mjs allows.
+      try{layoutChanges(a,b);}catch(e){fail(e.message);}
       if(isDeepStrictEqual(a,b))fail('Make a design change before checking.');
       let res;
       try{
         res=await fetchImpl('https://cad-check.arrowair.com/rebuild/'+name,{
           method:'POST',redirect:'error',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-          body:document,signal:AbortSignal.timeout(65000)
+          body:document,signal:AbortSignal.timeout(name==='power'?190000:65000)
         });
       }catch{fail('Geometry check unavailable. Nothing was published.',503)}
       if(res.status===422){
@@ -56,10 +56,11 @@ export function rebuildGate({token,read,fetchImpl=fetch,now=Date.now}) {
       }
       if(!res.ok)fail('Geometry checker unavailable. Nothing was published.',503);
       const r=await res.json().catch(()=>null);
-      // The checker runs the pinned SolidCraft, or the next one while a daily upgrade rolls out.
+      // The checker runs the pinned SolidCraft, or the next one while a daily upgrade rolls out. Its
+      // volume_mm3 is of the bodies it measured: none for a record section's draft that only moves parts.
       if(!r||!pinnedOrNewer(r.version)||r.section!==name||r.sha256!==digest(document)||
-         r.features!==b.features.length||!Number.isSafeInteger(r.bodies)||r.bodies<1||r.bodies>512||
-         !(Number.isFinite(r.volume_mm3)&&r.volume_mm3>0)||!Number.isSafeInteger(r.warnings)||r.warnings<0)
+         r.features!==b.features.length||!Number.isSafeInteger(r.bodies)||r.bodies<1||r.bodies>(b.features[0].records_blob?16384:512)||
+         !(Number.isFinite(r.volume_mm3)&&r.volume_mm3>=0)||!Number.isSafeInteger(r.warnings)||r.warnings<0)
         fail('The check result did not match your draft. Nothing was published.',502);
       const result={version:r.version,sha256:r.sha256,features:r.features,bodies:r.bodies,
         warnings:r.warnings,volume_mm3:r.volume_mm3,until:now()+ttl};

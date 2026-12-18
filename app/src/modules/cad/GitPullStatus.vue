@@ -1,13 +1,19 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import Markdown from '../../lib/Markdown.vue';
 import { gh, type Posted, type PullStatus, type Verdict } from './GitApi';
 import { loadNote, saveNote } from './GitDraft';
+import { base64 } from './ChangePictures';
+import { COMMENT_IMAGE_LIMIT, githubText, imageFiles, prepareImage, type Attachment } from './commentImages';
+import { imagesRepo } from '../../../scripts/cad/review-pictures.mjs';
 
 // Status, checks and discussion for one PR. Anything posted is pinned to `head`, the
 // commit this page compared; merging always happens on GitHub under the repo's rules.
+// Posting here: off (the pilot, or no GitHub sign-in on this site: comment on GitHub), connect
+// (sign in with GitHub first), or ready (write, attach images where `images`, and post).
 const props = defineProps<{
   project: string; number: number; head: string;
-  login: string | null; configured: boolean; inspected: boolean;
+  login: string | null; configured: boolean; inspected: boolean; pilot?: boolean; images?: boolean;
 }>();
 const emit = defineEmits<{ connect: []; reload: [] }>();
 const s = ref<PullStatus>();
@@ -15,6 +21,7 @@ const error = ref(''), loading = ref(false), posting = ref(false);
 const posted = ref<Posted>();
 const note = ref(loadNote(props.project, props.number));
 watch(note, text => saveNote(props.project, props.number, text));
+const mode = computed<'off' | 'connect' | 'ready'>(() => props.login ? 'ready' : props.configured ? 'connect' : 'off');
 
 const short = (sha: string) => sha.slice(0, 8);
 const repo = computed(() => s.value?.url.replace('https://github.com/', '').replace(/\/pull\/\d+$/, '') ?? '');
@@ -55,6 +62,45 @@ const blocked = computed(() => !s.value ? 'Loading status…' : !open.value ? 'T
 const verdictWhy = computed(() => blocked.value || (own.value ? 'You opened this pull request, so GitHub only accepts comments from you.' :
   !props.inspected ? 'Open the 3D comparison of this head before approving or requesting changes.' : ''));
 
+// ---- Images for the next post: paste, drop or attach; thumbnails until it's posted ----
+const attached = ref<Attachment[]>([]);
+const preparing = ref(0), attachError = ref('');
+const picker = ref<HTMLInputElement>();
+const something = computed(() => !!note.value.trim() || attached.value.length > 0);
+async function add(files: File[]) {
+  if (!props.images || !files.length) return;
+  attachError.value = '';
+  const room = COMMENT_IMAGE_LIMIT - attached.value.length - preparing.value;
+  if (files.length > room) attachError.value = 'Up to ' + COMMENT_IMAGE_LIMIT + ' images per post.';
+  for (const file of files.slice(0, Math.max(0, room))) {
+    preparing.value++;
+    try { attached.value = [...attached.value, await prepareImage(file)]; }
+    catch (e) { attachError.value = (e as Error).message; }
+    finally { preparing.value--; }
+  }
+}
+function paste(e: ClipboardEvent) {
+  const files = imageFiles(e.clipboardData);
+  if (!files.length || !props.images) return;
+  e.preventDefault();
+  void add(files);
+}
+function drop(e: DragEvent) {
+  const files = imageFiles(e.dataTransfer);
+  if (!files.length || !props.images) return;
+  e.preventDefault();
+  void add(files);
+}
+function picked() {
+  void add([...(picker.value?.files ?? [])]);
+  if (picker.value) picker.value.value = '';
+}
+function remove(a: Attachment) {
+  URL.revokeObjectURL(a.url);
+  attached.value = attached.value.filter(x => x !== a);
+}
+onBeforeUnmount(() => { for (const a of attached.value) URL.revokeObjectURL(a.url); });
+
 async function load() {
   if (loading.value) return;
   loading.value = true; error.value = '';
@@ -64,15 +110,20 @@ async function load() {
 }
 async function post(event: Verdict) {
   const login = props.login;
-  if (!login || !s.value || posting.value || blocked.value) return;
+  if (!login || !s.value || posting.value || preparing.value || blocked.value) return;
   const verb = { comment: 'Comment on', review: 'Review', approve: 'Approve', request_changes: 'Request changes on' }[event];
+  const images = attached.value;
+  const with_ = images.length ? '\nWith ' + images.length + (images.length === 1 ? ' image' : ' images') + ', stored publicly in ' + imagesRepo(props.project) + '.' : '';
   if (!confirm(verb + ' ' + repo.value + ' #' + props.number + ' as @' + login + '?\n\nPinned to head ' + short(props.head) +
-      '. It is public on GitHub and cannot be removed from Arrow. Merging stays on GitHub.')) return;
+      '. It is public on GitHub and cannot be removed from Arrow. Merging stays on GitHub.' + with_)) return;
   posting.value = true; error.value = ''; posted.value = undefined;
   try {
-    posted.value = await gh<Posted>(props.project, 'discuss', { number: props.number, head_sha: props.head,
-      body: note.value, event, confirmLogin: login });
+    const args: Record<string, unknown> = { number: props.number, head_sha: props.head, body: note.value, event, confirmLogin: login };
+    if (images.length) args.images = await Promise.all(images.map(a => base64(a.blob)));
+    posted.value = await gh<Posted>(props.project, 'discuss', args);
     note.value = '';
+    for (const a of images) URL.revokeObjectURL(a.url);
+    attached.value = attached.value.filter(a => !images.includes(a));
   } catch (e) { error.value = e instanceof Error ? e.message : String(e); }
   finally { posting.value = false; }
   void load();
@@ -136,7 +187,7 @@ watch(() => [props.number, props.head], () => { posted.value = undefined; void l
           <li v-for="(c, i) in s.comments" :key="i">
             <div class="row"><strong>@{{ c.user }}</strong><span class="muted">{{ date(c.created_at) }}</span>
               <a v-if="c.url" :href="c.url" target="_blank" rel="noopener">↗</a></div>
-            <p class="body">{{ c.body }}</p>
+            <Markdown class="body" :text="githubText(c.body)" :shift="3" />
           </li>
         </ol>
         <p v-if="s.comments === null">Comments are not readable here. <a :href="s.links.conversation" target="_blank" rel="noopener">Read them on GitHub ↗</a></p>
@@ -145,28 +196,49 @@ watch(() => [props.number, props.head], () => { posted.value = undefined; void l
         <p v-else-if="!s.comments.length" class="muted">No comments yet.</p>
       </section>
 
-      <form class="compose" @submit.prevent>
-        <label>Comment or review note
-          <textarea v-model="note" rows="3" maxlength="20000" placeholder="What did you check? What should change?" /></label>
-        <template v-if="login">
-          <p class="muted">Posts publicly as @{{ login }}, pinned to head {{ short(head) }}. You confirm each post.
-            Unsent text stays in this tab.</p>
-          <div class="row">
-            <button type="button" class="primary" :disabled="posting || !!blocked || !note.trim()" @click="post('comment')">Comment</button>
-            <button type="button" :disabled="posting || !!verdictWhy" @click="post('approve')">Approve</button>
-            <button type="button" :disabled="posting || !!verdictWhy || !note.trim()" @click="post('request_changes')">Request changes</button>
-          </div>
-          <p v-if="verdictWhy" class="muted">{{ verdictWhy }}</p>
-        </template>
-        <div v-else-if="configured" class="row">
+      <div v-if="mode === 'off'" class="compose off">
+        <p class="muted">{{ pilot ? 'Commenting here opens when proposals open to everyone. Until then, comment on GitHub, where you can paste images.'
+          : 'Commenting isn’t available on this site. Comment on GitHub, where you can paste images.' }}</p>
+        <a class="button primary" :href="s.links.conversation" target="_blank" rel="noopener">Comment on GitHub ↗</a>
+      </div>
+      <div v-else-if="mode === 'connect'" class="compose">
+        <p class="muted">Connect your GitHub account to comment or review here{{ images ? ', with images' : '' }}. Posts go to GitHub under your name.</p>
+        <div class="row">
           <button type="button" class="primary" @click="emit('connect')">Connect GitHub to comment</button>
-          <span class="muted">Your note is kept while you sign in.</span>
+          <a :href="s.links.conversation" target="_blank" rel="noopener">Or comment on GitHub ↗</a>
         </div>
-        <p v-else class="muted">GitHub sign-in is off on this site.
-          <a :href="s.links.conversation" target="_blank" rel="noopener">Comment on GitHub ↗</a></p>
-        <p v-if="posted" role="status">Posted. <a :href="posted.url" target="_blank" rel="noopener">View on GitHub ↗</a>
-          <template v-if="posted.moved"> New commits arrived meanwhile; your post names head {{ short(posted.head_sha) }}.</template></p>
+      </div>
+      <form v-else class="compose" @submit.prevent>
+        <label>Comment or review note
+          <textarea v-model="note" rows="3" maxlength="20000" placeholder="What did you check? What should change?"
+            @paste="paste" @drop="drop" @dragover.prevent /></label>
+        <template v-if="images">
+          <ul v-if="attached.length || preparing" class="attached" aria-label="Images to post">
+            <li v-for="a in attached" :key="a.id">
+              <img :src="a.url" :alt="a.name" />
+              <button type="button" class="remove" :aria-label="'Remove ' + a.name" :disabled="posting" @click="remove(a)">×</button>
+            </li>
+            <li v-if="preparing" class="preparing" role="status">Preparing…</li>
+          </ul>
+          <div class="row">
+            <button type="button" :disabled="posting || attached.length + preparing >= COMMENT_IMAGE_LIMIT" @click="picker?.click()">Attach images</button>
+            <span class="muted">Paste or attach up to {{ COMMENT_IMAGE_LIMIT }} (PNG, JPEG or WebP, 5 MB each). Arrow re-encodes them and keeps
+              them public in {{ imagesRepo(project) }}, so GitHub shows them too.</span>
+            <input ref="picker" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden @change="picked" />
+          </div>
+          <p v-if="attachError" class="error" role="alert">{{ attachError }}</p>
+        </template>
+        <p class="muted">Posts publicly as @{{ login }}, pinned to head {{ short(head) }}. You confirm each post.
+          Unsent text stays in this tab.</p>
+        <div class="row">
+          <button type="button" class="primary" :disabled="posting || !!preparing || !!blocked || !something" @click="post('comment')">Comment</button>
+          <button type="button" :disabled="posting || !!preparing || !!verdictWhy" @click="post('approve')">Approve</button>
+          <button type="button" :disabled="posting || !!preparing || !!verdictWhy || !something" @click="post('request_changes')">Request changes</button>
+        </div>
+        <p v-if="verdictWhy" class="muted">{{ verdictWhy }}</p>
       </form>
+      <p v-if="posted" role="status">Posted. <a :href="posted.url" target="_blank" rel="noopener">View on GitHub ↗</a>
+        <template v-if="posted.moved"> New commits arrived meanwhile; your post names head {{ short(posted.head_sha) }}.</template></p>
     </template>
   </article>
 </template>
@@ -183,16 +255,23 @@ h3,h4,p { margin:0 } h4 { margin-bottom:6px; font-size:14px }
 .dot { width:8px; height:8px; border-radius:50%; background:#c69026; flex:none }
 [data-tone=ok] .dot { background:#3e9b4f } [data-tone=bad] .dot { background:#d56457 }
 .comments li { border-top:1px solid var(--border); padding-top:8px }
-.body { white-space:pre-wrap; overflow-wrap:anywhere; margin-top:4px }
+.body { margin-top:4px }
+.body :deep(img) { max-height:360px; width:auto }
 .warning { padding:10px; border-radius:10px; background:var(--surface-hover) }
 .compose { display:grid; gap:8px }
+.compose.off { justify-items:start }
 .compose label { display:grid; gap:6px }
 textarea { font:inherit; color:inherit; background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:8px; width:100%; box-sizing:border-box }
 .row { display:flex; gap:9px; align-items:center; flex-wrap:wrap }
 a { color:var(--accent-text); text-decoration:none }
 a:hover { text-decoration:underline }
-button { font:inherit; color:inherit; background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:7px 12px; cursor:pointer }
-button:hover { border-color:var(--border-strong); background:var(--surface-hover) }
-button.primary { color:white; background:#4055bd; border-color:#5169cd; font-weight:550 }
+button, a.button { font:inherit; color:inherit; background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:7px 12px; cursor:pointer }
+button:hover, a.button:hover { border-color:var(--border-strong); background:var(--surface-hover); text-decoration:none }
+button.primary, a.button.primary { color:white; background:#4055bd; border-color:#5169cd; font-weight:550 }
 button:disabled { opacity:.55; cursor:not-allowed }
+.attached { list-style:none; margin:0; padding:0; display:flex; gap:8px; flex-wrap:wrap }
+.attached li { position:relative; width:96px; height:72px; border-radius:8px; overflow:hidden; border:1px solid var(--border); background:var(--surface-hover) }
+.attached img { width:100%; height:100%; object-fit:cover }
+.attached .preparing { display:grid; place-items:center; font-size:12px; color:var(--fg-muted) }
+.remove { position:absolute; top:3px; right:3px; padding:0 6px; line-height:18px; font-size:14px; border-radius:6px; background:rgba(20,23,29,.8); color:#fff; border:0 }
 </style>

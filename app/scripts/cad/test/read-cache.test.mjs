@@ -6,8 +6,8 @@ import {relay} from '../production.mjs';
 import {readerClient} from '../reader.mjs';
 
 const project='caribou', sha='a'.repeat(40);
-const hashes={'mounts-and-guides':'4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106',
-  frame:'c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286'};
+const hashes={'mounts-and-guides':'d5417e9ae958ee76a9bd387714f9011a82ac7bf2187b4d8424e0228a4099e7b1',
+  frame:'0f66c4162ffb75825a98ced725011976f0fee678287e9e15fbf3417a78bedb00'};
 function fixture(includeFrame=true){
   const calls=[];
   const clock={at:1,offline:false};
@@ -86,7 +86,7 @@ test('reader requires a single public repository and a strictly read-only token'
 });
 
 test('gear is optional on past commits but must match the exact approved import when listed',async()=>{
-  const gear='83b2e96486040ffd8e614f7e18fb79b7eedbb3fd4af8d57b7194c065bbc40d2f';
+  const gear='71e0ce469625b860b422f488417d26b9875fea5c656154a890229025a3c54575';
   const list=async(names,hash=gear)=>{
     const read=publicReads(async(action,args)=>{
       if(action==='list')return {base_sha:sha,designs:names.map(name=>({name}))};
@@ -98,6 +98,8 @@ test('gear is optional on past commits but must match the exact approved import 
   const names=[...Object.keys(hashes),'landing-gear'];
   assert.equal((await list(names)).designs.length,3);
   await assert.rejects(list(names,'wrong'),/temporarily/);
+  // The 16 Dec landing gear import (dropped 18 Dec, Caribou #86).
+  await assert.rejects(list(names,'83b2e96486040ffd8e614f7e18fb79b7eedbb3fd4af8d57b7194c065bbc40d2f'),/temporarily/);
   await assert.rejects(list(['frame','landing-gear']),/temporarily/);
   await assert.rejects(list([...names,'landing-gear']),/temporarily/);
   await assert.rejects(fixture(false).read('read',{project,name:'landing-gear',sha}));

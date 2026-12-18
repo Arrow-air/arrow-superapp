@@ -3,6 +3,7 @@
 import {createServer} from 'node:http';
 import {randomBytes,createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
+import {gzipSync} from 'node:zlib';
 import {configuredPublisher} from './publishing.mjs';
 import {githubCad} from './github.mjs';
 import {GITHUB_PROJECTS} from './lib.mjs';
@@ -14,6 +15,15 @@ const json=(res,status,value)=>{
   res.writeHead(status,{'Content-Type':'application/json'});
   res.end(JSON.stringify(value));
 };
+// The public reader's answers (a section document is up to 2 MB of JSON; gzip makes it about 14 times
+// smaller), gzipped for a browser that accepts it. Only these: nothing secret or tied to a session.
+const shared=(req,res,value)=>{
+  const body=JSON.stringify(value);
+  if(body.length<1024 || !/\bgzip\b/.test(String(req.headers['accept-encoding']||'')))return json(res,200,value);
+  const data=gzipSync(body,{level:6});
+  res.writeHead(200,{'Content-Type':'application/json','Content-Encoding':'gzip','Content-Length':data.length,Vary:'Accept-Encoding'});
+  res.end(data);
+};
 const redirect=(res,url)=>{res.writeHead(303,{Location:url});res.end();};
 // Writes need the session's token and the account the person confirmed on the page.
 const WRITES=['propose','discuss','submit-fork'];
@@ -21,12 +31,17 @@ const ROUTES=['verify-fork','list','read','review','status',...WRITES];
 // Handled by the publisher (publishing.mjs), which also reads the Arrow sign-in.
 const PUBLISHING=['publish-options','publish','check','accept-cla'];
 const BLOCKED='This GitHub account can’t use Arrow’s Shared CAD.';
+// In memory, one replica: GitHub sign-ins waiting for GitHub's answer, signed-in sessions in all, and
+// the signed-in sessions one GitHub account may hold (its oldest ends when it signs in again).
+const PENDING_SIGN_INS=1000, SIGNED_SESSIONS=2000, SESSIONS_PER_ACCOUNT=5;
 // Sign-in returns to the same CAD page (e.g. ?pr=12), never to another path or origin.
 const back=(project,path)=>typeof path==='string' && path.length<=200 &&
   new RegExp('^/'+project+'/overview/cad(\\?[A-Za-z0-9&=._-]{1,160})?$').test(path) ? path : '/'+project+'/overview/cad';
 
 // blocked: actors ("github:<id>", publishing.mjs actorList) refused on every route, from sign-in on.
-export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch,allowedUsers,personalFork=false,publish,projects=GITHUB_PROJECTS,reviewers,reader,pilot=false,blocked=new Set()}) {
+// images: the publisher's image host (review-images.mjs imageHost); with it, a comment or review can
+// carry up to 5 images, re-encoded and stored in Arrow's submissions fork before anything is posted.
+export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch,allowedUsers,personalFork=false,publish,projects=GITHUB_PROJECTS,reviewers,reader,pilot=false,blocked=new Set(),images=null}) {
   const configured=!!(clientId && secret);
   if(!origin || new URL(origin).origin!==origin || configured && !origin.startsWith('https://'))
     throw Error('Configure the precise public origin (HTTPS required for sign-in).');
@@ -39,13 +54,25 @@ export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch
     if(sessions.get(sid)?.until<=Date.now())sessions.delete(sid);
     return {sid,current:sessions.get(sid)};
   }
+  // A sign-in still on its way to GitHub (state and verifier) costs nothing to start, so anyone can
+  // start thousands of them: they wait in a line of their own, and the oldest makes room for a new one
+  // (a person comes back from GitHub within minutes). A signed-in session needs a GitHub account: each
+  // account keeps its newest few, so filling the table takes hundreds of accounts, never one script,
+  // and a flood of either kind never blocks or signs out anyone else.
   function session(res,old,entry,seconds){
     sessions.delete(old);
-    for(const [key,s] of sessions) if(s.until<=Date.now()) sessions.delete(key);
+    const now=Date.now();
+    for(const [key,s] of sessions) if(s.until<=now) sessions.delete(key);
     const sid=nonce();
     if(seconds) {
-      if(sessions.size>=2000)throw Error('Too many sessions');
-      sessions.set(sid,{...entry,until:Date.now()+seconds*1000});
+      const owner=s=>s.login===undefined ? null : s.id===undefined ? 'login:'+s.login : 'github:'+s.id;
+      const mine=owner(entry);
+      const same=[...sessions].filter(([,s])=>owner(s)===mine);
+      const keep=mine===null ? PENDING_SIGN_INS : SESSIONS_PER_ACCOUNT;
+      for(const [key] of same.slice(0,Math.max(0,same.length-keep+1))) sessions.delete(key);
+      if(mine!==null && [...sessions.values()].filter(s=>owner(s)!==null).length>=SIGNED_SESSIONS)
+        throw Error('Too many sessions');
+      sessions.set(sid,{...entry,until:now+seconds*1000});
     }
     res.setHeader('Set-Cookie',cookie+'='+sid+'; Max-Age='+seconds+'; Secure; HttpOnly; SameSite=Lax; Path=/');
   }
@@ -127,7 +154,8 @@ export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch
           (args?.project==='caribou' && ['verify-fork','submit-fork'].includes(route)))
         return json(res,403,{error:'Use the in-app publication flow for this project.'});
       if(!personalFork && ['verify-fork','submit-fork'].includes(route))return json(res,404,{error:'Unknown operation'});
-      if(route==='session')return json(res,200,{configured,login:current?.login||null,...(personalFork?{personalFork:true}:{}),...(publish?{dual:true}:{}),...(pilot?{pilot:true}:{})});
+      if(route==='session')return json(res,200,{configured,login:current?.login||null,...(personalFork?{personalFork:true}:{}),...(publish?{dual:true}:{}),...(pilot?{pilot:true}:{}),
+        ...(configured && images && !pilot?{images:true}:{})});
       if(route==='disconnect'){
         session(res,sid,null,0);
         return json(res,200,{ok:true});
@@ -145,8 +173,17 @@ export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch
         return json(res,403,{error:'Connect GitHub and confirm the publishing account again.'});
       try {
         if(reader && ['list','read','review','status'].includes(route))
-          return json(res,200,await reader(route,args));
-        const result=await githubCad({token:current?.token,fetchImpl}).call(route,args);
+          return shared(req,res,await reader(route,args));
+        if(route==='discuss' && args.images!==undefined){
+          // Re-encoded (and counted against the person's hourly limit) before any GitHub request;
+          // stored only once the pull request checks out, then embedded in the comment.
+          if(!images)return json(res,403,{error:'Images can’t be attached on this site. Comment on GitHub to add them.'});
+          const files=await images.prepareComment('github:'+current.id,args.images);
+          const attach=number=>images.comment(args.project,number,files);
+          const result=await githubCad({token:current.token,fetchImpl,attach}).call(route,{...args,images:files.length});
+          return json(res,200,result);
+        }
+        const result=await githubCad({token:current?.token,fetchImpl}).call(route,{...args,images:undefined});
         return json(res,200,result);
       }catch(e){
         if(e.status===401)session(res,sid,null,0);
@@ -155,10 +192,17 @@ export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch
     }catch {return json(res,400,{error:'Request failed. Reconnect GitHub from Shared CAD.'});}
   }
   handle.signedIn=req=>!!currentSession(req).current?.login;
+  // The signed-in session a request belongs to (its cookie value), or null: production.mjs gives each
+  // one its own request budget. Stays in this process; never sent anywhere.
+  handle.sessionOf=req=>{
+    const {sid,current}=currentSession(req);
+    return current?.login ? sid : null;
+  };
   return handle;
 }
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   const {CAD_ORIGIN:origin,CAD_GITHUB_CLIENT_ID:clientId,CAD_GITHUB_CLIENT_SECRET:secret,PORT}=process.env;
-  createServer(githubGateway({origin,clientId,secret,publish:configuredPublisher(process.env)})).listen(Number(PORT||4390),'127.0.0.1');
+  const publish=configuredPublisher(process.env);
+  createServer(githubGateway({origin,clientId,secret,publish,images:publish?.images||null})).listen(Number(PORT||4390),'127.0.0.1');
 }

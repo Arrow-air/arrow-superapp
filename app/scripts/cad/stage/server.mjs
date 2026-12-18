@@ -16,13 +16,13 @@ export function preview({origin,editorOrigin,clientId,secret,allowedUsers,site,f
     throw Error('Set two separate HTTPS origins.');
   if(reviewers && (!Number.isSafeInteger(reviewers.until) || !Array.isArray(reviewers.ids) ||
       !reviewers.ids.every(id=>typeof id==='string' && /^[1-9]\d+$/.test(id)))) throw Error('Invalid review invitation.');
-  const gateway=githubGateway({origin,clientId,secret,allowedUsers,reviewers,personalFork:true,fetchImpl,publish});
+  const gateway=githubGateway({origin,clientId,secret,allowedUsers,reviewers,personalFork:true,fetchImpl,publish,images:publish?.images||null});
   const login=readFileSync(new URL('login.html',import.meta.url));
   let minute=0,auths=0,posts=0;
   return async(req,res)=>{
     try{
       if(!common(req,res,origin))return;
-      res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'; img-src 'self' blob: data:; font-src 'self' data:; frame-src "+editorOrigin+"; worker-src 'self' blob:");
+      res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'; img-src 'self' blob: data: https://raw.githubusercontent.com; font-src 'self' data:; frame-src "+editorOrigin+"; worker-src 'self' blob:");
       const path=req.url.split('?')[0];
       const signed=gateway.signedIn(req);
       if(path.startsWith(prefix)){
@@ -45,8 +45,8 @@ export function preview({origin,editorOrigin,clientId,secret,allowedUsers,site,f
       // objects. Keep the app, login, other workers and any API on self-only.
       if(/^\/assets\/DesktopWorker-[A-Za-z0-9_-]+\.js$/.test(path)) {
         const root='https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-public-v1/sha256/';
-        const urls=['c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286',
-          '4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106'].map(hash=>root+hash);
+        const urls=['0f66c4162ffb75825a98ced725011976f0fee678287e9e15fbf3417a78bedb00',
+          'd5417e9ae958ee76a9bd387714f9011a82ac7bf2187b4d8424e0228a4099e7b1'].map(hash=>root+hash);
         res.setHeader('Content-Security-Policy',"default-src 'none'; connect-src "+urls.join(' ')+"; frame-ancestors 'none'; base-uri 'none'");
       }
       return serve(site,path,req,res);

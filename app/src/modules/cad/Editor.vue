@@ -1,15 +1,18 @@
 <script setup lang="ts">
 // One editing session in the SolidCraft dialog: the header with what is happening and how long it
-// usually takes, the parameters, linked-part choices and Review draft. The editor itself (iframe,
-// bridge connection) belongs to the page's EditorEngine and stays running after this closes; this
-// session only takes it over (EditorDock places this content around the editor).
+// usually takes, the parameters, linked-part choices, linked sketches and Review draft. The editor
+// itself (iframe, bridge connection) belongs to the page's EditorEngine and stays running after this
+// closes; this session only takes it over (EditorDock places this content around the editor).
 import { computed, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
-import { downloadDesktop } from './DesktopTransfer';
-import { airframeCache, sections, type AssemblyContext, type AssemblyViewSource } from './assembly';
+import { downloadDesktop, importDesktop, nativeFile } from './DesktopTransfer';
+import { aircraftMegabytes, airframeCache, isDetail, isFullRelease, sections, type AssemblyContext, type AssemblyViewSource, type Section } from './assembly';
+import { inRelease, rememberShown, sessionShown } from './aircraftView';
+import AircraftSections from './AircraftSections.vue';
 import { hasDisplay, rememberDisplay } from './CompareLoader';
 import { downloadJson, parseDesign } from './repository';
 import LinkedScope from './LinkedScope.vue';
+import SketchLinks from './SketchLinks.vue';
 import { takeScope } from './linkedChoice';
 import { sessionKey, type EditorEngine, type Lease, type OpenSpec } from './editorEngine';
 import { sectionSession } from './editorSessions';
@@ -33,10 +36,19 @@ const props = defineProps<{
 const emit = defineEmits<{ solo: []; copy: []; close: []; baseline: [text: string]; inspected: [] }>();
 
 const origin = props.engine.origin;
+const detail = !props.viewer && isDetail(props.name) && props.text.includes('"records_blob"');
+const native = computed(()=>detail || isFullRelease(airframe.value));
+const fileInput=ref<HTMLInputElement>();
 const label = sections.find(s => s.key === props.assembly?.name)?.label;
+// The complete aircraft: the sections shown, as last chosen in this tab (aircraftView.ts).
+const shown = ref<Section[]>(sessionShown());
+const aircraft = computed(() => !!props.viewer && isFullRelease(airframe.value));
+// An older bridge can't change what shows: the aircraft opens as chosen, without the toggles.
+const sectionsShown = computed(() => aircraft.value && ready.value && !outside.value && props.engine.supports('sections'));
 // Edit all, or Make this one independent, as picked in the assembly view (LinkedScope.vue).
 const choice = props.practice || props.viewer ? undefined : takeScope(props.assembly?.name ?? props.name, props.assembly?.sha);
 const linked = ref<InstanceType<typeof LinkedScope>>();
+const sketchLinks = ref<InstanceType<typeof SketchLinks>>();
 
 const status = ref('');
 const error = ref('');
@@ -67,6 +79,7 @@ watchEffect(() => {
 });
 
 const opening = computed(() => {
+  if (native.value) return {text:detail?'Opening section in SolidCraft':'Opening the full aircraft · '+aircraftMegabytes(airframe.value)+' MB',usual:undefined};
   if (props.viewer) return airframe.value
     ? { text: 'Opening the airframe in SolidCraft', usual: typicalSeconds.airframe }
     : { text: 'Linking the published sections in SolidCraft', usual: undefined };
@@ -82,7 +95,7 @@ const starting = computed(() => {
 const stageText = computed(() => {
   const now = stage.value;
   if (!now) return null;
-  if (now.kind === 'checking') return { text: 'Checking the airframe revision', usual: undefined };
+  if (now.kind === 'checking') return { text: 'Checking the assembly revision', usual: undefined };
   if (now.kind === 'finishing') return { text: 'Finishing the previous design in SolidCraft', usual: undefined };
   return now.kind === 'starting' ? starting.value : opening.value;
 });
@@ -115,6 +128,14 @@ const stepNote = ref(!props.practice && importsStep(props.text));
 
 // What this session opens in the editor, and how (editorEngine.ts).
 async function sessionSpec(): Promise<OpenSpec> {
+  if (props.viewer && isFullRelease(airframe.value)) return {
+    key:'aircraft:'+props.viewer.sha,reusable:false,
+    open:async request=>request('native',{section:'aircraft',file:await nativeFile(undefined,shown.value,airframe.value),shown:[...shown.value]}),
+  };
+  if (detail && !props.assembly) return {
+    key:await sessionKey('import',props.name,'',props.text),reusable:false,
+    open:async request=>request('native',{section:props.name,file:await nativeFile({name:props.name,text:props.text})}),
+  };
   if (props.viewer) {
     return {
       key: 'viewer:' + props.viewer.sha + ':' + props.viewer.names.join(','),
@@ -149,6 +170,10 @@ async function begin() {
       viewerItems = await Promise.all(names.map(async key => ({ key, text: await read(key, sha) })));
       stepNote.value = viewerItems.some(item => importsStep(item.text));
       airframe.value = await airframeCache(viewerItems);
+      if(viewerItems.some(item=>isDetail(item.key)) && !isFullRelease(airframe.value))
+        throw Error('The complete release differs from this revision. Open the current sections individually.');
+      // A choice made on another release may name a section this one doesn't have.
+      if (isFullRelease(airframe.value)) shown.value = inRelease(shown.value, airframe.value);
       if (disposed) return;
     }
     const spec = await sessionSpec();
@@ -239,12 +264,19 @@ async function refresh() {
   status.value = bodies + (bodies === 1 ? ' body · ' : ' bodies · ') + features + (features === 1 ? ' feature' : ' features');
 }
 
+// SolidCraft's browser build stops at 4 GB and never gives memory back while it runs (an older
+// bridge doesn't say how much it holds). Past this, say so before it stops.
+const memory = ref(0);
+const memoryLimit = 4 * 2 ** 30, memoryWarning = 3.25 * 2 ** 30;
+const memoryText = computed(() => (memory.value / 2 ** 30).toFixed(1));
+
 // Follow edits made in SolidCraft itself.
 async function check() {
   if (disposed) return;
   try {
     if (!busy.value && ready.value) {
       const info = await request('revision');
+      if (Number.isSafeInteger(info.memory)) memory.value = Math.min(info.memory, memoryLimit);
       syncing.value = false;
       if (!busy.value && active(info) && info.revision !== revision) {
         dirty.value = true;
@@ -255,6 +287,21 @@ async function check() {
     }
   } catch { syncing.value = true; }
   if (!disposed) pollTimer = window.setTimeout(check, 1250);
+}
+
+// Show or hide sections of the complete aircraft. Not an edit: the revision it leaves is the
+// baseline, so the next check doesn't read every body of the aircraft again or call it unsaved work.
+async function showSections(next: Section[]) {
+  if (busy.value || !ready.value || outside.value) return;
+  busy.value = true;
+  error.value = '';
+  try {
+    const changed = await request('sections', { shown: [...next] });
+    shown.value = next;
+    rememberShown(next);
+    revision = changed.revision;
+  } catch (e) { error.value = String(e); }
+  finally { busy.value = false; }
 }
 
 const side = ref(props.text === props.pair?.before ? 'before' : 'after');
@@ -275,6 +322,7 @@ async function compare(nextSide: 'before' | 'after') {
 // The model is already built here. Sample it once instead of asking two new SolidCraft instances
 // to rebuild after saving. A cache miss must not lose a draft.
 async function capture(text: string, at: { revision: number; document_id: string }) {
+  if(native.value)return;
   if (!props.stageOnly || !text.includes('"step_blob"') || hasDisplay(origin, text)) return;
   const previous = status.value;
   status.value = 'Preparing 3D preview…';
@@ -319,8 +367,33 @@ async function backup() {
   finally { busy.value = false; }
 }
 
+// Large imports exceed SolidCraft's text channel. Read the native .sc (under
+// any name, zipped or not) locally with exactly the checks of a desktop contribution.
+async function reviewFile(){
+  const input=fileInput.value, file=input?.files?.[0];
+  if(!input||!file||busy.value||!ready.value||outside.value)return;
+  input.value='';
+  busy.value=true;error.value='';
+  try{
+    const result=await importDesktop(file,async name=>{
+      if(name!==props.name)throw Error('Choose the downloaded file for this section.');
+      return props.text;
+    });
+    if(disposed)return;
+    parseDesign(result.document);
+    // We can verify the selected file against the original section, but not
+    // against unsaved changes made since the user downloaded that file.
+    if(!confirm('Review '+file.name+' and close SolidCraft? Only edits in that file will be saved. Cancel to download a newer copy.'))return;
+    await props.save(result.document,message.value.trim());
+    dirty.value=false;
+    emit('close');
+  }catch(e){error.value=String(e);}
+  finally{busy.value=false;}
+}
+
 async function save() {
   if (!ready.value || busy.value || outside.value || props.mode === 'preview') return;
+  if(detail){fileInput.value?.click();return;}
   busy.value = true;
   error.value = '';
   try {
@@ -331,6 +404,8 @@ async function save() {
     if (unchanged || (props.desktopBase && doc.text === props.text))
       throw Error('No finished changes yet. Finish your sketch or feature first.');
     if (doc.errors) throw Error('Resolve the feature errors before reviewing this design.');
+    // A Caribou section (hashed STEP import) goes to Arrow's checker, which refuses linked sketches.
+    if (sketchLinks.value && importsStep(doc.text) && !sketchLinks.value.confirm(doc.text)) return;
     if (linked.value && !linked.value.confirm(doc.text)) return;
     await capture(doc.text, doc);
     await props.save(doc.text, message.value.trim());
@@ -391,29 +466,44 @@ onBeforeUnmount(() => {
         <button :disabled="busy || !ready" :aria-pressed="side === 'before'" @click="compare('before')">Before</button>
         <button :disabled="busy || !ready" :aria-pressed="side === 'after'" @click="compare('after')">After</button>
       </div>
-      <small v-if="internal">{{ dirty ? 'Unsaved edits · download before closing' : 'Editable airframe · download to keep edits' }}</small>
+      <small v-if="native">File → Download design keeps your edits</small>
+      <small v-else-if="internal">{{ dirty ? 'Unsaved edits · download before closing' : 'Editable airframe · download to keep edits' }}</small>
       <small v-else-if="viewer && ready">Linked view · use Edit a copy to change a section</small>
       <small v-else-if="!viewer && !editable">{{ canCopy ? (dirty ? 'Edits detected · keep them in a copy' : 'Viewing · edit a copy to save changes') : 'Preview · changes are temporary' }}</small>
       <small v-else-if="ready && !outside">{{ dirty ? 'Uncommitted changes' : 'Manual save' }}</small>
       <button v-if="!editable && canCopy" class="primary" :disabled="!ready || busy" @click="emit('copy')">{{ dirty ? 'Keep my edits' : 'Edit a copy' }}</button>
       <button v-if="outside === 'assembly'" class="primary" :disabled="busy" @click="resume">Return to {{ label }}</button>
-      <button v-if="viewer && ready" :disabled="busy || !!outside" @click="backup">{{ internal ? 'Download airframe .sc' : 'Download assembly JSON' }}</button>
-      <button v-else-if="!viewer && (editable || stageOnly)" :disabled="!ready || busy || !!outside" @click="backup">{{ desktopBase ? 'Download .sc' : 'Download JSON' }}</button>
+      <button v-if="viewer && ready && !native" :disabled="busy || !!outside" @click="backup">{{ internal ? 'Download airframe .sc' : 'Download assembly JSON' }}</button>
+      <button v-else-if="!native && !viewer && (editable || stageOnly)" :disabled="!ready || busy || !!outside" @click="backup">{{ desktopBase ? 'Download .sc' : 'Download JSON' }}</button>
       <button :disabled="busy" @click="close">Close</button>
     </header>
     <small v-if="syncing && !error" class="syncing" role="status">SolidCraft is still working. Finish your sketch and wait for the model to rebuild.</small>
+    <p v-if="memory >= memoryWarning" class="memory" role="alert">
+      SolidCraft is using {{ memoryText }} of the 4 GB a browser gives it, and it stops at 4 GB.
+      {{ aircraft ? 'Hide sections you don’t need, or close and open the aircraft again before showing more.' : 'Keep your work (Review draft or a download), then close and reopen the editor.' }}
+    </p>
     <p v-if="error" class="error" role="alert">{{ error }}
-      <button v-if="airframe && !ready" @click="fallback">Open section view</button>
-      <button v-if="assembly && !ready" @click="emit('solo')">Open section only</button>
+      <button v-if="!native && airframe && !ready" @click="fallback">Open section view</button>
+      <button v-if="!native && assembly && !ready" @click="emit('solo')">Open section only</button>
     </p>
     <div v-if="viewer && outside" class="note" role="status">Return to the assembly to download it.</div>
     <div v-else-if="outside" class="note" role="status">
       {{ outside === 'assembly' ? 'Return to ' + label + ' to review your changes.' : 'Finish the other edit and return to the assembly.' }}
       SolidCraft’s Finish Edit does not save an Arrow draft.
     </div>
-    <div v-else-if="stepNote" class="note quiet">The ⚠ on the first timeline step is SolidCraft noting tolerances in the original STEP export. It doesn't change the model.</div>
-    <LinkedScope v-if="editable && !practice && !viewer" ref="linked" :choice="choice" :text="text" :active="ready && !outside"
+    <div v-else-if="native" class="note quiet">
+      <template v-if="viewer">{{ sectionsShown ? 'For a draft or PR, open one section.' : 'Keep dense electronics and fasteners hidden while editing. For a draft or PR, open one section.' }}</template>
+      <template v-else-if="editable">Use File → Download design, then choose the saved section below to review your edit.</template>
+      <template v-else>Inspect this revision. Edits here will not change the draft or pull request.</template>
+      <span v-if="viewer || name!=='harness'"> ⚠ Some imported parts need repair before direct modeling. Check the timeline.</span>
+    </div>
+    <AircraftSections v-if="sectionsShown" :shown="shown" :disabled="busy" :release="airframe" @change="showSections" />
+    <input v-if="detail" ref="fileInput" hidden type="file" @change="reviewFile" />
+    <div v-if="!native && !outside && stepNote" class="note quiet">The ⚠ on the first timeline step is SolidCraft noting tolerances in the original STEP export. It doesn't change the model.</div>
+    <LinkedScope v-if="editable && !practice && !viewer && !detail" ref="linked" :choice="choice" :text="text" :active="ready && !outside"
       :busy="busy" :origin="origin" :request="request" @busy="busy = $event" @proceed="save" />
+    <SketchLinks v-if="editable && !practice && !viewer && !detail" ref="sketchLinks" :active="ready && !outside" :busy="busy"
+      :can-convert="() => engine.supports('unlinkSketches')" :request="request" @busy="busy = $event" @proceed="save" />
     <div v-if="practice" class="note">
       <b>Practice · 1 of 2</b> Set <strong>width</strong> to <strong>96 mm</strong>, press Enter and choose <strong>Review draft</strong>. The starting width is 80 mm.
     </div>
@@ -431,7 +521,7 @@ onBeforeUnmount(() => {
       <span v-else-if="stageOnly">Local draft · nothing is sent to GitHub yet.</span>
       <span v-else>New public design · only publish files you can share.</span>
       <button class="primary" :disabled="busy || !ready || !!outside || (mode === 'edit' && !message.trim())">
-        {{ stageOnly ? 'Review draft' : mode === 'edit' ? 'Commit to branch' : 'Publish design' }}
+        {{ detail ? 'Review downloaded .sc' : stageOnly ? 'Review draft' : mode === 'edit' ? 'Commit to branch' : 'Publish design' }}
       </button>
     </form>
   </div>
@@ -450,6 +540,7 @@ header strong { max-width: 45vw; text-overflow: ellipsis; overflow: hidden; whit
 .muted { color: var(--fg-2); }
 small { color: var(--accent-text); font-size: 12px; }
 .syncing { padding: 0 16px; }
+.memory { margin: 0; padding: 7px 16px; color: var(--red-11, #df6c54); background: var(--surface-header); font-size: 12px; }
 .note { padding: 9px 14px; color: var(--fg); background: var(--indigo-a3); font-size: 13px; line-height: 1.45; }
 .note b { margin-right: 10px; color: var(--accent-text); }
 .note.quiet { padding-block: 6px; color: var(--fg-2); background: var(--surface-header); font-size: 12px; }

@@ -11,7 +11,7 @@
 // Drafts, one per section: privately on the person's Arrow account while signed in, else in this
 // browser (GitDraft.ts, useDrafts.ts), through reloads and GitHub sign-in. Publishing, comments
 // and reviews each need an explicit, confirmed click.
-import { computed, nextTick, ref, watch, onBeforeUnmount, onMounted } from 'vue';
+import { computed, nextTick, ref, shallowRef, watch, onBeforeUnmount, onMounted } from 'vue';
 import { useRoute, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
 import PublishChoice from './PublishChoice.vue';
 import ForkSteps from './ForkSteps.vue';
@@ -28,12 +28,14 @@ import CadReviewPanel from './CadReviewPanel.vue';
 import CadPracticeResult from './CadPracticeResult.vue';
 import CadDesignList from './CadDesignList.vue';
 import DesignCompare from './DesignCompare.vue';
+import DraftPictures from './DraftPictures.vue';
+import type { PictureSet } from './ChangePictures';
 import GitChangeSummary from './GitChangeSummary.vue';
 import DraftList from './DraftList.vue';
-import { isSection, sections as pt15, type AssemblyContext, type AssemblyViewSource, type Section } from './assembly';
-import { parts } from './DesktopFile';
+import { isDetail, isSection, sections as pt15, type AssemblyContext, type AssemblyViewSource, type Section } from './assembly';
+import { matchesSection } from './DesktopFile';
 import { gh, type Index, type Pull, type Review } from './GitApi';
-import { downloadDesktop, importDesktop } from './DesktopTransfer';
+import { downloadDesktop, importDesktop, type DesktopInput } from './DesktopTransfer';
 import { DraftConflict, draftToReopen, rememberOpen, rememberedOpen, type Clash, type Content, type Listed, type Where } from './GitDraft';
 import { useDrafts } from './useDrafts';
 import { markdown, summarize } from './GitSummary';
@@ -55,6 +57,7 @@ interface EditorFrame {
 }
 interface Auth {
   configured: boolean; login: string | null; personalFork?: boolean; dual?: boolean; pilot?: boolean; reviewer?: boolean;
+  images?: boolean;
 }
 type BaseCheck = { state: 'movable' | 'conflict'; main: string; reason: string };
 
@@ -92,6 +95,9 @@ const where = computed<Where>(() => drafts.open?.where ?? (book.state.user ? 'ac
 const restoredDraftChecked = ref(false);
 const draftVersion = ref(0);
 const draftPanel = ref<InstanceType<typeof CadDraftPanel>>();
+// Pictures of the open draft's change (DraftPictures), for its pull request's description.
+const draftPictures = shallowRef<PictureSet | null>(null);
+watch([draftVersion, () => draft.value?.document], () => { draftPictures.value = null; });
 
 // ---- The editor, practice and the selection in the model ----
 const engine = new EditorEngine({
@@ -142,12 +148,12 @@ const editor = computed(() => {
   return props;
 });
 const canCopy = computed(() => caribou && !!frame.value?.base && !draft.value && !route.query.pr && restoredDraftChecked.value);
-// The landing gear can be proposed once it is on main (Caribou #79); until then its drafts stay local.
-const gearUnpublished = computed(() => draft.value?.name === 'landing-gear' && !index.value?.designs.some(d => d.name === 'landing-gear'));
+// Drafts for a section not published at this revision cannot be proposed.
+const unpublished = computed(() => caribou && !!draft.value && !index.value?.designs.some(d => d.name === draft.value?.name));
 // GitHub is read only here: stale snapshot, baseline under review, team preview, or not configured.
 const readOnly = computed(() => !!index.value?.staleAt || candidate.value || !!auth.value?.reviewer ||
   !(auth.value?.configured || auth.value?.dual));
-const draftOnly = computed(() => gearUnpublished.value || readOnly.value);
+const draftOnly = computed(() => unpublished.value || readOnly.value);
 
 // Where GitHub lists the section on main, else where a new design goes.
 const path = (name: string) => index.value?.designs.find(d => d.name === name)?.path ?? cadFile(project, name);
@@ -346,7 +352,7 @@ async function load() {
       candidate.value = caribou && !listing.designs.length && /^[a-f0-9]{40}$/.test(pendingSha || '');
       if (candidate.value) {
         listing.base_sha = pendingSha;
-        listing.designs = Object.keys(sectionLabels).filter(name => name !== 'landing-gear').map(name => ({ name, path: path(name) }));
+        listing.designs = Object.keys(sectionLabels).filter(name => name === 'frame' || name === 'mounts-and-guides').map(name => ({ name, path: path(name) }));
       }
       index.value = listing;
       await checkBase();
@@ -373,12 +379,12 @@ async function readSection(name: string, sha: string) {
   let source = sources.get(key);
   if (!source) {
     source = readAt(name, sha).then(text => {
-      if (JSON.parse(text)?.features?.[0]?.step_blob !== 'blobs/' + parts[name].hash + '.step')
+      if (!matchesSection(name, JSON.parse(text)?.features?.[0]))
         throw Error('Unexpected Caribou geometry. Refresh and try again.');
       return text;
     });
     sources.set(key, source);
-    while (sources.size > 4) sources.delete(sources.keys().next().value!);
+    while (sources.size > pt15.length) sources.delete(sources.keys().next().value!);
     source.catch(() => { if (sources.get(key) === source) sources.delete(key); });
   }
   return source;
@@ -433,6 +439,8 @@ function selected(now: { section: Section; part: string } | null) {
 }
 async function prepareEdit(section: Section) {
   const listing = index.value;
+  // Don't open a native file on selection or hover.
+  if(caribou && isDetail(section))return;
   const context = listing && assemblyFor(section, listing.base_sha);
   if (!context || draft.value || frame.value || route.query.pr || book.state.listed.some(d => d.name === section)) return;
   try {
@@ -579,11 +587,12 @@ function download(name: string) {
   });
 }
 
-function bringBack(file: File) {
+// A file under any name, zipped or not, or a dropped folder's files (read while the task runs).
+function bringBack(input: DesktopInput | Promise<DesktopInput>) {
   const listing = index.value;
   if (!listing || draft.value || !restoredDraftChecked.value) return;
   void desktopTask('Checking your file on this device…', async () => {
-    const result = await importDesktop(file, name => {
+    const result = await importDesktop(await input, name => {
       if (!listing.designs.some(d => d.name === name)) throw Error('This section is not available in the current library. Keep the original file.');
       return readSection(name, listing.base_sha);
     });
@@ -864,6 +873,7 @@ watch(() => route.query.pr, load, { immediate: true });
     <article v-else-if="published" class="box">
       <h2>Pull request opened</h2>
       <p>#{{ published.number }} · {{ published.title }}. Checks, reviews and discussion are on its review page.</p>
+      <p v-if="published.picture_count">Its description shows {{ published.picture_count }} pictures of the change.</p>
       <p v-if="published.first_pr">{{ published.mode === 'managed' ? 'A maintainer starts the checks on this PR.' : 'A maintainer starts the checks on your first PR.' }}</p>
       <div class="row actions">
         <RouterLink :to="url(published.number)">Review #{{ published.number }} in 3D</RouterLink>
@@ -877,7 +887,9 @@ watch(() => route.query.pr, load, { immediate: true });
         <RouterLink :to="url()">Resume draft →</RouterLink></p>
       <CadReviewPanel v-if="review && review.number === Number(route.query.pr)" :review="review" :project="project"
         :caribou="caribou" :path="review.path || path(review.name)" :compare="compare" :inspected="inspected === review.head_sha"
-        :login="auth?.pilot ? null : auth?.login ?? null" :configured="!!auth?.configured && !auth.pilot"
+        :login="auth?.pilot ? null : auth?.login ?? null" :configured="!!auth?.configured && !auth.pilot" :pilot="!!auth?.pilot"
+        :images="!!auth?.images && !auth.pilot"
+        @before="review.before && (frame = { name: review.name, text: review.before, mode: 'preview' })"
         @compare="compare = true" @view="frame = { name: review.name, text: review.after, mode: 'preview' }"
         @inspected="inspected = review.head_sha" @connect="connect" @reload="load" />
     </template>
@@ -893,12 +905,21 @@ watch(() => route.query.pr, load, { immediate: true });
         :publishable="publishable" :caribou="caribou" :editing-here="editingHere"
         @update="Object.assign(draft, $event)" @rebase="rebase" @reopen="reopenSaved" @keep-editing="keepEditing"
         @intent="warmEditor" @download-sc="download(draft.name)" @download-json="downloadJson(draft.document, draft.name)"
-        @publish="publish" @connect="connect" @close="closeDraft" @discard="discard" />
-      <DesignCompare v-if="draft.before" defer :key="draftVersion" :before="draft.before" :after="draft.document" />
+        @publish="publish" @connect="connect" @close="closeDraft" @discard="discard">
+        <template #pictures>
+          <DraftPictures v-if="draft.before && !(caribou && isDetail(draft.name))" :key="draftVersion" :before="draft.before"
+            :after="draft.document" :origin="editorOrigin" @ready="draftPictures = $event" />
+        </template>
+      </CadDraftPanel>
+      <div v-if="draft.before && caribou && isDetail(draft.name)" class="row actions">
+        <button :disabled="busy" @click="frame = { name: draft.name, text: draft.before, mode: 'preview' }">Before in SolidCraft</button>
+        <button :disabled="busy" @click="frame = { name: draft.name, text: draft.document, mode: 'preview' }">After in SolidCraft</button>
+      </div>
+      <DesignCompare v-else-if="draft.before" defer :key="draftVersion" :before="draft.before" :after="draft.document" />
       <GitChangeSummary :before="draft.before" :after="draft.document" />
       <PublishChoice v-if="auth?.dual && !draftOnly" :project="project" :login="auth.login" :name="draft.name" :file="path(draft.name)"
         :document="draft.document" :existing="draft.before !== null" :base="draft.base_sha" :title="draft.title" :description="description"
-        :busy="busy" :allowed="publishable" @connect="connect" @working="working = $event" @published="publishedDraft" />
+        :busy="busy" :allowed="publishable" :pictures="draftPictures" @connect="connect" @working="working = $event" @published="publishedDraft" />
       <article v-else-if="!caribou && auth?.personalFork && auth.login" class="box">
         <ForkSteps :project="project" :login="auth.login" :name="draft.name" :document="draft.document"
           :existing="draft.before !== null" :base="draft.base_sha" :title="draft.title" :description="description"
@@ -906,6 +927,9 @@ watch(() => route.query.pr, load, { immediate: true });
       </article>
     </div>
 
+    <!-- The catalogue and local/account storage race on reload. Don't launch
+         main's renderer (or ten reads) until a restored draft has first refusal. -->
+    <p v-else-if="caribou && index && !restoredDraftChecked" class="box" role="status">Checking for saved drafts…</p>
     <template v-else-if="index">
       <AssemblyView v-if="caribou && publishedSections.length" class="overview"
         :key="index.base_sha + ':' + publishedSections.join(',')" :names="publishedSections" :sha="index.base_sha"
@@ -931,7 +955,7 @@ watch(() => route.query.pr, load, { immediate: true });
       <Editor v-if="editor" ref="editorView" :key="frame?.solo ? 'solo' : 'standard'" :engine="engine" v-bind="editor" :assembly="context"
         stage-only :desktop-base="caribou ? frame?.base || review?.head_sha : undefined" :can-copy="canCopy" :save="stage"
         @solo="frame && (frame.solo = true)" @copy="keepPreview" @baseline="sampleBase = $event"
-        @inspected="review && (inspected = review.head_sha)" @close="frame = undefined" />
+        @inspected="review && frame?.text === review.after && (inspected = review.head_sha)" @close="frame = undefined" />
     </EditorDock>
   </section>
 </template>

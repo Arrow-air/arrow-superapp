@@ -3,6 +3,9 @@ import {createServer} from 'node:http';
 import {pathToFileURL} from 'node:url';
 import serve from 'serve-handler';
 import {readFileSync} from 'node:fs';
+import {readFile,stat} from 'node:fs/promises';
+import {join} from 'node:path';
+import {gzipSync} from 'node:zlib';
 import {githubGateway} from './github-gateway.mjs';
 import {actorList,configuredPublisher,publishingMode} from './publishing.mjs';
 import {pin} from './solidcraft.mjs';
@@ -48,24 +51,66 @@ export function relay(secret,fetchImpl=fetch){
   };
 }
 
+// CAD requests a minute: `anonymous` shared by everyone without a GitHub session (this server doesn't
+// see client addresses), and `perSession` for each signed-in GitHub session on its own, so a flood of
+// anonymous requests can't lock contributors out of checking and proposing. Per-address limits
+// belong at the edge. allow(session) is true while the request fits.
+export function requestLimits({anonymous=300,perSession=120,now=Date.now}={}){
+  let minute=0, calls=0;
+  const sessions=new Map();
+  return session=>{
+    const at=Math.floor(now()/60000);
+    if(minute!==at){minute=at;calls=0;sessions.clear();}
+    if(!session)return ++calls<=anonymous;
+    const used=(sessions.get(session)||0)+1;
+    sessions.set(session,used);
+    return used<=perSession;
+  };
+}
+
+// The app's own scripts and styles (Vite's hashed files in dist/assets), gzipped once each for a browser
+// that accepts it: the main script is 1.8 MB as it is and about a third of that gzipped. Same headers
+// as serve-handler gives them otherwise; everything else is served as before.
+const SCRIPT_TYPES={'.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8'};
+export function compressedAssets(headers){
+  const kept=new Map();
+  return async(req,res)=>{
+    const name=/^\/assets\/([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.(js|css))$/.exec(req.url.split('?')[0]);
+    if(!name || !['GET','HEAD'].includes(req.method) || !/\bgzip\b/.test(String(req.headers['accept-encoding']||'')))return false;
+    const file=join(process.cwd(),'dist','assets',name[1]);
+    const info=await stat(file).catch(()=>null);
+    if(!info?.isFile())return false;
+    const key=name[1]+'\0'+info.size+'\0'+info.mtimeMs;
+    let data=kept.get(key);
+    if(!data){data=gzipSync(await readFile(file),{level:9});kept.set(key,data);}
+    res.writeHead(200,{...headers,'Content-Type':SCRIPT_TYPES['.'+name[2]],'Content-Encoding':'gzip',
+      'Content-Length':data.length,Vary:'Accept-Encoding','Last-Modified':info.mtime.toUTCString()});
+    res.end(req.method==='HEAD'?undefined:data);
+    return true;
+  };
+}
+
 export function production(env) {
   const staticConfig=JSON.parse(readFileSync(new URL('../../public/serve.json',import.meta.url),'utf8'));
+  const assets=compressedAssets(Object.fromEntries(
+    (staticConfig.headers.find(h=>h.source==='**')?.headers||[]).map(({key,value})=>[key,value])));
   const origin='https://app.arrowair.com';
   const reader=relay(env.CAD_READER_TOKEN);
   const publish=configuredPublisher(env,{read:reader});
   // CAD_PUBLISHING: 'pilot', 'open' or unset (read-only); CAD_BLOCKED_ACTORS applies in every mode.
+  // Comment images use the publisher's image host (Arrow's installation on the submissions fork).
   const gateway=githubGateway({origin,publish,reader,pilot:publishingMode(env.CAD_PUBLISHING)==='pilot',projects:['caribou'],
-    blocked:actorList(env.CAD_BLOCKED_ACTORS),clientId:publish && env.CAD_GITHUB_CLIENT_ID,secret:publish && env.CAD_GITHUB_CLIENT_SECRET});
-  let minute=0, calls=0;
+    blocked:actorList(env.CAD_BLOCKED_ACTORS),clientId:publish && env.CAD_GITHUB_CLIENT_ID,secret:publish && env.CAD_GITHUB_CLIENT_SECRET,
+    images:publish?.images||null});
+  const allow=requestLimits();
   return async (req,res)=>{
     try {
       if (req.url.split('?')[0]==='/api/cad/version') return sendVersion(req,res);
       if (req.url.startsWith('/api/cad/')) {
-        const now=Math.floor(Date.now()/60000);
-        if(minute!==now){minute=now;calls=0;}
-        if(++calls>300){res.writeHead(429);return res.end();}
+        if(!allow(gateway.sessionOf?.(req))){res.writeHead(429);return res.end();}
         return await gateway(req,res);
       }
+      if(await assets(req,res))return;
       await serve(req,res,{...staticConfig,public:'dist',directoryListing:false,rewrites:[{source:'**',destination:'/index.html'}]});
     }catch{
       if(!res.headersSent)res.writeHead(500);

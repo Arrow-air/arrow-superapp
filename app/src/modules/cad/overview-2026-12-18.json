@@ -1,0 +1,74 @@
+{
+  "frame": {
+    "src": "5b083ee98c8ce611654362e0e0aa6a57a41ed7d2e4447237169533fa83337fe1",
+    "count": 63,
+    "preview": "fee53ec8f8edee939897c9ec5fe6ca1e46eafad2ef0246d0af184c5d4d67fa1a",
+    "bytes": 201492,
+    "inflated": 308148,
+    "approx": 0
+  },
+  "mounts-and-guides": {
+    "src": "c29d8e9afc9c06c0cf510c22be10888caefe7ebd35da98b18fb932a6c6a77ddd",
+    "count": 20,
+    "preview": "e051ed64e683c146d1d71f330ab83f6b2a6e477994e2938a4d307764d2cd4f00",
+    "bytes": 31536,
+    "inflated": 50920,
+    "approx": 0
+  },
+  "landing-gear": {
+    "src": "43edd06edc78bec12030cbbdb43ffa22197f572e46baa1ebd74ea287f7bf8bc9",
+    "count": 43,
+    "preview": "02681486c2f665d92b00014e5c5dcdb10500cfc73f14a00a46333d0a35bee7f8",
+    "bytes": 150261,
+    "inflated": 214948,
+    "approx": 0
+  },
+  "propulsion": {
+    "src": "4251f15b9388e043ffbe26366fe7039caaf932a7ee2b17ef6e052403fcbfbfa6",
+    "count": 1092,
+    "preview": "20c7b12878ab43fceae540476e0a014d90815069e757c6b296378a0dff7ea9e5",
+    "bytes": 546679,
+    "inflated": 925296,
+    "approx": 0
+  },
+  "power": {
+    "src": "62383fb8a3775157fcfbe373e4e4e6b9992d86f27577722d5954460421a5eec0",
+    "count": 14556,
+    "preview": "8a04732e6b2e25bea0313a1367346706bc236b0bcb4417180fa3d989a23acac7",
+    "bytes": 452002,
+    "inflated": 3070596,
+    "approx": 0
+  },
+  "avionics": {
+    "src": "61e7557f987c5189d7ef2100730e950b7e8dd02242efddf7fd4e0017e86c12f4",
+    "count": 2818,
+    "preview": "88e4c8f1660a56f185e4d477b56975656ab389518f97eee45663e0a89adc41b5",
+    "bytes": 351850,
+    "inflated": 943448,
+    "approx": 0
+  },
+  "sensors": {
+    "src": "a005024552619b79fe937b7180ae8cfc1a7c270e9781624263c07834a8bb9a71",
+    "count": 20,
+    "preview": "967fe6c8c2dd1acdd9c4058666043d91c7a5624b23d491910a739396e0fc7298",
+    "bytes": 45828,
+    "inflated": 65224,
+    "approx": 0
+  },
+  "harness": {
+    "src": "cd549469887d5142bd28badbef836730dd10e0fdc9314cd91d30f07792b397ba",
+    "count": 1940,
+    "preview": "f298980289cc39f2c5aae094be2175750939b0d7c8300e93b1dd08eea3c4623b",
+    "bytes": 937344,
+    "inflated": 1474408,
+    "approx": 0
+  },
+  "fasteners": {
+    "src": "71bfa0dddfc26f8676522241798f78cb684715d4e79f6666da3e9af8f1200717",
+    "count": 1270,
+    "preview": "46a9cf96b4849484de8df8ab3cd337e30ea5c615bea567c5068c2e37d08228c7",
+    "bytes": 104809,
+    "inflated": 361636,
+    "approx": 0
+  }
+}

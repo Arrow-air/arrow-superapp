@@ -1,6 +1,11 @@
 <script setup lang="ts">
 // "About this model": what the published Caribou model is, and what it isn't yet.
-defineProps<{ sha: string; candidate: boolean; published: string[] }>();
+import { computed } from 'vue';
+import { releaseOfSections, sections } from './assembly';
+
+const props = defineProps<{ sha: string; candidate: boolean; published: string[] }>();
+// The complete release with exactly the published sections (labels).
+const release = computed(() => releaseOfSections(props.published.map(l => sections.find(s => s.label === l)?.key ?? l)));
 </script>
 
 <template>
@@ -8,12 +13,17 @@ defineProps<{ sha: string; candidate: boolean; published: string[] }>();
     <summary>About this model</summary>
     <ul>
       <li>Caribou PT1.5 as on GitHub ({{ candidate ? 'baseline under review' : 'main' }} · {{ sha.slice(0, 8) }}).
-        Published sections: {{ published.join(', ') }}. The other sections are still being checked before they are published.</li>
-      <li>Imported from Fusion 360 as STEP files, without Fusion's feature history. Edits add features on top of the import.</li>
+        Published sections: {{ published.join(', ') }}.</li>
+      <li>Imported from Fusion 360 (Julius's STEP export of the build site's state, 17 Dec), without Fusion's
+        feature history. Edits add features, new parts and moves on top of the import, which itself stays as it is.</li>
+      <li v-if="release">The 3D preview is simplified for viewing, every part within about 1 mm of the model. The full
+        download is the original {{ release.parts.toLocaleString('en-US') }}-body aircraft, including sheet geometry.
+        It does not include later section edits or private drafts.</li>
       <li>Materials aren't verified.</li>
       <li>Not a manufacturing release.</li>
-      <li>SolidCraft marks the first step of each section's timeline with ⚠: tolerances in the original STEP export.
-        It doesn't change the model.</li>
+      <li>Frame and mounts have STEP tolerance warnings.</li>
+      <li v-if="release">Some imported parts in propulsion, power, avionics, sensors and fasteners
+        need repair before direct modeling. Inspect the ⚠ in the timeline. A successful rebuild does not certify these parts.</li>
     </ul>
   </details>
 </template>

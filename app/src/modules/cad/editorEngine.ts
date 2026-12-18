@@ -60,7 +60,7 @@ export interface EngineOptions {
 
 // How long one bridge request may take before the editor counts as stuck.
 function timeoutFor(method: string): number {
-  if (['assembly', 'viewAssembly'].includes(method)) return 360000;
+  if (['assembly', 'viewAssembly', 'native'].includes(method)) return 360000;
   if (['import', 'resume', 'export', 'downloadAssembly', 'reset'].includes(method)) return 180000;
   return 45000;
 }
@@ -173,6 +173,11 @@ export class EditorEngine {
 
   get canReset() {
     return this.operations.includes('reset');
+  }
+
+  // Whether the connected bridge has an operation added after arrow.cad.v1 (its 'capabilities').
+  supports(operation: string) {
+    return this.operations.includes(operation);
   }
 
   // When the open in flight started, for the session's progress text (background opens count).

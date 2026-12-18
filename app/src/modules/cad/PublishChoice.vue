@@ -5,9 +5,13 @@
 //   Arrow's CLA accepted in the app once (ClaAcceptance).
 // - Use my GitHub account: the PR opens under their GitHub name, from their own fork (GithubSetup).
 // Either way: Check geometry (Caribou), then Open public PR after a confirmation. Never automatic.
+// Pictures of the change (DraftPictures) go into the description when the person keeps them ticked:
+// Arrow's app stores them in Arrow's submissions fork on either path, never in the person's fork.
 import { computed, ref, watch, onBeforeUnmount, onMounted } from 'vue';
 import { session, requireSignIn } from '../../lib/session';
 import { gh, type Pull } from './GitApi';
+import { base64, type PictureSet } from './ChangePictures';
+import { imagesRepo } from '../../../scripts/cad/review-pictures.mjs';
 import ClaAcceptance from './ClaAcceptance.vue';
 import ForkSteps from './ForkSteps.vue';
 import GithubSetup from './GithubSetup.vue';
@@ -15,7 +19,7 @@ import { creditLine, type ProposeOptions, type ProposePath } from './propose';
 import { cadFile } from './repository';
 
 const props = defineProps<{project:string;login:string|null;name:string;file?:string;document:string;existing:boolean;
-  base:string;title:string;description:string;allowed:boolean;busy:boolean}>();
+  base:string;title:string;description:string;allowed:boolean;busy:boolean;pictures?:PictureSet|null}>();
 const emit = defineEmits<{published:[pull:Pull];working:[value:boolean];connect:[]}>();
 
 // The chosen path survives the round trip to GitHub's sign-in page.
@@ -47,6 +51,10 @@ const credit = computed(() => {
   return creditChoice.value === 'name' && options.name ? options.name : options.anonymous;
 });
 const line = computed(() => credit.value ? creditLine(managed.value ? credit.value : '@' + credit.value) : '');
+// Pictures go in only when this site can store them and the person keeps them ticked.
+const withPictures = ref(true);
+const offerPictures = computed(() => !!opts.value?.pictures);
+const sendPictures = computed(() => offerPictures.value && withPictures.value && !!props.pictures?.pictures.length);
 const ready = computed(() => !!repo.value && !!credit.value &&
   (managed.value ? opts.value?.managed === 'ready' : opts.value?.personal.state === 'ready' && props.login === opts.value?.login));
 const blocked = computed(() => props.busy || loading.value);
@@ -166,13 +174,17 @@ async function submit() {
     return;
   }
   const who = managed.value ? 'Arrow’s app, crediting ' + credit.value : '@' + credit.value;
+  const set = sendPictures.value ? props.pictures! : null;
+  const shown = set ? '\nWith ' + set.pictures.length + ' pictures of the change, stored in ' + imagesRepo(props.project) + '.' : '';
   if (!confirm('Open a public pull request as ' + who + '?\n\n' + props.title + '\n' + nameOfFile.value + '\n' + repo.value +
-      ' → Arrow-air/project-' + props.project + ' (main @ ' + props.base.slice(0, 8) + ')\n\nThe PR will say: ' + line.value +
+      ' → Arrow-air/project-' + props.project + ' (main @ ' + props.base.slice(0, 8) + ')\n\nThe PR will say: ' + line.value + shown +
       '\n\nYour design, title, description and credit will be public. Nothing is merged.')) return;
   notice.value = '';
   emit('working', true);
   try {
-    const pr = await gh<Pull>(props.project, 'publish', proposal(true));
+    const request: Record<string, unknown> = proposal(true);
+    if (set) request.pictures = { linked: set.linked, images: await Promise.all(set.pictures.map(async p => ({ view: p.view, state: p.state, data: await base64(p.blob) }))) };
+    const pr = await gh<Pull>(props.project, 'publish', request);
     emit('published', pr);
   } catch (err) {
     reset();
@@ -226,6 +238,14 @@ async function submit() {
         <p v-else-if="managed">Your Arrow name can’t be shown on GitHub, so Arrow credits you as {{ credit }}.</p>
         <p class="line">The pull request will say: <strong>{{ line }}</strong></p>
         <p>Public on GitHub: the design, title, description and this credit. Only <code>{{ nameOfFile }}</code> changes. A maintainer decides whether to merge it.</p>
+        <template v-if="offerPictures">
+          <label v-if="pictures?.pictures.length" class="pictures"><input v-model="withPictures" type="checkbox" :disabled="blocked">
+            Show the {{ pictures.pictures.length }} pictures of the change in the description</label>
+          <p v-if="pictures?.pictures.length && withPictures" class="hint">Arrow’s app keeps them public in {{ imagesRepo(project) }}{{ managed ? '' : ', not in your fork' }},
+            so GitHub shows them in the pull request.</p>
+          <p v-else-if="!pictures?.pictures.length" class="hint">No pictures of the change yet: they appear at the top of the draft once its 3D shapes are
+            on this page. You can propose without them.</p>
+        </template>
         <template v-if="mustCheck && !report">
           <p>Check geometry sends the model to Arrow for a temporary SolidCraft rebuild. Nothing is published until you confirm.</p>
           <button type="button" class="primary" :disabled="blocked || !allowed || checking" @click="check">{{ checking ? 'Rebuilding solids…' : 'Check geometry' }}</button>
@@ -259,4 +279,6 @@ fieldset label:has(input:checked) { background: var(--indigo-a3); border-color: 
 .submit { border-top: 1px solid var(--border); margin-top: 14px; padding-top: 12px; }
 .line strong { color: var(--fg); font-weight: 550; }
 button.manual { display: block; margin-top: 14px; font-size: 12px; }
+label.pictures { display: flex; align-items: center; gap: 8px; margin: 10px 0 2px; font-size: 14px; cursor: pointer; }
+label.pictures input { width: auto; margin: 0; }
 </style>

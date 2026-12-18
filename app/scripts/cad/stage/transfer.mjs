@@ -18,6 +18,26 @@ export function engine(runtime) {
   const total=lengths.reduce((a,b)=>a+b,0);
   console.log('Engine:',data.length,'bytes →',total,'bytes in',pieces.length,'pieces');
   const startup = `
+    // The same-origin bridge hands a local, verified .sc to SolidCraft's
+    // native binary loader. One fixed in-memory path; never upload the file,
+    // register a service worker or put user data into a URL or browser storage.
+    const localPath=new URLSearchParams(location.search).get('open');
+    if(localPath && /^[/]Caribou-PT15-([a-z]+|Work)[.]sc$/.test(localPath) && window.parent!==window) {
+      const file=window.parent.takeArrowFile();
+      const original=window.fetch;
+      window.fetch=function(input,options){
+        const url=new URL(input instanceof Request?input.url:input,location.href);
+        if(url.href===location.origin+localPath){
+          window.fetch=original;
+          const response=new Response(file,{headers:{'Content-Type':'application/octet-stream','Content-Length':String(file.size)}});
+          // SolidCraft verifies the final URL before accepting a same-origin download.
+          Object.defineProperty(response,'url',{value:url.href});
+          return Promise.resolve(response);
+        }
+        return original.call(this,input,options);
+      };
+    }
+
     // Progress text for the chunked download. SolidCraft's loading screen changes between releases
     // (0.65: #solidcraft_loading span; 0.66: #solidcraft_progress bar and #solidcraft_progress_text),
     // so use its text element when there is one and our own otherwise: the download never needs it.
@@ -73,6 +93,8 @@ export function engine(runtime) {
         }
       });
       wasm = await init({module_or_path:new Response(stream,{headers:{'Content-Type':'application/wasm'}})});
+      // How much of its 4 GB the engine holds, for the bridge's memory warning (bridge.html engineBytes).
+      window.arrowEngineMemory = wasm && wasm.memory;
     } catch(err) {
       label.textContent='SolidCraft could not start. Close and reopen to retry. '+String(err.message).slice(0,140);
       window.parent.postMessage({type:'cad-startup-error',error:label.textContent},location.origin);

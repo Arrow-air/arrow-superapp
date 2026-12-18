@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { BodyMesh, ModelMeshes } from './CompareLoader';
+import type { OverviewBatch } from './OverviewMesh';
 
 export type CompareMode = 'before' | 'after' | 'overlay';
 export type Side = 'before' | 'after';
@@ -123,10 +124,42 @@ export class CompareScene {
     this.diff = diff;
   }
 
+  // Overview batches have disjoint vertices per body. Recolour only the
+  // previous/current ranges, keeping one draw call even for 14,555 bodies.
+  private batches=new Map<string,{rows:[string,number,number?][]; painted:Set<string>;color:number}>();
+  setBatch(key:string,b:OverviewBatch,color:number) {
+    this.setLayer(key,{count:0,bodies:[]},color);
+    const layer=this.layers.get(key)!;
+    const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.BufferAttribute(b.positions,3));
+    // The CAD faces' own normals: smooth across a face, sharp at its edges.
+    g.setAttribute('normal',new THREE.BufferAttribute(b.normals,3,true));
+    const rgb=new THREE.Color(color).toArray().map(c=>Math.round(c*255));
+    const values=new Uint8Array(b.positions.length);
+    for(let i=0;i<values.length;i+=3){values[i]=rgb[0];values[i+1]=rgb[1];values[i+2]=rgb[2];}
+    g.setAttribute('color',new THREE.BufferAttribute(values,3,true));
+    g.setIndex(new THREE.BufferAttribute(b.index,1));
+    g.computeBoundingSphere();
+    // Kept with the layer's other geometry, so replacing the layer disposes of it.
+    this.geometry.set({name:b.name,visible:true,tolerance:0},g);
+    const mesh=new THREE.Mesh(g,layer.material);
+    mesh.name=b.name;
+    mesh.position.fromArray(b.origin);
+    mesh.scale.setScalar(b.step);
+    layer.group.add(mesh);
+    layer.material.color.set(0xffffff);
+    layer.material.vertexColors=true;
+    layer.material.flatShading=false;
+    layer.material.needsUpdate=true;
+    this.batches.set(key,{rows:b.rows,painted:new Set(),color});
+    this.render();
+  }
+
   // Assembly layers are independent of the Before/After comparison groups.
   // Each body is already in assembly millimetres. Do not center individual layers.
   private layers=new Map<string,{group:THREE.Group; material:THREE.MeshLambertMaterial}>();
   setLayer(key:string, model:ModelMeshes, color:number) {
+    this.batches.delete(key);
     let layer=this.layers.get(key);
     if(!layer){
       const group=new THREE.Group();
@@ -134,6 +167,10 @@ export class CompareScene {
       layer={group,material:this.material(color)};
       this.scene.add(group);this.layers.set(key,layer);
     }
+    layer.material.color.set(color);
+    layer.material.vertexColors=false;
+    layer.material.flatShading=true;
+    layer.material.needsUpdate=true;
     // Only the working layer is replaced after a finished edit. Keep orbit, zoom,
     // reference geometry and the renderer intact.
     const old=layer.group.children.map(m=>(m as THREE.Mesh).geometry);
@@ -163,6 +200,24 @@ export class CompareScene {
     const others=new Set(related);
     for(const [key,layer] of this.layers)for(const child of layer.group.children){
       const mesh=child as THREE.Mesh, here=!!body && key===section;
+      const batch=this.batches.get(key);
+      if(batch) {
+        const next=here?new Set([body!,...related]):new Set<string>();
+        if(!batch.painted.size&&!next.size)continue;
+        const attr=mesh.geometry.getAttribute('color'), index=mesh.geometry.index!;
+        let start=0;
+        const rgb=new THREE.Color();
+        for(const [name,end] of batch.rows){
+          if(batch.painted.has(name)||next.has(name)){
+            rgb.set(!next.has(name)?batch.color:name===body?0x43efd0:0xc58bff);
+            for(let i=start;i<end;i++)attr.setXYZ(index.getX(i),rgb.r,rgb.g,rgb.b);
+          }
+          start=end;
+        }
+        batch.painted=next;
+        attr.needsUpdate=true;
+        continue;
+      }
       mesh.material=here && mesh.name===body ? (this.highlightMaterial ??= this.material(0x43efd0))
         : here && others.has(mesh.name) ? (this.relatedMaterial ??= this.material(0xc58bff)) : layer.material;
     }
@@ -176,8 +231,15 @@ export class CompareScene {
     const ray=new THREE.Raycaster();
     ray.setFromCamera(pt,this.camera);
     const visible=[...this.layers.values()].filter(l=>l.group.visible);
-    const hit=ray.intersectObjects(visible.map(l=>l.group),true)[0]?.object;
-    if(hit?.parent)return {section:hit.parent.name,body:hit.name};
+    const hit=ray.intersectObjects(visible.map(l=>l.group),true)[0];
+    const section=hit?.object.parent?.name;
+    if(!section)return;
+    const batch=this.batches.get(section);
+    if(!batch)return {section,body:hit.object.name};
+    if(hit.faceIndex==null)return;
+    const face=hit.faceIndex*3;
+    const row=batch.rows.find(([,end])=>face<end);
+    if(row)return {section,body:row[0]};
   }
 
   setMode(mode: CompareMode) {

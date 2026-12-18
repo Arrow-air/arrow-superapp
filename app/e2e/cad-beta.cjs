@@ -28,7 +28,7 @@ async function run(){
       switch(u.pathname.split('/').pop()){
         case 'session':return r.fulfill({json:{configured:false,login:null}});
         case 'read':return r.fulfill({json:{sha:base_sha,document:JSON.stringify({format:'solidcraft/92',params:[],
-              features:[{type:'import',step_blob:'blobs/c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286.step'}]})}});
+              features:[{type:'import',step_blob:'blobs/0f66c4162ffb75825a98ced725011976f0fee678287e9e15fbf3417a78bedb00.step'}]})}});
         case 'list':return r.fulfill({json:{repo,base_sha,designs:[{name,path:'pt1.5/cad/solidcraft/frame.json'}],pulls:[]}});
         case 'review':
           if(number===71)await delayed;

@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { CompareScene } from './CompareScene';
 import { publicDisplay, readMeshes, type ModelMeshes } from './CompareLoader';
+import { overviewLayer } from './QuickMesh';
+import { isDetail, aircraftDownload, aircraftMegabytes, airframeCache, isFullRelease, releaseOfSections } from './assembly';
 import { isSection, sections, type ReadSection, type Section } from './assembly';
 import { posterFor } from './posters';
 import LinkedPart, { type LinkedInfo } from './LinkedPart.vue';
@@ -30,12 +32,21 @@ function found(info?:LinkedInfo){linked.value=info;paint();}
 const layers=ref(sections.filter(s=>props.names.includes(s.key)).map(s=>({...s, visible:true, names:[] as string[], note:'Loading…', loading:true, bytes:0})));
 const shown=computed(()=>layers.value.reduce((n,l)=>n+(l.visible?l.names.length:0),0));
 const total=layers.value.length;
+// Every section of a complete release (the nine of the 18 Dec one): the newest such release, edited or
+// not, until the exact one is known (`release`).
+const whole=releaseOfSections(props.names)?.hash ?? '';
+const searches=ref<Record<string,string>>({});
+function matches(layer:Layer){
+  const term=searches.value[layer.key]?.trim().toLowerCase();
+  if(layer.names.length<=100)return layer.names;
+  return (term?layer.names.filter(n=>n.toLowerCase().includes(term)):layer.names).slice(0,100);
+}
 const ready=computed(()=>layers.value.filter(l=>!l.note).length);
 const isolated=computed(()=>layers.value.filter(l=>l.visible).length===1);
 const failure=ref(''), manual=ref(false);
 // A still picture of this exact revision while the 3D loads (posters.ts), until
 // someone changes what is shown.
-const poster=ref(''), touched=ref(false);
+const poster=ref(''), touched=ref(false), release=ref('');
 const posterShown=computed(()=>
   !!poster.value && !touched.value && !failure.value && layers.value.some(l=>l.loading));
 // What is loading now, with its download size once the revision is matched.
@@ -113,6 +124,21 @@ async function load(l:Layer,build=false,source?:Promise<string>){
       l.bytes=bytes;
       l.note='Loading · '+megabytes(bytes);
     };
+    // Every published section has an overview layer (its parts once, placed); the airframe's
+    // display meshes are only a fallback here, and a native section has nothing else to show.
+    if(!build){
+      const batch=await overviewLayer(l.key,text,signal,sized);
+      if(signal.aborted || !scene)return;
+      if(batch){
+        scene.setBatch(l.key,batch,l.color);
+        l.names=batch.rows.map(([n])=>n);
+        l.note='';l.loading=false;
+        if(selected.value===l.key && !l.names.includes(picked.value))picked.value='';
+        paint();scene.fit();
+        return;
+      }
+      if(isDetail(l.key)){l.note='No verified preview';return;}
+    }
     const model=build ? await readMeshes({origin:props.origin,part:l.key,base:props.sha,draft:'',
       expected:0,label:l.label,document:text,host:readers.value!,signal,progress:t=>l.note=t})
       : await publicDisplay(props.origin,text,signal,l.key,sized);
@@ -141,6 +167,8 @@ async function firstView(){
 async function findPoster(sources:Map<Section,Promise<string>>){
   try{
     const items=await Promise.all([...sources].map(async([key,text])=>({key,text:await text})));
+    // The complete release these exact sources belong to (releases.ts), for the desktop download.
+    void airframeCache(items).then(hash=>{ if(isFullRelease(hash))release.value=hash; },()=>{});
     const url=await posterFor(items);
     // Too late once the 3D has started to appear: never cover it again.
     if(url && !signal.aborted && !layers.value.some(l=>l.names.length))poster.value=url;
@@ -190,7 +218,7 @@ onBeforeUnmount(()=>{
         <span class="count" role="status">{{failure?'3D unavailable':(ready===total?'':ready+'/'+total+' loaded · ')+shown+(shown===1?' body':' bodies')}}</span>
       </div>
       <button v-if="editable!==false" class="launch" :disabled="disabled||manual" aria-haspopup="dialog"
-        title="Open the full airframe in SolidCraft" @click="action('open')">
+        :title="whole?'Open all '+total+' sections in SolidCraft':'Open the full airframe in SolidCraft'" @click="action('open')">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
           <path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/>
         </svg>
@@ -223,13 +251,16 @@ onBeforeUnmount(()=>{
           <div v-if="l.note&&!failure" class="notice">{{l.note}}
             <template v-if="!l.loading">
               <button :disabled="manual" @click="load(l)">Retry</button>
-              <button :disabled="manual||disabled" @click="load(l,true)">Build preview</button>
+              <button v-if="!isDetail(l.key)" :disabled="manual||disabled" @click="load(l,true)">Build preview</button>
+              <button v-else-if="editable!==false" :disabled="manual||disabled" @click="select(l.key);action('edit')">Open section</button>
             </template>
           </div>
           <details v-if="l.names.length">
             <summary>Parts in {{l.label}}</summary>
             <div class="parts">
-              <button v-for="(name,i) in l.names" :key="i" :aria-pressed="selected===l.key&&picked===name"
+              <input v-if="l.names.length>100" v-model="searches[l.key]" type="search" :aria-label="'Search '+l.label"
+                placeholder="Search parts · first 100 results" />
+              <button v-for="(name,i) in matches(l)" :key="i" :aria-pressed="selected===l.key&&picked===name"
                 :class="{related:selected===l.key&&linked?.names.includes(name)}" :title="name" @click="select(l.key,name)">{{name}}</button>
             </div>
           </details>
@@ -260,7 +291,7 @@ onBeforeUnmount(()=>{
         <template v-else-if="linked">
           <button class="accent" :disabled="disabled||manual" @click="action('edit','all')"
             @pointerenter="emit('intent')" @focus="emit('intent')">Edit all {{linked.placements}}</button>
-          <button v-if="canSplit" :disabled="disabled||manual" @click="action('edit','one')"
+          <button v-if="canSplit && !isDetail(selected)" :disabled="disabled||manual" @click="action('edit','one')"
             @pointerenter="emit('intent')" @focus="emit('intent')">Make this one independent</button>
         </template>
         <button v-else class="accent" :disabled="disabled||manual" @click="action('edit')"
@@ -269,9 +300,18 @@ onBeforeUnmount(()=>{
       </div>
     </div>
     <div ref="readers" class="readers" aria-hidden="true"></div>
+    <div v-if="whole" class="release">
+      <span>Choose a section to save a draft. Opening all {{total}} in SolidCraft can take 2–3 minutes. Heavy sections start hidden; show them there one at a time.</span>
+      <a :href="aircraftDownload(release||whole)" referrerpolicy="no-referrer">Download full PT1.5 release for SolidCraft desktop · {{aircraftMegabytes(release||whole)}} MB .sc</a>
+    </div>
   </section>
 </template>
 <style scoped>
+.release { display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:9px 14px;border-top:1px solid #3b414b;color:#c1ccdd;font-size:12px; }
+.release span { flex:1 1 290px; }
+.release a { color:#b9d7ff;text-decoration:underline;text-underline-offset:3px; }
+.parts input { width:100%;padding:6px;color:inherit;background:#242b38;border:1px solid #50596a;border-radius:5px; }
+
 .assembly {grid-column:1/-1;display:flex;flex-direction:column;position:relative;min-width:0;overflow:hidden;background:#1c2028;color:#edf2fc;font-size:13px;line-height:1.4;border:1px solid #363e4b;border-radius:14px}
 .top,.tools,.actions,.foot,.entry,.select {display:flex;align-items:center;gap:6px}
 .top,.foot {padding:6px 12px;gap:10px;flex-wrap:wrap}

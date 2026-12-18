@@ -18,8 +18,8 @@ const inputs=f=>f.evaluate(async()=>[
   (()=>{try{navigator.getGamepads();return 'gamepad';}catch(e){return e.name;}})(),
 ]);
 const hashes={
-  frame:'c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286',
-  'mounts-and-guides':'4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106'
+  frame:'0f66c4162ffb75825a98ced725011976f0fee678287e9e15fbf3417a78bedb00',
+  'mounts-and-guides':'d5417e9ae958ee76a9bd387714f9011a82ac7bf2187b4d8424e0228a4099e7b1'
 };
 const names=Object.keys(hashes), base='a'.repeat(40), newer='b'.repeat(40);
 function documentFor(name) {
@@ -209,6 +209,22 @@ async function run(){
     assert.deepEqual(bridges,['editor','reader','reader','editor','editor','editor']);
     // The other section must be read at the DRAFT base even when main has moved.
     sha=newer;reads.length=0;
+    // Make storage lose the race with the catalogue. No main assembly may
+    // mount while the page is deciding whether to reopen the old draft.
+    await p.addInitScript(()=>{
+      if(window!==top)return;
+      const open=indexedDB.open.bind(indexedDB);
+      indexedDB.open=(name,...args)=>{
+        const request=open(name,...args);
+        if(name==='arrow-cad-github'){
+          const success=Object.getOwnPropertyDescriptor(IDBRequest.prototype,'onsuccess');
+          Object.defineProperty(request,'onsuccess',{set(handler){
+            success.set.call(request,e=>setTimeout(()=>handler.call(request,e),350));
+          }});
+        }
+        return request;
+      };
+    });
     await p.reload({waitUntil:'domcontentloaded'});
     await p.getByText(/Main moved to/).first().waitFor();
     await button(p,'Keep editing').click();await dlg.getByText(/1 body ·/).waitFor();
