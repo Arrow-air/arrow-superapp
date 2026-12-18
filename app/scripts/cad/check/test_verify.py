@@ -4,7 +4,9 @@ import json
 import math
 import os
 import resource
+import signal
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -29,10 +31,41 @@ def inverse(m):
     return [rt[0] + [t[0]], rt[1] + [t[1]], rt[2] + [t[2]], [0, 0, 0, 1]]
 
 
+def cpu():
+    used = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return used.ru_utime + used.ru_stime
+
+
 class RebuildTest(unittest.TestCase):
     def source(self, name):
         candidates = [Path(os.environ["CARIBOU_ROOT"]) / folder / (name + ".json") for folder in verify.FOLDERS]
         return next(p for p in candidates if p.is_file()).read_bytes()
+
+    def edit(self, name, raw, steps):
+        """A native section's draft: the steps run by the pinned SolidCraft's headless server, as an agent
+        edits a design, then saved. Its design JSON, with the section's own name."""
+        store = Path(os.environ["CAD_STORE"])
+        doc = json.loads(raw)
+        key, _ = verify.geometry(name, doc)
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+            with zipfile.ZipFile(work / "part.sc", "w") as z:
+                z.writestr("document.json", raw)
+                z.writestr("blobs/" + verify.EMPTY + ".step", b"")
+                z.writestr("blobs/" + key + ".records", (store / key).read_bytes())
+                z.writestr("container.json", '{"format":"solidcraft-container/1"}')
+            with verify.Headless(store.resolve() / "solidcraft-cli", work, verify.DEFAULT, {"HOME": td, "TMPDIR": td},
+                                 "--allow-path", td) as server:
+                server.open()
+                for command, params in steps + [("file.save_as", {"path": "out.sc", "cache": False})]:
+                    server.command(command, params)
+                server.close()
+            with zipfile.ZipFile(work / "out.sc") as z:
+                self.assertEqual({n for n in z.namelist() if n.startswith("blobs/")},
+                                 {"blobs/" + verify.EMPTY + ".step", "blobs/" + key + ".records"}, "new geometry")
+                draft = json.loads(z.read("document.json"))
+        draft["name"] = doc["name"]
+        return json.dumps(draft, separators=(",", ":")).encode()
 
     def test_baselines(self):
         for name, count in (("frame", 63), ("mounts-and-guides", 20), ("landing-gear", 43)):
@@ -95,12 +128,12 @@ class RebuildTest(unittest.TestCase):
                     self.assertEqual(verify.budget(name, raw), ordinary)  # the HTTP worker
                     self.assertEqual(verify.budget(name, raw + b" ", release_check=True), ordinary)
                     self.assertEqual(verify.budget(name, raw, release_check=True), verify.RELEASE.get(name, ordinary))
-                    start = resource.getrusage(resource.RUSAGE_CHILDREN)
+                    self.assertEqual(verify.COUNTS[record], details[name]["count"])
+                    start = cpu()
                     result = verify.rebuild(store, name, raw, release_check=True)
-                    end = resource.getrusage(resource.RUSAGE_CHILDREN)
-                    cpu = end.ru_utime + end.ru_stime - start.ru_utime - start.ru_stime
                     self.assertEqual(result["bodies"], details[name]["count"])
-                    print(f'{name} ({archive[:8]}): {result["bodies"]} bodies, {cpu:.1f} CPU seconds', flush=True)
+                    self.assertEqual((result["features"], result["measured"]), (1, 0), "only the pinned import")
+                    print(f'{name} ({archive[:8]}): {result["bodies"]} bodies, {cpu() - start:.1f} CPU seconds', flush=True)
 
     def test_published_aircraft_sections(self):
         for name in verify.DETAILS:
@@ -267,6 +300,112 @@ class RebuildTest(unittest.TestCase):
             self.assertEqual([round(a - b, 6) for a, b in zip(moved[0][1], gone[0][1])], [5, 0, 0])
             plate = [b for b in added if b is not moved[0]]
             self.assertEqual([round(b[0], 3) for b in plate], [2400])
+
+    def test_native_drafts_with_the_pinned_cli(self):
+        """Power, Propulsion and Avionics drafts, made by the pinned SolidCraft on Caribou main, pass.
+
+        Each adds a 40 x 20 x 3 mm plate as a part of its own and moves one placement 5 mm (decision
+        d-b5c91). The checker measures exactly the plate (check_native()): measuring every body of these
+        sections is past its limits (Power has 14,556). A SolidCraft release that saves or lists these
+        differently fails here, on its upgrade PR.
+        """
+        store = Path(os.environ["CAD_STORE"])
+        for name in ("propulsion", "avionics", "power"):
+            raw = self.source(name)
+            doc = json.loads(raw)
+            key, _ = verify.geometry(name, doc)
+            top = next(o for o in doc["occurrences"] if o["parent"] == 0)
+            moved = next(o for o in doc["occurrences"] if o["parent"] == top["component"])
+            plate = [("component.create", {"name": "Test plate", "parent": top["component"], "activate": True}),
+                     ("sketch.create", {"plane": "XY", "offset": "-200 mm", "name": "Test plate sketch"}),
+                     ("sketch.rectangle.two_point", {"p0": [-20, -10], "p1": [20, 10]}),
+                     ("sketch.finish", {}),
+                     ("solid.extrude", {"distance": "3 mm", "name": "Test plate"}),
+                     ("component.activate", {"component": 0})]
+            move = [("occurrence.move", {"occurrence": moved["id"], "translate": [5, 0, 0]})]
+            with self.subTest(section=name):
+                draft = self.edit(name, raw, plate + move)
+                changes = verify.layout_changes(doc, json.loads(draft))
+                self.assertEqual((len(changes["parts"]), len(changes["placements"]), changes["moved"]), (1, 1, [moved["id"]]))
+                start = cpu()
+                report = verify.rebuild(store, name, draft, raw)
+                print(f"{name} draft: {report['bodies']} bodies, {report['measured']} measured, "
+                      f"{cpu() - start:.1f} CPU seconds", flush=True)
+                self.assertEqual((report["bodies"], report["features"], report["measured"], report["volume_mm3"]),
+                                 (verify.COUNTS[key] + 1, 3, 1, 2400.0))
+        # A move alone measures nothing; volume_mm3 is of the bodies measured.
+        raw = self.source("propulsion")
+        doc = json.loads(raw)
+        top = next(o for o in doc["occurrences"] if o["parent"] == 0)
+        moved = next(o for o in doc["occurrences"] if o["parent"] == top["component"])
+        draft = self.edit("propulsion", raw, [("occurrence.move", {"occurrence": moved["id"], "translate": [5, 0, 0]})])
+        report = verify.rebuild(store, "propulsion", draft, raw)
+        self.assertEqual((report["bodies"], report["features"], report["measured"], report["volume_mm3"]), (1092, 1, 0, 0.0))
+
+    def test_native_changes_to_imported_bodies(self):
+        """A feature that changes an imported body gets it measured, wherever it is placed; a new sheet
+        body and a failed feature are refused."""
+        store, name = Path(os.environ["CAD_STORE"]), "propulsion"
+        raw = self.source(name)
+        doc = json.loads(raw)
+        motor = "PW-MOT-000-Motor"  # one body of the motor, placed on all six arms
+        component = doc["body_components"][motor]
+        placed = [o["id"] for o in doc["occurrences"] if o["component"] == component]
+        self.assertEqual(len(placed), 6)
+        draft = self.edit(name, raw, [
+            ("component.activate", {"component": component, "occurrence": placed[0]}),
+            ("solid.scale", {"bodies": [motor], "factor": 1.01, "about": "centre"}),
+            ("component.activate", {"component": 0})])
+        report = verify.rebuild(store, name, draft, raw)
+        self.assertEqual((report["bodies"], report["measured"]), (1092, 6))
+        top = next(o for o in doc["occurrences"] if o["parent"] == 0)
+        sheet = self.edit(name, raw, [
+            ("component.create", {"name": "Sheet part", "parent": top["component"], "activate": True}),
+            ("sketch.create", {"plane": "XY", "offset": "-200 mm", "name": "Sheet sketch"}),
+            ("sketch.line", {"points": [[-20, 0], [20, 0]]}),
+            ("sketch.finish", {}),
+            ("surface.extrude", {"distance": "10 mm", "name": "Sheet", "curves": ["l1"]}),
+            ("component.activate", {"component": 0})])
+        with self.assertRaisesRegex(ValueError, "^Open bodies cannot be measured.$"):
+            verify.rebuild(store, name, sheet, raw)
+        failed = json.loads(raw)
+        failed["features"].append({"about": {"type": "centre"}, "bodies": ["No such solid"], "component": component,
+                                   "factor": "1.01", "id": failed["next_id"], "name": "Scale", "origin": [0.0, 0.0, 0.0],
+                                   "param_names": ["d1"], "suppressed": False, "type": "scale"})
+        failed["next_id"] += 1
+        with self.assertRaisesRegex(ValueError, "Feature 2"):
+            verify.rebuild(store, name, json.dumps(failed).encode(), raw)
+
+    def test_native_limits(self):
+        """Past its wall or CPU limit (or its memory on Linux) the headless server is killed, with
+        anything it started, and the check fails."""
+        store, name = Path(os.environ["CAD_STORE"]), "power"
+        raw = self.source(name)
+        started = []
+
+        class Watched(verify.Headless):
+            def __init__(self, *args):
+                super().__init__(*args)
+                started.append(self.p)
+
+        saved = verify.budget, verify.Headless
+        verify.Headless = Watched
+        cases = [(verify.Budget(200, 1, 2), subprocess.TimeoutExpired), (verify.Budget(1, 180, 2), subprocess.TimeoutExpired)]
+        if sys.platform.startswith("linux"):
+            cases.append((verify.Budget(200, 180, 1), ValueError))
+        try:
+            for bound, error in cases:
+                with self.subTest(bound=bound):
+                    verify.budget = lambda *args, **kwargs: bound
+                    with self.assertRaises(error):
+                        verify.rebuild(store, name, raw, raw)
+                    p = started.pop()
+                    self.assertIsNotNone(p.returncode)
+                    self.assertNotEqual(p.returncode, 0)
+                    with self.assertRaises(ProcessLookupError):
+                        os.killpg(p.pid, signal.SIGKILL)  # nothing of its session left
+        finally:
+            verify.budget, verify.Headless = saved
 
     def test_failed_feature(self):
         name = "mounts-and-guides"

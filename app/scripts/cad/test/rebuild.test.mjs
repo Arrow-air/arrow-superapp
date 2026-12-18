@@ -49,7 +49,9 @@ test('rebuild failure or inconsistent report never gives approval',async()=>{
   const [major,minor]=pin.version.split('.').map(Number);
   // The checker may already run the next release during a daily upgrade, never an older one.
   t.extra={version:`${major}.${minor+1}.0`};assert.equal((await gate.check('upgrading',args)).version,`${major}.${minor+1}.0`);
-  for(const x of [{version:'latest'},{version:'0.0.0'},{version:undefined},{sha256:'bad'},{bodies:0},{bodies:-1},{features:3},{volume_mm3:null},{section:'other'}]){
+  // A record section's draft that only moves parts: nothing of its own to measure.
+  t.extra={volume_mm3:0};assert.equal((await gate.check('moved only',args)).volume_mm3,0);
+  for(const x of [{version:'latest'},{version:'0.0.0'},{version:undefined},{sha256:'bad'},{bodies:0},{bodies:-1},{features:3},{volume_mm3:null},{volume_mm3:-1},{section:'other'}]){
     t.extra=x;await assert.rejects(gate.check('a',args));assert.throws(()=>gate.receipt('a',args));
   }
 });
