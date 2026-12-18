@@ -11,7 +11,7 @@ import { detailRelease, nativeKeys, releaseByHash, sectionObjects, type Detail, 
 export const emptyStep='blobs/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.step';
 const assemblies='https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-assemblies-v1/sha256/';
 // Each section's accepted objects: its import in each complete release (releases.ts). A native
-// section is in the releases that have it (Longshot: the 17 Dec one only).
+// section is in the releases that have it.
 export const parts = Object.fromEntries(
   [...nativeKeys,'frame','mounts-and-guides','landing-gear'].map(key=>[key,sectionObjects(key)]),
 ) as Record<DetailKey|'frame'|'mounts-and-guides'|'landing-gear',{hash:string;bytes:number}[]>;

@@ -37,9 +37,6 @@ export const sections=[
   {key:'sensors',label:label('sensors'),color:0xd4a3ef},
   {key:'harness',label:label('harness'),color:0xf0d154},
   {key:'fasteners',label:label('fasteners'),color:0x97a3b5},
-  // Section 10, the Longshot test pack: only in revisions on the 17 Dec release. Taken out on 18 Dec
-  // (decision d-2f6ca); drop this line with that release (releases.ts).
-  {key:'longshot',label:label('longshot'),color:0xe78b95},
 ] as const;
 export type Section=typeof sections[number]['key'];
 export type ReadSection=(name:Section,sha:string)=>Promise<string>;

@@ -6,7 +6,7 @@
 //
 // <section.sc>: the section's own package (section-package.py makes one from the complete release and
 // the Git JSON); <section.json>: that Git JSON, whose SHA-256 the layer is pinned to; <number>: the
-// section's number in the release (01 frame … 10 Longshot). Writes <out dir>/<sha256>.bin and prints its
+// section's number in the release (01 frame … 09 fasteners). Writes <out dir>/<sha256>.bin and prints its
 // entry (src, count, preview, meshBytes, inflated, markers) and statistics as one JSON line. With the
 // same CLI release and inputs the output is the same, byte for byte.
 //

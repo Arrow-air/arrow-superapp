@@ -63,21 +63,13 @@ SECTIONS = {
     "landing-gear": {"71e0ce469625b860b422f488417d26b9875fea5c656154a890229025a3c54575": 7844412},
 }
 # The other imports are native geometry in an immutable complete release. Each release: its archive
-# digest -> (bytes, {section: record}). The 17 Dec release has seven native sections; the 18 Dec one is
-# the same file without section 10, Longshot (decision d-2f6ca), its six other records byte for byte
-# the same. Both are listed until project-caribou main has no Longshot (records() extracts each record
-# once); the 17 Dec one stays in storage either way.
+# digest -> (bytes, {section: record}). Only the 18 Dec release: Julius's 17 Dec STEP without section
+# 10, Longshot (decision d-2f6ca), six native sections. The 17 Dec release with Longshot was dropped
+# after Caribou #88 took it out of main; it stays in storage (app releases.ts says how it comes back).
+# A later baseline is listed beside this one until project-caribou has moved (records() extracts each
+# record once).
 ASSEMBLIES = 'https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-assemblies-v1/sha256/'
 RELEASES = {
-    "7ff1754f8b2b0ff3c3cb8053e908b7ba4cf0998a199d453a1357c1287bc69c1d": (90562187, {
-        "propulsion": "502185dc449322b73944ef4c9524c5d4c19bd09ff607f33320ab4e85e83e0906",
-        "power": "d54061a6d3bd28093f6263c71566ea72e40e5f7e01c3a8c2c463b95088647744",
-        "avionics": "facb04c3069a55eccbf6968c662e3b11ad17a377e8bad3c83af81495c2673d1c",
-        "sensors": "fd1f5f5075a3907c20873aba288f022b824ce56a77716472436d334cf885bbdf",
-        "harness": "68602eb1b75449730fa102aaf5fa1e0b93bc9983982b0294b66a57531d05dc7a",
-        "fasteners": "c1380d34578b2648d44022ca9a7098c1898b46fa5b8716f196be0b2013088101",
-        "longshot": "640e92867d07f97334a30c252ec946ed383e3d64fd2d58ae2e2a6ec2b139ba85",
-    }),
     "59a6169727c10d079522c4421594e391924417a31eb39ac24a03e47ac6deaffa": (83484715, {
         "propulsion": "502185dc449322b73944ef4c9524c5d4c19bd09ff607f33320ab4e85e83e0906",
         "power": "d54061a6d3bd28093f6263c71566ea72e40e5f7e01c3a8c2c463b95088647744",
@@ -111,11 +103,9 @@ DETAILS = {
     "fasteners": {"c1380d34578b2648d44022ca9a7098c1898b46fa5b8716f196be0b2013088101": (
         25700801, "71bfa0dddfc26f8676522241798f78cb684715d4e79f6666da3e9af8f1200717",
         "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945")},
-    # Section 10, the Longshot test pack: only in the 17 Dec release. Accepted while revisions have it,
-    # and the way it comes back: a PR that adds exactly this reviewed source is a baseline (ci()).
-    "longshot": {"640e92867d07f97334a30c252ec946ed383e3d64fd2d58ae2e2a6ec2b139ba85": (
-        46970323, "280437140f95a37f5bc128f15836276515b1bf435e3bfabd2c8cedf4a82b08b9",
-        "21be79d9d0c523ff3c24934a31c2ef4e189e47158a13ac689eb7ca46bd79863f")},
+    # Section 10, the Longshot test pack, is no section any more: a PR that touches longshot.json fails
+    # ("Only approved sections"). It comes back with the 17 Dec release listed again (RELEASES, its
+    # record here and in COUNTS); a PR adding exactly its reviewed source is then a baseline (ci()).
 }
 SECTIONS.update({k: {record: v[0] for record, v in records.items()} for k, records in DETAILS.items()})
 # What each native record's reviewed source rebuilds to: its placed bodies, as SolidCraft counts
@@ -127,16 +117,15 @@ COUNTS = {
     "fd1f5f5075a3907c20873aba288f022b824ce56a77716472436d334cf885bbdf": 20,  # sensors
     "68602eb1b75449730fa102aaf5fa1e0b93bc9983982b0294b66a57531d05dc7a": 1940,  # harness
     "c1380d34578b2648d44022ca9a7098c1898b46fa5b8716f196be0b2013088101": 1270,  # fasteners
-    "640e92867d07f97334a30c252ec946ed383e3d64fd2d58ae2e2a6ec2b139ba85": 856,  # longshot (17 Dec release only)
 }
 
 # Only this exact, reviewed source (17 Dec) may introduce the third section. Once it
 # exists, every PR must compare against the actual base, as for the other two.
 GEAR_BASELINE = "43edd06edc78bec12030cbbdb43ffa22197f572e46baa1ebd74ea287f7bf8bc9"
-# Reviewed removals: a PR may delete a published section only when its base holds exactly this source.
-# Section 10, Longshot (Julius, 18 Dec; decision d-2f6ca): the source on Caribou main since #86. Any
-# other removal, or this one after an edit, fails. It comes back as its reviewed source (DETAILS).
-REMOVALS = {"longshot": "280437140f95a37f5bc128f15836276515b1bf435e3bfabd2c8cedf4a82b08b9"}
+# Reviewed removals, {section: source SHA-256}: a PR may delete a published section only when its base
+# holds exactly this source. None now: the one there was, section 10, Longshot (decision d-2f6ca), was
+# taken out by Caribou #88 and is no section any more (DETAILS). Any other removal fails.
+REMOVALS = {}
 # Each STEP section's import file, as its import feature names it. SolidCraft keeps a converted
 # copy of every STEP it imports (its import cache), keyed by the STEP's bytes, this name and its own
 # build, so install() converts each accepted object once under it (warm()) and every rebuild of a

@@ -4,15 +4,8 @@ import { computed } from 'vue';
 import { releaseOfSections, sections } from './assembly';
 
 const props = defineProps<{ sha: string; candidate: boolean; published: string[] }>();
-// The complete release with exactly the published sections (labels): nine since Longshot was taken
-// out on 18 Dec, ten before.
+// The complete release with exactly the published sections (labels).
 const release = computed(() => releaseOfSections(props.published.map(l => sections.find(s => s.label === l)?.key ?? l)));
-// The imported sections with parts that need repair before direct modeling (all but Harness).
-const repairs = computed(() => {
-  const names = ['propulsion', 'power', 'avionics', 'sensors', 'fasteners']
-    .concat(release.value && 'longshot' in release.value.details ? ['Longshot'] : []);
-  return names.slice(0, -1).join(', ') + ' and ' + names.at(-1);
-});
 </script>
 
 <template>
@@ -29,7 +22,7 @@ const repairs = computed(() => {
       <li>Materials aren't verified.</li>
       <li>Not a manufacturing release.</li>
       <li>Frame and mounts have STEP tolerance warnings.</li>
-      <li v-if="release">Some imported parts in {{ repairs }}
+      <li v-if="release">Some imported parts in propulsion, power, avionics, sensors and fasteners
         need repair before direct modeling. Inspect the ⚠ in the timeline. A successful rebuild does not certify these parts.</li>
     </ul>
   </details>

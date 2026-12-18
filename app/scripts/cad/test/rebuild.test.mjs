@@ -40,6 +40,8 @@ test('missing checker, stale base, modified imports and moved assemblies fail cl
   for(const change of [{project:'quiver'},{name:'other'},{document:str(d)},{document:str({...d,occurrences:[]})},
     {document:str({...d,features:[{...f,step:'private'}]})}])
     await assert.rejects(gate.check('a',{...args,...change}));
+  // Section 10, Longshot, went with the 17 Dec release (18 Dec, Caribou #88): no Caribou section to check.
+  await assert.rejects(gate.check('a',{...args,name:'longshot'}),/Choose an existing Caribou section/);
   t.staleAt=42;await assert.rejects(gate.check('a',args));t.staleAt=0;
   t.base='b'.repeat(40);await assert.rejects(gate.check('a',args));assert.equal(t.count,0);
 });
