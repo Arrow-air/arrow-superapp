@@ -80,18 +80,21 @@ async function run(){
         const body=u.searchParams.get('mesh')==='inline' ? '('+reader+')('+inline(shown)+')' : '('+editor+')('+inline(docs)+','+old+')';
         return r.fulfill({contentType:'text/html',body:'<script>'+body+'</script>'});
       }
-      // The published display meshes are real objects this test does not carry: build previews instead.
+      // The airframe's display meshes in storage are real objects this test does not carry (and doesn't need).
       return r.abort();
     });
     await p.goto(site+'/#/caribou/overview/cad',{waitUntil:'domcontentloaded'});
     const card=p.getByLabel('Caribou assembly',{exact:true}), layers=card.locator('.layer');
     const dlg=p.getByRole('dialog',{name:'SolidCraft workspace'}), foot=card.locator('.foot');
+    // Caribou main's real sections: their published overview layers (public/cad/pt15, served by the
+    // app itself) show at once under the published body names, with no SolidCraft build. Every call
+    // follows a fresh page or Discard: wait for that new view, never the one going away (marked).
     async function build(){
-      for(let i=0;i<2;i++){
-        const l=layers.nth(i);
-        await button(l,'Build preview').click();await l.locator('summary').waitFor();
-      }
+      await p.waitForFunction(()=>{const el=document.querySelector('section[aria-label="Caribou assembly"]');return !!el&&!el.dataset.seen;});
       await card.locator('.count').filter({hasText:/^83 bodies$/}).waitFor();
+      for(let i=0;i<2;i++)await layers.nth(i).locator('summary').waitFor();
+      assert.equal(await button(card,'Build preview').count(),0);
+      await card.evaluate(el=>{el.dataset.seen='1';});
     }
     async function pickGuide(){
       const parts=layers.nth(1);
@@ -158,7 +161,10 @@ async function run(){
     await review();
     await dlg.getByText('This edit changes all 6 placements of ST-MOUNT-004 BatGuide_v4_B.',{exact:false}).waitFor();
     assert.equal(await summary.count(),0);
-    await button(dlg,'Review draft anyway').click();
+    // A click event on the button itself: on CI's software GPU a pointer click just as the warning
+    // appeared sometimes never reached it (4 of 9 runs; never locally). This step is about what
+    // Review draft anyway does, not where a pointer lands.
+    await button(dlg,'Review draft anyway').dispatchEvent('click');
     await summary.locator('.placements').filter({hasText:'6 changed · 14 unchanged'}).waitFor();
     await button(p,'Discard').click();
 

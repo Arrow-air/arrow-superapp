@@ -24,10 +24,10 @@ const documentFor=name=>JSON.stringify({format:'solidcraft/92',name,params:[],fe
   :{id:1,type:'import',step:'',step_blob:empty,records:null,records_blob:'blobs/'+records[name]+'.records',link_faces:[]}]});
 const nine=[...Object.keys(step),...Object.keys(records).filter(k=>k!=='longshot')];
 const cases=[
-  {names:nine,hash:'59a6169727c10d079522c4421594e391924417a31eb39ac24a03e47ac6deaffa',mb:83,bodies:'21,822',bounds:710,
+  {names:nine,hash:'59a6169727c10d079522c4421594e391924417a31eb39ac24a03e47ac6deaffa',mb:83,bodies:'21,822',
     repairs:'propulsion, power, avionics, sensors and fasteners'},
   {names:[...nine,'longshot'],hash:'7ff1754f8b2b0ff3c3cb8053e908b7ba4cf0998a199d453a1357c1287bc69c1d',mb:91,bodies:'22,678',
-    bounds:730,repairs:'propulsion, power, avionics, sensors, fasteners and Longshot'},
+    repairs:'propulsion, power, avionics, sensors, fasteners and Longshot'},
 ];
 async function run(){
   const {production}=await import('../scripts/cad/production.mjs');
@@ -73,12 +73,12 @@ async function run(){
       assert.match(await download.textContent(),new RegExp(' · '+c.mb+' MB \\.sc$'));
       assert.match(await card.locator('.release span').textContent(),new RegExp('Opening all '+c.names.length+' in SolidCraft'));
       assert.equal(await card.locator('.launch').getAttribute('title'),'Open all '+c.names.length+' sections in SolidCraft');
-      // About this model: that release's body count, bounds and import notes.
+      // About this model: that release's body count, how close the preview is, and import notes.
       const about=p.locator('details.about');
       await about.locator('summary').click();
       const text=(await about.textContent()).replace(/\s+/g,' ');
       assert.ok(text.includes('original '+c.bodies+'-body aircraft'),text);
-      assert.ok(text.includes('about '+c.bounds+' small parts'),text);
+      assert.ok(text.includes('every part within about 1 mm of the model'),text);
       assert.ok(text.includes('Some imported parts in '+c.repairs+' need repair'),text);
       console.log('PASS '+c.names.length+' sections: the '+c.hash.slice(0,8)+' download ('+c.mb+' MB), '+c.bodies+
         ' bodies, Longshot '+(c.names.includes('longshot')?'listed':'not listed'));

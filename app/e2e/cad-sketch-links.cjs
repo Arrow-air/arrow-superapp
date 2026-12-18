@@ -109,14 +109,15 @@ async function run(){
     const summary=p.getByLabel('Engineering change summary');
     const bridgeFrame=()=>p.frames().find(f=>f.url().includes('/bridge.html') && !f.url().includes('mesh='));
     const notice=dlg.locator('.sketch-links');
-    // Edit all 6 battery guides (no second question about the shared part), then the cut. The
-    // previews are built on a fresh page and after Discard; Close keeps them.
-    async function open(build=true){
-      for(let i=0;build&&i<2;i++){
-        const l=layers.nth(i);
-        await button(l,'Build preview').click();await l.locator('summary').waitFor();
-      }
+    // Edit all 6 battery guides (no second question about the shared part), then the cut. Caribou
+    // main's real sections show their published overview layers (public/cad/pt15, served by the app
+    // itself) under the published body names, with no SolidCraft build: on a fresh page and after
+    // Discard a new view (wait for it, never the one going away, marked); Close keeps the view.
+    async function open(fresh=true){
+      if(fresh)await p.waitForFunction(()=>{const el=document.querySelector('section[aria-label="Caribou assembly"]');return !!el&&!el.dataset.seen;});
       await card.locator('.count').filter({hasText:/^83 bodies$/}).waitFor();
+      assert.equal(await button(card,'Build preview').count(),0);
+      await card.evaluate(el=>{el.dataset.seen='1';});
       const parts=layers.nth(1);
       if(!await parts.locator('details').evaluate(d=>d.open))await parts.locator('summary').click();
       await card.getByRole('button',{name:LB,exact:true}).click();

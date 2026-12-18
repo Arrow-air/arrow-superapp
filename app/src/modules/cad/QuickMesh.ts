@@ -1,7 +1,8 @@
 // Published *display only* triangles. Match the whole Git document, not just the
 // import or filename. A miss must never show an old version in a review.
-import { releases, type Detail, type DetailKey } from './releases.ts';
+import { releases } from './releases.ts';
 import type { BodyMesh, ModelMeshes } from './CompareLoader';
+import { decodeOverview, type OverviewBatch } from './OverviewMesh.ts';
 
 export const pins = [
   // The 17 Dec baseline (Julius's STEP, releases.ts)
@@ -66,29 +67,25 @@ export async function quickMesh(
   return decode(pin,await new Response(stream).arrayBuffer());
 }
 
-/** Assembly overview only. A single indexed mesh per section, with an exclusive
- * end-index for each body. Never feed the simplified triangles to a CAD diff. */
-export async function detailPreview(name:DetailKey, text:string, signal:AbortSignal, sized:(bytes:number)=>void) {
-  if(!globalThis.crypto?.subtle)return;
+/** Assembly overview only (OverviewMesh.ts): the layer published for exactly this section source in a
+ * listed release, as one indexed mesh with an exclusive end-index for each body. Every section has
+ * one, the airframe's three too. Never feed these triangles to a CAD diff. */
+export async function overviewLayer(name:string, text:string, signal:AbortSignal, sized:(bytes:number)=>void)
+  :Promise<OverviewBatch|undefined> {
+  if(!globalThis.crypto?.subtle || !globalThis.DecompressionStream)return;
   const src=await hash(new TextEncoder().encode(text).buffer);
   // The exact source of a listed release (releases.ts); anything else has no published layer.
-  const pin:Detail|undefined=releases.map(r=>r.details[name]).find(d=>d?.src===src);
+  const pin=releases.map(r=>r.overview[name]).find(p=>p?.src===src);
   if(!pin)return;
-  sized(pin.meshBytes);
+  sized(pin.bytes);
+  // Same origin, named by its digest: no request names a draft, a person or a third party.
   const res=await fetch('/cad/pt15/'+pin.preview+'.bin',{
     signal:AbortSignal.any([signal,AbortSignal.timeout(30000)]),credentials:'omit',redirect:'error'
   });
   if(!res.ok)return;
   const compressed=await res.arrayBuffer();
-  if(compressed.byteLength!==pin.meshBytes || await hash(compressed)!==pin.preview)return;
+  if(compressed.byteLength!==pin.bytes || await hash(compressed)!==pin.preview)return;
   const raw=await new Response(new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   if(raw.byteLength!==pin.inflated)return;
-  const length=new DataView(raw).getUint32(0,true), offset=4+Math.ceil(length/4)*4;
-  const info=JSON.parse(new TextDecoder().decode(new Uint8Array(raw,4,length)));
-  const rows:[string,number,number?][]=info.rows;
-  if(info.k!==Number(pin.idx)||info.approx!==pin.markers||rows.length!==pin.count||
-     offset+info.v*12+info.i*4!==raw.byteLength||rows.at(-1)?.[1]!==info.i||
-     rows.some(([n,end],i)=>!n||end%3||end<=(rows[i-1]?.[1]??0)))return;
-  return {name,visible:true,tolerance:0,rows,positions:new Float32Array(raw,offset,info.v*3),
-    index:new Uint32Array(raw,offset+info.v*12,info.i)};
+  return decodeOverview(raw,pin,name);
 }

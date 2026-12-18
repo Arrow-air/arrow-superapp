@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { CompareScene } from './CompareScene';
 import { publicDisplay, readMeshes, type ModelMeshes } from './CompareLoader';
-import { detailPreview } from './QuickMesh';
+import { overviewLayer } from './QuickMesh';
 import { isDetail, aircraftDownload, aircraftMegabytes, airframeCache, isFullRelease, releaseOfSections } from './assembly';
 import { isSection, sections, type ReadSection, type Section } from './assembly';
 import { posterFor } from './posters';
@@ -124,15 +124,20 @@ async function load(l:Layer,build=false,source?:Promise<string>){
       l.bytes=bytes;
       l.note='Loading · '+megabytes(bytes);
     };
-    if(!build&&isDetail(l.key)){
-      const batch=await detailPreview(l.key,text,signal,sized);
-      if(!batch){l.note='No verified preview';return;}
+    // Every published section has an overview layer (its parts once, placed); the airframe's
+    // display meshes are only a fallback here, and a native section has nothing else to show.
+    if(!build){
+      const batch=await overviewLayer(l.key,text,signal,sized);
       if(signal.aborted || !scene)return;
-      scene.setBatch(l.key,batch,l.color);
-      l.names=batch.rows.map(([n])=>n);
-      l.note='';l.loading=false;
-      paint();scene.fit();
-      return;
+      if(batch){
+        scene.setBatch(l.key,batch,l.color);
+        l.names=batch.rows.map(([n])=>n);
+        l.note='';l.loading=false;
+        if(selected.value===l.key && !l.names.includes(picked.value))picked.value='';
+        paint();scene.fit();
+        return;
+      }
+      if(isDetail(l.key)){l.note='No verified preview';return;}
     }
     const model=build ? await readMeshes({origin:props.origin,part:l.key,base:props.sha,draft:'',
       expected:0,label:l.label,document:text,host:readers.value!,signal,progress:t=>l.note=t})

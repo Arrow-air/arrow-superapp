@@ -3,6 +3,9 @@ import {createServer} from 'node:http';
 import {pathToFileURL} from 'node:url';
 import serve from 'serve-handler';
 import {readFileSync} from 'node:fs';
+import {readFile,stat} from 'node:fs/promises';
+import {join} from 'node:path';
+import {gzipSync} from 'node:zlib';
 import {githubGateway} from './github-gateway.mjs';
 import {actorList,configuredPublisher,publishingMode} from './publishing.mjs';
 import {pin} from './solidcraft.mjs';
@@ -65,8 +68,32 @@ export function requestLimits({anonymous=300,perSession=120,now=Date.now}={}){
   };
 }
 
+// The app's own scripts and styles (Vite's hashed files in dist/assets), gzipped once each for a browser
+// that accepts it: the main script is 1.8 MB as it is and about a third of that gzipped. Same headers
+// as serve-handler gives them otherwise; everything else is served as before.
+const SCRIPT_TYPES={'.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8'};
+export function compressedAssets(headers){
+  const kept=new Map();
+  return async(req,res)=>{
+    const name=/^\/assets\/([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.(js|css))$/.exec(req.url.split('?')[0]);
+    if(!name || !['GET','HEAD'].includes(req.method) || !/\bgzip\b/.test(String(req.headers['accept-encoding']||'')))return false;
+    const file=join(process.cwd(),'dist','assets',name[1]);
+    const info=await stat(file).catch(()=>null);
+    if(!info?.isFile())return false;
+    const key=name[1]+'\0'+info.size+'\0'+info.mtimeMs;
+    let data=kept.get(key);
+    if(!data){data=gzipSync(await readFile(file),{level:9});kept.set(key,data);}
+    res.writeHead(200,{...headers,'Content-Type':SCRIPT_TYPES['.'+name[2]],'Content-Encoding':'gzip',
+      'Content-Length':data.length,Vary:'Accept-Encoding','Last-Modified':info.mtime.toUTCString()});
+    res.end(req.method==='HEAD'?undefined:data);
+    return true;
+  };
+}
+
 export function production(env) {
   const staticConfig=JSON.parse(readFileSync(new URL('../../public/serve.json',import.meta.url),'utf8'));
+  const assets=compressedAssets(Object.fromEntries(
+    (staticConfig.headers.find(h=>h.source==='**')?.headers||[]).map(({key,value})=>[key,value])));
   const origin='https://app.arrowair.com';
   const reader=relay(env.CAD_READER_TOKEN);
   const publish=configuredPublisher(env,{read:reader});
@@ -83,6 +110,7 @@ export function production(env) {
         if(!allow(gateway.sessionOf?.(req))){res.writeHead(429);return res.end();}
         return await gateway(req,res);
       }
+      if(await assets(req,res))return;
       await serve(req,res,{...staticConfig,public:'dist',directoryListing:false,rewrites:[{source:'**',destination:'/index.html'}]});
     }catch{
       if(!res.headersSent)res.writeHead(500);
