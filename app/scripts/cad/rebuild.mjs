@@ -56,10 +56,11 @@ export function rebuildGate({token,read,fetchImpl=fetch,now=Date.now}) {
       }
       if(!res.ok)fail('Geometry checker unavailable. Nothing was published.',503);
       const r=await res.json().catch(()=>null);
-      // The checker runs the pinned SolidCraft, or the next one while a daily upgrade rolls out.
+      // The checker runs the pinned SolidCraft, or the next one while a daily upgrade rolls out. Its
+      // volume_mm3 is of the bodies it measured: none for a record section's draft that only moves parts.
       if(!r||!pinnedOrNewer(r.version)||r.section!==name||r.sha256!==digest(document)||
          r.features!==b.features.length||!Number.isSafeInteger(r.bodies)||r.bodies<1||r.bodies>(b.features[0].records_blob?16384:512)||
-         !(Number.isFinite(r.volume_mm3)&&r.volume_mm3>0)||!Number.isSafeInteger(r.warnings)||r.warnings<0)
+         !(Number.isFinite(r.volume_mm3)&&r.volume_mm3>=0)||!Number.isSafeInteger(r.warnings)||r.warnings<0)
         fail('The check result did not match your draft. Nothing was published.',502);
       const result={version:r.version,sha256:r.sha256,features:r.features,bodies:r.bodies,
         warnings:r.warnings,volume_mm3:r.volume_mm3,until:now()+ttl};

@@ -8,10 +8,12 @@ import platform
 import re
 import resource
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 from typing import NamedTuple
 import urllib.request
 import zipfile
@@ -76,7 +78,9 @@ RELEASES = {
 }
 EMPTY = hashlib.sha256(b"").hexdigest()
 # Native section -> {record: (bytes, reviewed source, digest of sheet/flat-body exceptions)}
-# (name, open flag and zero-width axes). Never permit new ones.
+# (name, open flag and zero-width axes). Never permit new ones: a check measures only the bodies a
+# draft's own features build or change (check_native()), and each of those must be a closed solid, so
+# the record's imported bodies, pinned by its digest, keep exactly the reviewed exceptions.
 DETAILS = {
     "propulsion": {"502185dc449322b73944ef4c9524c5d4c19bd09ff607f33320ab4e85e83e0906": (
         111266912, "4251f15b9388e043ffbe26366fe7039caaf932a7ee2b17ef6e052403fcbfbfa6",
@@ -101,6 +105,17 @@ DETAILS = {
         "21be79d9d0c523ff3c24934a31c2ef4e189e47158a13ac689eb7ca46bd79863f")},
 }
 SECTIONS.update({k: {record: v[0] for record, v in records.items()} for k, records in DETAILS.items()})
+# What each native record's reviewed source rebuilds to: its placed bodies, as SolidCraft counts
+# them (inspect.measure count_only, eval's body_count). The app's details JSON has the same counts.
+COUNTS = {
+    "502185dc449322b73944ef4c9524c5d4c19bd09ff607f33320ab4e85e83e0906": 1092,  # propulsion
+    "d54061a6d3bd28093f6263c71566ea72e40e5f7e01c3a8c2c463b95088647744": 14556,  # power
+    "facb04c3069a55eccbf6968c662e3b11ad17a377e8bad3c83af81495c2673d1c": 2818,  # avionics
+    "fd1f5f5075a3907c20873aba288f022b824ce56a77716472436d334cf885bbdf": 20,  # sensors
+    "68602eb1b75449730fa102aaf5fa1e0b93bc9983982b0294b66a57531d05dc7a": 1940,  # harness
+    "c1380d34578b2648d44022ca9a7098c1898b46fa5b8716f196be0b2013088101": 1270,  # fasteners
+    "640e92867d07f97334a30c252ec946ed383e3d64fd2d58ae2e2a6ec2b139ba85": 856,  # longshot
+}
 
 # Only this exact, reviewed source (17 Dec) may introduce the third section. Once it
 # exists, every PR must compare against the actual base, as for the other two.
@@ -684,6 +699,184 @@ def compare(section, raw, before=None):
     return doc, layout_changes(base, doc)
 
 
+def solid(b):
+    """The rule for each body a check measures: finite bounds with no zero-width axis, closed (no
+    sheet or flat body), and a finite, positive area and volume."""
+    bounds = b["bbox"]
+    axes = list(zip(bounds["min"], bounds["max"]))
+    ensure(len(bounds["min"]) == len(bounds["max"]) == 3 and
+           all(math.isfinite(a) and math.isfinite(c) and a <= c for a, c in axes),
+           "Invalid solid bounds.")
+    ensure(b["closed"] is True and not any(a == c for a, c in axes), "Open bodies cannot be measured.")
+    ensure(all(math.isfinite(b[k]) and b[k] > 0 for k in ("area_mm2", "volume_mm3")),
+           "Open or unmeasurable solid.")
+
+
+def failed(timeline, features):
+    """Refuse the first feature that failed, rolled back or was suppressed by SolidCraft itself."""
+    for n, (item, feature) in enumerate(zip(timeline, features)):
+        if item.get("error") or item.get("rolled_back") or item.get("suppressed") is not (feature.get("suppressed") is True):
+            raise ValueError(f"Feature {n + 1} failed to rebuild. Check its references in SolidCraft.")
+
+
+REPLY = 64 * 1024**2  # the longest JSON-RPC line read from the headless server
+
+
+class Headless:
+    """part.sc open in `solidcraft-cli mcp --headless`, which rebuilds the design's timeline when
+    it opens it but measures nothing until asked (eval measures every body).
+
+    verify.py sends it only its own fixed, read-only requests and no file path; the only names
+    it sends back are body names the server listed. The server runs under the same limits as
+    eval, in a session of its own. Past bound.wall, on any error and when the check ends, the
+    whole session is killed; a check that did not get every answer fails.
+    """
+
+    def __init__(self, cli, folder, bound, env, *more):
+        # more: tests only (test_verify.py lets the server save a draft with --allow-path).
+        self.bound, self.expired, self.n = bound, False, 0
+        self.p = subprocess.Popen([cli, "mcp", "--headless", "--in", "part.sc", "--structured", *more], cwd=folder,
+                                  env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                  preexec_fn=lambda: limits(bound), start_new_session=True)
+        self.timer = threading.Timer(bound.wall, self.expire)
+        self.timer.start()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *error):
+        self.timer.cancel()
+        if self.p.returncode is None:
+            self.kill()
+            self.p.wait()
+        for pipe in (self.p.stdin, self.p.stdout):
+            try:
+                pipe.close()
+            except OSError:
+                pass
+
+    def kill(self):
+        """Kill the server's whole session, while its process is not yet reaped (its id still names it)."""
+        if self.p.returncode is None:
+            try:
+                os.killpg(self.p.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass  # already gone
+
+    def expire(self):
+        self.expired = True
+        self.kill()
+
+    def stopped(self):
+        """The server stopped answering or exited: say why, as eval's limits say it."""
+        if self.p.returncode is None:
+            os.waitid(os.P_PID, self.p.pid, os.WEXITED | os.WNOWAIT)  # exited; reaped below
+            self.kill()  # anything it left running in its session
+        code = self.p.wait()
+        if self.expired:
+            raise subprocess.TimeoutExpired("solidcraft-cli mcp", self.bound.wall)
+        if code == -signal.SIGXCPU:
+            raise subprocess.TimeoutExpired("solidcraft-cli mcp CPU", self.bound.cpu)
+        if code == -signal.SIGKILL:
+            raise ValueError("SolidCraft was killed before completion.")
+        return code
+
+    def send(self, message):
+        try:
+            self.p.stdin.write(json.dumps({"jsonrpc": "2.0", **message}).encode("utf-8") + b"\n")
+            self.p.stdin.flush()
+        except (BrokenPipeError, ValueError):
+            self.stopped()
+            raise ValueError("SolidCraft could not read this design.")
+
+    def request(self, method, params):
+        self.n += 1
+        self.send({"id": self.n, "method": method, "params": params})
+        while True:
+            line = self.p.stdout.readline(REPLY + 1)
+            if not line.endswith(b"\n"):
+                ensure(not line, "SolidCraft's reply was too long.")
+                self.stopped()
+                raise ValueError("SolidCraft could not read this design.")
+            message = json.loads(line)
+            if isinstance(message, dict) and type(message.get("id")) is int and message["id"] == self.n \
+                    and "method" not in message:
+                result = message.get("result")
+                ensure("error" not in message and isinstance(result, dict), "SolidCraft could not read this design.")
+                return result
+
+    def open(self):
+        server = self.request("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                             "clientInfo": {"name": "arrow-cad-check", "version": VERSION}})
+        ensure((server.get("serverInfo") or {}).get("version") == VERSION, "Wrong CLI version")
+        self.send({"method": "notifications/initialized"})
+
+    def tool(self, name, arguments):
+        result = self.request("tools/call", {"name": name, "arguments": arguments})
+        data = result.get("structuredContent")
+        ensure(result.get("isError") is not True and isinstance(data, dict) and isinstance(data.get("result"), dict),
+               "SolidCraft could not read this design.")
+        return data["result"]
+
+    def command(self, name, params):
+        return self.tool("call_command", {"id": name, "params": params})
+
+    def close(self):
+        """End the session (its stdin) and require a clean exit."""
+        self.p.stdin.close()
+        code = self.stopped()
+        ensure(code == 0, f"SolidCraft exited with status {code}.")
+
+
+def check_native(cli, folder, section, raw, doc, key, bound, env):
+    """A native section's check, in the headless server: every feature rebuilds; the section has
+    1 to 16,384 placed bodies (the reviewed source exactly its reviewed count, COUNTS); and every
+    placed body that a feature after the pinned import built or changed (model.body_features) is a
+    closed solid, which inspect.measure measures. The imported bodies are the reviewed record's
+    (its digest) wherever the layout rule lets a draft place them, so they are not measured again:
+    Power alone has 14,556, past the checker's limits.
+    """
+    features = doc["features"]
+    names, volume = [], 0.0
+    with Headless(cli, folder, bound, env) as server:
+        server.open()
+        timeline = server.tool("inspect_design", {"measure": False, "sketches": False, "timeline": True,
+                                                  "bodies": False, "joints": False})["timeline"]
+        ensure(isinstance(timeline, list) and all(isinstance(item, dict) for item in timeline),
+               f"{section}: incomplete rebuild. Check the timeline.")
+        failed(timeline, features)
+        ensure([item.get("id") for item in timeline] == [f["id"] for f in features],
+               f"{section}: incomplete rebuild. Check the timeline.")
+        count = server.command("inspect.measure", {"count_only": True})["body_count"]
+        ensure(type(count) is int and 0 < count <= 16384, "No complete set of solid bodies.")
+        if sha(raw) == DETAILS[section][key][1]:
+            ensure(count == COUNTS[key], f"{section}: {count} bodies, not the reviewed {COUNTS[key]}.")
+        made = server.command("model.body_features", {})["bodies"]
+        own = {b["body"] for b in made if any(f["id"] != features[0]["id"] for f in b["features"])}
+        if own:
+            placed = server.command("inspect.measure", {"names_only": True})
+            ensure(placed["body_count"] == len(placed["bodies"]) == count
+                   and {b["definition"] for b in placed["bodies"]} == {b["body"] for b in made},
+                   "No complete set of solid bodies.")
+            names = [b["name"] for b in placed["bodies"] if b["definition"] in own]
+            # Never an empty list: inspect.measure measures every body without one.
+            ensure(names, "No complete set of solid bodies.")
+            data = server.command("inspect.measure", {"bodies": names})
+            bodies = data["bodies"]
+            ensure(data["body_count"] == len(bodies) == len(names) and sorted(b["name"] for b in bodies) == sorted(names)
+                   and not data.get("unmeasured_bodies") and not data.get("warnings"), "No complete set of solid bodies.")
+            for b in bodies:
+                solid(b)
+            ensure(data["total"]["open_bodies_skipped"] == 0, "Unexpected sheet count.")
+            volume = data["total"]["volume_mm3"]
+            ensure(math.isfinite(volume) and volume > 0, "Invalid solid volume.")
+        server.close()
+    # volume_mm3: of the bodies measured, none for a draft that only moves or adds placements.
+    return dict(version=VERSION, section=section, sha256=sha(raw), bodies=count, features=len(timeline),
+                warnings=sum(bool(item.get("warning")) for item in timeline), measured=len(names),
+                volume_mm3=round(volume, 3))
+
+
 def rebuild(root, section, raw, before=None, *, release_check=False):
     doc, _ = compare(section, raw, before)
     key, size = geometry(section, doc)
@@ -702,9 +895,12 @@ def rebuild(root, section, raw, before=None, *, release_check=False):
             z.writestr("container.json", '{"format":"solidcraft-container/1"}')
         # Native evaluator receives no tokens, no shell and no user-controlled paths.
         bound = budget(section, raw, release_check=release_check)
-        env = {"HOME": td, "RAYON_NUM_THREADS": "2"}
+        env = {"HOME": td, "TMPDIR": td, "RAYON_NUM_THREADS": "2"}  # its temporary files go with td
         if bound.gib > 2:
             env["MALLOC_ARENA_MAX"] = "2"
+        if section in DETAILS:
+            return check_native(root.resolve() / "solidcraft-cli", folder, section, raw, doc, key, bound, env)
+        # A STEP section: eval measures its every body, a few hundred at most, from the converted import.
         p = subprocess.run([root.resolve() / "solidcraft-cli", "eval", "--in", "part.sc",
                             "--quiet", "--json-out", "report.json"], cwd=td, env=env,
                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -716,7 +912,7 @@ def rebuild(root, section, raw, before=None, *, release_check=False):
         report = folder / "report.json"
         ensure(p.returncode == 0 or report.is_file(),
                f"{section}: SolidCraft exited with status {p.returncode} without a report.")
-        ensure(report.is_file() and 0 < report.stat().st_size < (24 if section in DETAILS else 8) * 1024**2, "SolidCraft could not read this design.")
+        ensure(report.is_file() and 0 < report.stat().st_size < 8 * 1024**2, "SolidCraft could not read this design.")
         data = json.loads(report.read_bytes())
     timeline = data["timeline"]
     for n, item in enumerate(timeline):
@@ -725,27 +921,10 @@ def rebuild(root, section, raw, before=None, *, release_check=False):
     ensure(p.returncode == 0, f"{section}: SolidCraft exited with status {p.returncode} after writing a report.")
     ensure(len(timeline) == len(doc["features"]), f"{section}: incomplete rebuild. Check the timeline.")
     bodies = data["bodies"]
-    detail = section in DETAILS
-    ensure(0 < len(bodies) == data["body_count"] <= (16384 if detail else 512), "No complete set of solid bodies.")
-    exceptions = []
+    ensure(0 < len(bodies) == data["body_count"] <= 512, "No complete set of solid bodies.")
     for b in bodies:
-        bounds = b["bbox"]
-        axes = list(zip(bounds["min"], bounds["max"]))
-        ensure(len(bounds["min"]) == len(bounds["max"]) == 3 and
-               all(math.isfinite(a) and math.isfinite(c) and a <= c for a, c in axes),
-               "Invalid solid bounds.")
-        flat = [a == c for a, c in axes]
-        if not b["closed"] or any(flat):
-            ensure(detail, "Open bodies cannot be measured.")
-            exceptions.append([b["name"], not b["closed"], flat])
-        if b["closed"]:
-            ensure(all(math.isfinite(b[k]) and b[k] > 0 for k in ("area_mm2", "volume_mm3")),
-                   "Open or unmeasurable solid.")
-    ensure(data["total"]["open_bodies_skipped"] == sum(not b["closed"] for b in bodies),
-           "Unexpected sheet count.")
-    if detail:
-        identity = json.dumps(sorted(exceptions), separators=(",", ":")).encode()
-        ensure(sha(identity) == DETAILS[section][key][2], "Unexpected sheet or degenerate body.")
+        solid(b)
+    ensure(data["total"]["open_bodies_skipped"] == 0, "Unexpected sheet count.")
     volume = data["total"]["volume_mm3"]
     ensure(math.isfinite(volume) and volume > 0, "Invalid solid volume.")
     return dict(version=VERSION, section=section, sha256=sha(raw), bodies=len(bodies), features=len(timeline),
