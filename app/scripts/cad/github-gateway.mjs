@@ -3,6 +3,7 @@
 import {createServer} from 'node:http';
 import {randomBytes,createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
+import {gzipSync} from 'node:zlib';
 import {configuredPublisher} from './publishing.mjs';
 import {githubCad} from './github.mjs';
 import {GITHUB_PROJECTS} from './lib.mjs';
@@ -13,6 +14,15 @@ const nonce=()=>randomBytes(32).toString('base64url');
 const json=(res,status,value)=>{
   res.writeHead(status,{'Content-Type':'application/json'});
   res.end(JSON.stringify(value));
+};
+// The public reader's answers (a section document is up to 2 MB of JSON; gzip makes it about 14 times
+// smaller), gzipped for a browser that accepts it. Only these: nothing secret or tied to a session.
+const shared=(req,res,value)=>{
+  const body=JSON.stringify(value);
+  if(body.length<1024 || !/\bgzip\b/.test(String(req.headers['accept-encoding']||'')))return json(res,200,value);
+  const data=gzipSync(body,{level:6});
+  res.writeHead(200,{'Content-Type':'application/json','Content-Encoding':'gzip','Content-Length':data.length,Vary:'Accept-Encoding'});
+  res.end(data);
 };
 const redirect=(res,url)=>{res.writeHead(303,{Location:url});res.end();};
 // Writes need the session's token and the account the person confirmed on the page.
@@ -163,7 +173,7 @@ export function githubGateway({origin,clientId,secret,fetchImpl=globalThis.fetch
         return json(res,403,{error:'Connect GitHub and confirm the publishing account again.'});
       try {
         if(reader && ['list','read','review','status'].includes(route))
-          return json(res,200,await reader(route,args));
+          return shared(req,res,await reader(route,args));
         if(route==='discuss' && args.images!==undefined){
           // Re-encoded (and counted against the person's hourly limit) before any GitHub request;
           // stored only once the pull request checks out, then embedded in the comment.

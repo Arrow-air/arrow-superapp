@@ -137,3 +137,39 @@ test('the publisher answers its four routes, accept-cla included, with the Arrow
     server.close();
   }
 });
+
+test('public reads are gzipped for a browser that accepts it; nothing else is', async () => {
+  const { request } = await import('node:http');
+  const { gunzipSync } = await import('node:zlib');
+  const document = JSON.stringify({ features: [{ id: 1, name: 'x'.repeat(50000) }] });
+  const gateway = githubGateway({ origin, projects: ['caribou'], reader: async (route, args) =>
+    route === 'read' ? { path: 'pt1.5/cad/solidcraft/' + args.name + '.json', sha: 'a'.repeat(40), document } : { designs: [] } });
+  const server = createServer(gateway).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const call = (route, encoding) => new Promise((resolve, reject) => {
+    const body = JSON.stringify({ project: 'caribou', name: 'frame', sha: 'a'.repeat(40) });
+    const r = request({ host: '127.0.0.1', port: server.address().port, path: '/api/cad/github/' + route, method: 'POST',
+      headers: { origin, 'Content-Type': 'application/json', ...(encoding ? { 'Accept-Encoding': encoding } : {}) } }, res => {
+      const parts = [];
+      res.on('data', d => parts.push(d));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(parts) }));
+    });
+    r.on('error', reject);
+    r.end(body);
+  });
+  try {
+    const zipped = await call('read', 'gzip, deflate, br');
+    assert.equal(zipped.status, 200);
+    assert.equal(zipped.headers['content-encoding'], 'gzip');
+    assert.equal(zipped.headers.vary, 'Accept-Encoding');
+    assert.equal(Number(zipped.headers['content-length']), zipped.body.length);
+    assert.ok(zipped.body.length < 2000);
+    assert.equal(JSON.parse(gunzipSync(zipped.body)).document, document);
+    const plain = await call('read');
+    assert.equal(plain.headers['content-encoding'], undefined);
+    assert.equal(JSON.parse(plain.body).document, document);
+    // A small answer, and anything that isn't the public reader's (the session), stay as they are.
+    assert.equal((await call('list', 'gzip')).headers['content-encoding'], undefined);
+    assert.equal((await call('session', 'gzip')).headers['content-encoding'], undefined);
+  } finally { server.close(); }
+});
