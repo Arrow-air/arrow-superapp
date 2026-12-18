@@ -41,6 +41,28 @@ class RebuildTest(unittest.TestCase):
             self.assertEqual(report["bodies"], count)
             self.assertEqual(report["sha256"], verify.sha(raw))
 
+    def test_converted_imports(self):
+        # install() converted each accepted STEP import once, read-only (verify.warm()), and a rebuild
+        # reads that copy: converting the 17 Dec frame again is past DEFAULT on the checker's CPUs.
+        store = Path(os.environ["CAD_STORE"])
+        cache = store / "imports"
+        spent = json.loads((store / "imports.json").read_bytes())
+        self.assertEqual(spent.keys(), {d for name in verify.IMPORT_NAMES for d in verify.SECTIONS[name]})
+        kept = sorted(cache.iterdir())
+        self.assertEqual(len(kept), len(spent))
+        self.assertTrue(all(f.suffix == ".step-import" and not os.access(f, os.W_OK) for f in kept))
+        self.assertFalse(os.access(cache, os.W_OK))
+        for name, file in verify.IMPORT_NAMES.items():
+            raw = self.source(name)
+            self.assertEqual(json.loads(raw)["features"][0]["file"], file, "the import's name keys its copy")
+            start = resource.getrusage(resource.RUSAGE_CHILDREN)
+            verify.rebuild(store, name, raw, raw)
+            end = resource.getrusage(resource.RUSAGE_CHILDREN)
+            cpu = end.ru_utime - start.ru_utime + end.ru_stime - start.ru_stime
+            converted = spent[verify.geometry(name, json.loads(raw))[0]]
+            self.assertLess(cpu, converted / 2, f"{name} converted its STEP import again")
+        self.assertEqual(sorted(cache.iterdir()), kept)
+
     def test_native_rebuilds(self):
         # The shared checker must work on the native sections *before* Caribou can land them: every
         # native section of every complete release, as release-section.mjs splits it from the release.

@@ -140,6 +140,12 @@ REBASELINE = {
     "fasteners": ("501cba36e10bbf8731beb80b75a6d9f43bfce65b569feeb18d94f535d094546f",
                   "71bfa0dddfc26f8676522241798f78cb684715d4e79f6666da3e9af8f1200717"),
 }
+# Each STEP section's import file, as its import feature names it. SolidCraft keeps a converted
+# copy of every STEP it imports (its import cache), keyed by the STEP's bytes, this name and its own
+# build, so install() converts each accepted object once under it (warm()) and every rebuild of a
+# section, which keeps its import, reads that copy instead of converting the STEP again.
+IMPORT_NAMES = {"frame": "01_Frame.step", "mounts-and-guides": "06_Mounts_and_guides.step",
+                "landing-gear": "07_Landing_gear.step"}
 # Linux CLI archive digests by machine (platform.machine()), for the checker and CI.
 ARCHIVES = {key.removeprefix("linux-"): digest for key, digest in PIN["cli"].items() if key.startswith("linux-")}
 FOLDERS = ("pt1.5/cad/solidcraft/", "cad/solidcraft/")
@@ -222,6 +228,7 @@ def records(root):
 
 
 def install(root):
+    """The pinned CLI, every accepted object and their converted imports. {digest: CPU seconds}."""
     # No URL, executable, digest or object name comes from a contributor.
     install_cli(root)
     records(root)
@@ -233,6 +240,57 @@ def install(root):
                 data = r.read(size + 1)
             ensure(len(data) == size and sha(data) == digest, "STEP checksum failed")
             (root / digest).write_bytes(data)
+    return warm(root)
+
+
+def link_imports(home, root):
+    """Give a run with this HOME root's converted imports (warm()) as SolidCraft's import cache."""
+    cache, where = root.resolve() / "imports", IMPORT_CACHE.get(platform.system())
+    if where and cache.is_dir():
+        (home / where).parent.mkdir(parents=True, exist_ok=True)
+        (home / where).symlink_to(cache, target_is_directory=True)
+
+
+def warm(root):
+    """Convert each accepted STEP import once into root/imports, then make it read-only.
+
+    A rebuild then reads its section's import from there: on the checker's two CPUs the 17 Dec
+    frame took 96 s and 185 CPU seconds converted, past DEFAULT, every time. Only pinned objects
+    are converted, so drafts never add to it. Returns, and keeps in root/imports.json, the CPU
+    seconds each took, which test_verify.py compares a rebuild with.
+    """
+    cache = root / "imports"
+    if cache.exists():
+        cache.chmod(0o700)
+        shutil.rmtree(cache)
+    cache.mkdir()
+    cli = root.resolve() / "solidcraft-cli"
+    spent = {}
+    for section, name in IMPORT_NAMES.items():
+        for digest in SECTIONS[section]:
+            before = set(cache.iterdir())
+            with tempfile.TemporaryDirectory() as td:
+                shutil.copyfile(root / digest, Path(td) / name)
+                link_imports(Path(td), root)
+                start = resource.getrusage(resource.RUSAGE_CHILDREN)
+                p = subprocess.run([cli, "eval", name, "--quiet", "--json-out", "report.json"], cwd=td,
+                                   env={"HOME": td, "MALLOC_ARENA_MAX": "2"}, stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                   preexec_fn=lambda: limits(WARM, IMPORT_FILE), timeout=WARM.wall)
+                end = resource.getrusage(resource.RUSAGE_CHILDREN)
+            ensure(p.returncode == 0, f"{section}: SolidCraft could not convert {digest}.")
+            new = set(cache.iterdir()) - before
+            kept = [f for f in new if f.suffix == ".step-import"]
+            ensure(len(kept) == 1 and kept[0].stat().st_size <= IMPORT_FILE,
+                   f"{section}: SolidCraft kept no converted import of {digest}.")
+            for other in new - set(kept):
+                other.unlink()  # its model of the bare STEP opened as a design, which no rebuild opens
+            spent[digest] = round(end.ru_utime - start.ru_utime + end.ru_stime - start.ru_stime, 1)
+    for f in cache.iterdir():
+        f.chmod(0o444)
+    cache.chmod(0o555)
+    (root / "imports.json").write_text(json.dumps(spent, indent=1) + "\n")
+    return spent
 
 
 def unique(pairs):
@@ -626,8 +684,16 @@ class Budget(NamedTuple):
     gib: int  # Linux address space, not resident memory
 
 
+# A STEP section's rebuild reads its converted import (warm()), so DEFAULT bounds what a draft adds.
 DEFAULT = Budget(103, 55, 2)
 POWER = Budget(200, 180, 2)
+# Converting one accepted STEP import (warm()): fixed, reviewed input, so a bound against a hang, not
+# a contributor. The 17 Dec frame took 185 CPU seconds and 754 MB on the checker's two CPUs.
+WARM = Budget(1800, 900, 6)
+IMPORT_FILE = 512 * 1024**2  # SolidCraft's own import cache budget
+# Where SolidCraft keeps converted STEP imports, under HOME.
+IMPORT_CACHE = {"Linux": ".local/share/solidcraft/imports",
+                "Darwin": "Library/Application Support/SolidCraft/imports"}
 # Only CI can request these, and only for the exact release bytes.
 # On GitHub's Linux runners Power took 301 CPU seconds and on another
 # exceeded 380; Avionics exceeded 165. Allow for host variation on these
@@ -645,10 +711,10 @@ def budget(section, raw, *, release_check=False):
     return POWER if section == "power" else DEFAULT
 
 
-def limits(bound):
+def limits(bound, file_size=64 * 1024**2):
     grace = 3 if bound == DEFAULT else 5
     resource.setrlimit(resource.RLIMIT_CPU, (bound.cpu, bound.cpu + grace))
-    resource.setrlimit(resource.RLIMIT_FSIZE, (64 * 1024**2, 64 * 1024**2))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (file_size, file_size))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     if sys.platform.startswith("linux"):
         resource.setrlimit(resource.RLIMIT_AS, (bound.gib * 1024**3,) * 2)
@@ -674,6 +740,7 @@ def rebuild(root, section, raw, before=None, *, release_check=False):
     ensure(len(blob) == size and sha(blob) == key, "Invalid geometry object.")
     with tempfile.TemporaryDirectory() as td:
         folder = Path(td)
+        link_imports(folder, root)  # read-only: a draft's own evaluation is never kept
         with zipfile.ZipFile(folder / "part.sc", "x") as z:
             z.writestr("document.json", raw)
             if section in DETAILS:
@@ -763,7 +830,7 @@ def ci(base, head):
     ensure(all(not f or f in allowed for f in files), "Only approved sections are supported.")
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
-        install(root)
+        print(json.dumps({"converted_imports_cpu_s": install(root)}), flush=True)
         for name in SECTIONS:
             # The landing gear is published separately; until it is on main, PRs without it are fine.
             optional = name == "landing-gear" or name in DETAILS
@@ -788,7 +855,7 @@ def ci(base, head):
 
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "install":
-        install(Path(sys.argv[2]).resolve())
+        print(json.dumps({"converted_imports_cpu_s": install(Path(sys.argv[2]).resolve())}), flush=True)
     elif len(sys.argv) == 4 and sys.argv[1] == "ci":
         try:
             ci(*sys.argv[2:])
