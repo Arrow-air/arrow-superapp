@@ -4,21 +4,6 @@ import { releases, type Detail, type DetailKey } from './releases.ts';
 import type { BodyMesh, ModelMeshes } from './CompareLoader';
 
 export const pins = [
-  {
-    name:'frame',count:63,bytes:3503373,inflated:6305232,
-    src:'ae69890358226f229e6f0bad74a54d03234dde5981e9649f73dc29093701f11c',
-    digest:'bb0ad1ff14d7224c82e78b814958c760803b553cd7a5045d7293ad1a5eccac65'
-  },
-  {
-    name:'mounts-and-guides',count:20,bytes:723218,inflated:1408240,
-    src:'0b6a72255ca5b104e1a5ddeeeed010aee750ec95b1f8c29267d7ace3610c3bd3',
-    digest:'37eee7fbf583f37b9f845f590e53d585f725b4cd76cd009149f699aba187821a'
-  },
-  {
-    name:'landing-gear',count:90,bytes:1803186,inflated:2737992,
-    src:'8ad0e7f832d3c2632974f7d7cd8238835d851a85f0ad886bf9170fd53d9fac2a',
-    digest:'240aa4c692b0a5d4ae1863c80a1cdb0e8726c1535ebf5f897391327373da74b9'
-  },
   // The 17 Dec baseline (Julius's STEP, releases.ts)
   {
     name:'frame',count:63,bytes:3362594,inflated:5722168,
@@ -86,7 +71,7 @@ export async function quickMesh(
 export async function detailPreview(name:DetailKey, text:string, signal:AbortSignal, sized:(bytes:number)=>void) {
   if(!globalThis.crypto?.subtle)return;
   const src=await hash(new TextEncoder().encode(text).buffer);
-  // The exact source of either release (releases.ts); anything else has no published layer.
+  // The exact source of a listed release (releases.ts); anything else has no published layer.
   const pin:Detail|undefined=releases.map(r=>r.details[name]).find(d=>d.src===src);
   if(!pin)return;
   sized(pin.meshBytes);

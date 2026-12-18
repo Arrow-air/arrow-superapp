@@ -12,8 +12,8 @@ const sources={frame:fixture('frame.json'),'mounts-and-guides':fixture('mounts-a
 const docs={base:sources['mounts-and-guides'],all:fixture('mounts-edit-all.json'),one:fixture('mounts-independent.json')};
 const shown=Object.fromEntries(Object.entries(JSON.parse(fixture('display-names.json'))).map(([k,v])=>[k,v.names]));
 const base='a'.repeat(40);
-const LB='ST-MOUNT-004-BatGuide_v4_B [BatGuide_RB_N] (06_Mounts_and_guides:1/ST-MOUNT-004-BatGuide_v4_B (x6):1/'+
-  'ST-MOUNT-004-BatGuide_v4_B [BatGuide_LB_P]:1)';
+const LB='ST-MOUNT-004-BatGuide_v4_B [ST-MOUNT-004-BatGuide_v4_B] (06_Mounts_and_guides:1/ST-MOUNT-004-BatGuide_v4_B (x6)/'+
+  'ST-MOUNT-004-BatGuide_v4_B [BatGuide_LB_P])';
 const inline=v=>JSON.stringify(v).replace(/</g,'\\u003c');
 
 // Display triangles under the published body names, one small triangle each.
@@ -44,7 +44,7 @@ function editor(docs,old){
     if(method==='saved')return reply({});
     if(!old&&method==='capabilities')return reply({operations:['independent','undoIndependent']});
     if(!old&&method==='independent'){window.independent=args;state='one';revision++;
-      return reply({component:45,occurrence:46,name:'ST-MOUNT-004-BatGuide_v4_B [BatGuide_LB_P]',revision});}
+      return reply({component:40,occurrence:41,name:'ST-MOUNT-004-BatGuide_v4_B [BatGuide_LB_P]',revision});}
     if(!old&&method==='undoIndependent'){state='all';revision++;return reply(rev());}
     fail(method==='display'?'Display capture unavailable.':'Unknown CAD operation.');
   };
@@ -139,7 +139,7 @@ async function run(){
     await pickGuide();
     await button(card,'Make this one independent').click();
     await dlg.getByText('BatGuide_LB_P is now its own part.').waitFor();
-    assert.deepEqual(await bridgeFrame().evaluate(()=>window.independent),{component:22,path:[2,21,29]});
+    assert.deepEqual(await bridgeFrame().evaluate(()=>window.independent),{component:22,path:[2,21,26]});
     await button(dlg,'Undo').click();
     await dlg.getByText('changes all 6 placements.',{exact:false}).waitFor();
     await button(dlg,'Make this one independent').click();

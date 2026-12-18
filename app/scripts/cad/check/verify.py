@@ -52,30 +52,18 @@ VERSION = PIN["version"]
 FORMAT = PIN["format"]  # newest solidcraft/N the pinned release saves; every older format opens too
 MAX = 2 * 1024**2
 STORE = "https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-public-v1/sha256/"
-# Each published section's accepted geometry objects, {digest: bytes}: its import in the 16 Dec
-# baseline, then in the 17 Dec one (Julius's STEP, the last import from Fusion). A document's own
-# import names which; nothing else is accepted. The app's src/modules/cad/releases.ts holds the same.
+# Each published section's accepted geometry object, {digest: bytes}: its import in the 17 Dec
+# baseline (Julius's STEP, the last import from Fusion). Nothing else is accepted. The app's
+# src/modules/cad/releases.ts holds the same.
 SECTIONS = {
-    "frame": {"c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286": 8373427,
-              "0f66c4162ffb75825a98ced725011976f0fee678287e9e15fbf3417a78bedb00": 12867367},
-    "mounts-and-guides": {"4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106": 2883878,
-                          "d5417e9ae958ee76a9bd387714f9011a82ac7bf2187b4d8424e0228a4099e7b1": 1449435},
-    "landing-gear": {"83b2e96486040ffd8e614f7e18fb79b7eedbb3fd4af8d57b7194c065bbc40d2f": 2796169,
-                     "71e0ce469625b860b422f488417d26b9875fea5c656154a890229025a3c54575": 7844412},
+    "frame": {"0f66c4162ffb75825a98ced725011976f0fee678287e9e15fbf3417a78bedb00": 12867367},
+    "mounts-and-guides": {"d5417e9ae958ee76a9bd387714f9011a82ac7bf2187b4d8424e0228a4099e7b1": 1449435},
+    "landing-gear": {"71e0ce469625b860b422f488417d26b9875fea5c656154a890229025a3c54575": 7844412},
 }
 # The other seven imports are native geometry in an immutable complete release. Each release:
-# its archive digest -> (bytes, {section: record}). An unchanged section's record is in both.
+# its archive digest -> (bytes, {section: record}).
 ASSEMBLIES = 'https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-assemblies-v1/sha256/'
 RELEASES = {
-    "d6b85169ed3b3230012ad8705862fff5f37db8cb23ec5bb912ff138e3a4e5819": (98855958, {
-        "propulsion": "502185dc449322b73944ef4c9524c5d4c19bd09ff607f33320ab4e85e83e0906",
-        "power": "2b4fac92c3705147bbe4e0805e7a0ce5e71f826cce92e63e53ae639a4365253b",
-        "avionics": "facb04c3069a55eccbf6968c662e3b11ad17a377e8bad3c83af81495c2673d1c",
-        "sensors": "fd1f5f5075a3907c20873aba288f022b824ce56a77716472436d334cf885bbdf",
-        "harness": "68602eb1b75449730fa102aaf5fa1e0b93bc9983982b0294b66a57531d05dc7a",
-        "fasteners": "8030edef86f60e10817a89df3b45a1d6924943dff43e97cdbe84ed60edda22f6",
-        "longshot": "640e92867d07f97334a30c252ec946ed383e3d64fd2d58ae2e2a6ec2b139ba85",
-    }),
     "7ff1754f8b2b0ff3c3cb8053e908b7ba4cf0998a199d453a1357c1287bc69c1d": (90562187, {
         "propulsion": "502185dc449322b73944ef4c9524c5d4c19bd09ff607f33320ab4e85e83e0906",
         "power": "d54061a6d3bd28093f6263c71566ea72e40e5f7e01c3a8c2c463b95088647744",
@@ -93,10 +81,7 @@ DETAILS = {
     "propulsion": {"502185dc449322b73944ef4c9524c5d4c19bd09ff607f33320ab4e85e83e0906": (
         111266912, "4251f15b9388e043ffbe26366fe7039caaf932a7ee2b17ef6e052403fcbfbfa6",
         "9f2f1f067332f51388de1fd4d90fa9ac8b619f7be5537eb1030f72e570a2e2c4")},
-    "power": {"2b4fac92c3705147bbe4e0805e7a0ce5e71f826cce92e63e53ae639a4365253b": (
-        139403313, "156947659e46474bdcd06e3c39af1b6bebb7127bae5adc62dffed8cd63c2f8e5",
-        "bec60019224a4f96ca034baf601ff1295a8a8449660b8873a50309337f0f19d4"),
-              "d54061a6d3bd28093f6263c71566ea72e40e5f7e01c3a8c2c463b95088647744": (
+    "power": {"d54061a6d3bd28093f6263c71566ea72e40e5f7e01c3a8c2c463b95088647744": (
         145874762, "62383fb8a3775157fcfbe373e4e4e6b9992d86f27577722d5954460421a5eec0",
         "f2d9d5544fd2e90f2ee16356f2c924c7548800407f8f2a6f1e718a2c4ccd3dd0")},
     "avionics": {"facb04c3069a55eccbf6968c662e3b11ad17a377e8bad3c83af81495c2673d1c": (
@@ -108,10 +93,7 @@ DETAILS = {
     "harness": {"68602eb1b75449730fa102aaf5fa1e0b93bc9983982b0294b66a57531d05dc7a": (
         19949581, "cd549469887d5142bd28badbef836730dd10e0fdc9314cd91d30f07792b397ba",
         "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945")},
-    "fasteners": {"8030edef86f60e10817a89df3b45a1d6924943dff43e97cdbe84ed60edda22f6": (
-        55902823, "501cba36e10bbf8731beb80b75a6d9f43bfce65b569feeb18d94f535d094546f",
-        "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"),
-                  "c1380d34578b2648d44022ca9a7098c1898b46fa5b8716f196be0b2013088101": (
+    "fasteners": {"c1380d34578b2648d44022ca9a7098c1898b46fa5b8716f196be0b2013088101": (
         25700801, "71bfa0dddfc26f8676522241798f78cb684715d4e79f6666da3e9af8f1200717",
         "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945")},
     "longshot": {"640e92867d07f97334a30c252ec946ed383e3d64fd2d58ae2e2a6ec2b139ba85": (
@@ -120,26 +102,9 @@ DETAILS = {
 }
 SECTIONS.update({k: {record: v[0] for record, v in records.items()} for k, records in DETAILS.items()})
 
-# Only this exact, reviewed source may introduce the third section. Once it
+# Only this exact, reviewed source (17 Dec) may introduce the third section. Once it
 # exists, every PR must compare against the actual base, as for the other two.
-GEAR_BASELINE = "8ad0e7f832d3c2632974f7d7cd8238835d851a85f0ad886bf9170fd53d9fac2a"
-# The move to the 17 Dec baseline (Julius's STEP): only the exact reviewed 17 Dec source may
-# replace a section's import, and only over a base that still imports the 16 Dec object: the
-# reviewed 16 Dec source, or that source with edits merged on top (pilot PR #84 on the battery
-# guides, say), which the 17 Dec source supersedes. (16 Dec source, 17 Dec source) per section.
-# Afterwards every PR compares against its actual base again, so the imports stay as they are.
-REBASELINE = {
-    "frame": ("ae69890358226f229e6f0bad74a54d03234dde5981e9649f73dc29093701f11c",
-              "5b083ee98c8ce611654362e0e0aa6a57a41ed7d2e4447237169533fa83337fe1"),
-    "mounts-and-guides": ("0b6a72255ca5b104e1a5ddeeeed010aee750ec95b1f8c29267d7ace3610c3bd3",
-                          "c29d8e9afc9c06c0cf510c22be10888caefe7ebd35da98b18fb932a6c6a77ddd"),
-    "landing-gear": ("8ad0e7f832d3c2632974f7d7cd8238835d851a85f0ad886bf9170fd53d9fac2a",
-                     "43edd06edc78bec12030cbbdb43ffa22197f572e46baa1ebd74ea287f7bf8bc9"),
-    "power": ("156947659e46474bdcd06e3c39af1b6bebb7127bae5adc62dffed8cd63c2f8e5",
-              "62383fb8a3775157fcfbe373e4e4e6b9992d86f27577722d5954460421a5eec0"),
-    "fasteners": ("501cba36e10bbf8731beb80b75a6d9f43bfce65b569feeb18d94f535d094546f",
-                  "71bfa0dddfc26f8676522241798f78cb684715d4e79f6666da3e9af8f1200717"),
-}
+GEAR_BASELINE = "43edd06edc78bec12030cbbdb43ffa22197f572e46baa1ebd74ea287f7bf8bc9"
 # Each STEP section's import file, as its import feature names it. SolidCraft keeps a converted
 # copy of every STEP it imports (its import cache), keyed by the STEP's bytes, this name and its own
 # build, so install() converts each accepted object once under it (warm()) and every rebuild of a
@@ -308,20 +273,6 @@ def geometry(section, doc):
         if ref == "blobs/" + digest + (".records" if detail else ".step"):
             return digest, size
     raise ValueError("Keep the original aircraft import." if detail else "Keep the original STEP import.")
-
-
-def rebaseline(section, before, raw):
-    """True for the reviewed move to the 17 Dec baseline: the head is exactly the reviewed 17 Dec source
-    and the base still imports another accepted object (the 16 Dec one), with or without edits on it."""
-    if section not in REBASELINE or sha(raw) != REBASELINE[section][1]:
-        return False
-    if sha(before) == REBASELINE[section][0]:
-        return True
-    try:
-        old = geometry(section, json.loads(before.decode("utf-8")))[0]
-    except (ValueError, AttributeError, TypeError, IndexError, KeyError):
-        return False  # not an accepted import at base: compared with its base as always
-    return old != geometry(section, json.loads(raw.decode("utf-8")))[0]
 
 
 def parse(section, raw):
@@ -841,13 +792,8 @@ def ci(base, head):
                 print(json.dumps({"section": name, "skipped": "not published at base or head"}), flush=True)
                 continue
             if before is None:
-                reviewed = {v[1] for v in DETAILS[name].values()} if name in DETAILS else {GEAR_BASELINE, REBASELINE[name][1]}
+                reviewed = {v[1] for v in DETAILS[name].values()} if name in DETAILS else {GEAR_BASELINE}
                 ensure(optional and sha(raw) in reviewed, "Unreviewed section baseline.")
-            elif rebaseline(name, before, raw):
-                # The reviewed move to the 17 Dec baseline: a new import, rebuilt on its own.
-                # Edits merged on the 16 Dec import (if any) are superseded; the diff shows them.
-                print(json.dumps({"section": name, "baseline": "17 Dec 2026 (Julius's STEP)"}), flush=True)
-                before = None
             report = rebuild(root, name, raw, before, release_check=True)
             print(json.dumps(report), flush=True)
     print("Rebuild only. Fit, tolerances, materials and engineering acceptance require human review.")

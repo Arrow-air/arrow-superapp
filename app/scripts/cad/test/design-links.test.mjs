@@ -33,7 +33,7 @@ test('the fixtures: a face sketch with its edges projected, then the same draft 
 });
 
 test('Review draft finds the linked sketch by id and name; published and converted sections have none', () => {
-  assert.deepEqual(linkedSketches(linked), { sketches: [{ id: 45, name: 'Cable path opening sketch' }], other: 0 });
+  assert.deepEqual(linkedSketches(linked), { sketches: [{ id: 40, name: 'Cable path opening sketch' }], other: 0 });
   assert.equal(findLinks(JSON.parse(linked))[0].path, 'features[1].sketch.links');
   for (const name of published) assert.deepEqual(linkedSketches(fixture(name)), { sketches: [], other: 0 }, name);
 });
@@ -59,13 +59,13 @@ test('the checker refuses exactly what the finder finds', () => {
 
 test('sketch links convert; links anywhere else are counted, not offered', () => {
   const two = variant(linked, d => {
-    d.features.push({ ...d.features[1], id: 47, name: 'Second sketch' });
+    d.features.push({ ...d.features[1], id: 42, name: 'Second sketch' });
   });
-  assert.deepEqual(linkedSketches(two).sketches.map(s => s.id), [45, 47]);
+  assert.deepEqual(linkedSketches(two).sketches.map(s => s.id), [40, 42]);
   const outside = variant(linked, d => { d.features[2].linked = true; d.links = ['../power.sc']; });
-  assert.deepEqual(linkedSketches(outside), { sketches: [{ id: 45, name: 'Cable path opening sketch' }], other: 2 });
+  assert.deepEqual(linkedSketches(outside), { sketches: [{ id: 40, name: 'Cable path opening sketch' }], other: 2 });
   // A sketch feature without an integer id can't be named to the editor.
-  assert.deepEqual(linkedSketches(variant(linked, d => { d.features[1].id = '45'; })), { sketches: [], other: 33 });
+  assert.deepEqual(linkedSketches(variant(linked, d => { d.features[1].id = '40'; })), { sketches: [], other: 33 });
 });
 
 test('the finder is bounded like the checker and ignores what is not a design', () => {

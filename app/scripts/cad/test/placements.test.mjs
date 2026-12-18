@@ -99,7 +99,8 @@ test('publishing accepts new parts, moves and an independent placement, and stil
     assert.equal(r.bodies, 21, name);
   }
   const independent = fixture('mounts-independent.json');
-  const moved = JSON.stringify(patch(JSON.parse(independent), [['set', ['features', { id: 48 }, 'transform', 3, 1], -779.0]]));
+  // The body transfer (feature 43) moved: no longer an unmoved copy.
+  const moved = JSON.stringify(patch(JSON.parse(independent), [['set', ['features', { id: 43 }, 'transform', 3, 1], -779.0]]));
   await assert.rejects(gate.check('a', { project: 'caribou', name: 'mounts-and-guides', base_sha: sha, document: moved }));
   const dropped = JSON.stringify({ ...base, occurrences: base.occurrences.slice(1) });
   await assert.rejects(gate.check('a', { project: 'caribou', name: 'mounts-and-guides', base_sha: sha, document: dropped }),

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { deflateSync, strFromU8, strToU8, zipSync } from 'fflate';
 import { findDesign, limits } from '../../../src/modules/cad/DesktopArchive.ts';
 
-const step = 'blobs/'+'4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106'+'.step';
+const step = 'blobs/'+'d5417e9ae958ee76a9bd387714f9011a82ac7bf2187b4d8424e0228a4099e7b1'+'.step';
 const document = '{"format":"solidcraft/93","name":"Mounts","features":[],"params":[]}';
 const marker = '{"format":"solidcraft-container/1"}';
 // A SolidCraft .sc as SolidCraft writes it: a ZIP of the design, its marker, the geometry and caches.

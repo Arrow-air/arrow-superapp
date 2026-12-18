@@ -9,11 +9,11 @@ defineProps<{ sha: string; candidate: boolean; published: string[] }>();
     <ul>
       <li>Caribou PT1.5 as on GitHub ({{ candidate ? 'baseline under review' : 'main' }} · {{ sha.slice(0, 8) }}).
         Published sections: {{ published.join(', ') }}.</li>
-      <li>Imported from Fusion 360 (since 17 Dec, Julius's STEP export of the build site's state), without Fusion's
+      <li>Imported from Fusion 360 (Julius's STEP export of the build site's state, 17 Dec), without Fusion's
         feature history. Edits add features, new parts and moves on top of the import, which itself stays as it is.</li>
       <li v-if="published.length===10">The preview uses bounds for about 730 small parts. The full download is the
-        original aircraft of that release (22,678 bodies from 17 Dec, 22,742 before), including sheet geometry. It does
-        not include later section edits or private drafts.</li>
+        original 22,678-body aircraft, including sheet geometry. It does not include later section edits or private
+        drafts.</li>
       <li>Materials aren't verified.</li>
       <li>Not a manufacturing release.</li>
       <li>Frame and mounts have STEP tolerance warnings.</li>

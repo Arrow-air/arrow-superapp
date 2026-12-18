@@ -19,29 +19,11 @@ export interface AircraftSection {
 }
 
 const pcb = (...paths: number[][]) => paths;
-// Avionics is the same section in both releases (same occurrences).
 const avionics = pcb(
   [2522, 3686, 3687, 3688, 3689], [2522, 3686, 3687, 3688, 3693], [2522, 3686, 3687, 3688, 4477],
   [2522, 3686, 3687, 3688, 4950, 4951]);
 // Each complete release (releases.ts) by its SHA-256: its sections, as placed in that exact file.
 const views: Record<string, { sections: AircraftSection[]; parts: number }> = {
-  // 16 Dec (project-caribou #83)
-  d6b85169ed3b3230012ad8705862fff5f37db8cb23ec5bb912ff138e3a4e5819: { parts: 22742, sections: [
-    { key: 'frame', occurrence: 2, parts: 63, light: true },
-    { key: 'mounts-and-guides', occurrence: 117, parts: 20, light: true },
-    { key: 'landing-gear', occurrence: 161, parts: 90, light: true },
-    { key: 'propulsion', occurrence: 497, parts: 1092, light: false },
-    { key: 'power', occurrence: 591, parts: 29, light: false, detail: pcb(
-      [591, 701, 702, 703, 704, 705], [591, 701, 702, 703, 704, 716], [591, 701, 702, 703, 1006, 1007],
-      [591, 701, 702, 703, 1006, 1018], [591, 701, 702, 703, 1308, 1309], [591, 701, 702, 703, 1308, 1320],
-      [591, 701, 702, 703, 1610, 1611], [591, 701, 702, 703, 1610, 1622], [591, 701, 702, 703, 1912, 1913],
-      [591, 701, 702, 703, 1912, 1924], [591, 701, 702, 703, 2214, 2215], [591, 701, 702, 703, 2214, 2226]) },
-    { key: 'avionics', occurrence: 2522, parts: 260, light: false, detail: avionics },
-    { key: 'sensors', occurrence: 5929, parts: 20, light: false },
-    { key: 'harness', occurrence: 6241, parts: 1940, light: false },
-    { key: 'fasteners', occurrence: 6627, parts: 1288, light: false },
-    { key: 'longshot', occurrence: 7977, parts: 856, light: false },
-  ] },
   // 17 Dec (Julius's STEP): since 18 Dec all six CBC systems are one definition, with the updated plate
   // and heatsink.
   '7ff1754f8b2b0ff3c3cb8053e908b7ba4cf0998a199d453a1357c1287bc69c1d': { parts: 22678, sections: [

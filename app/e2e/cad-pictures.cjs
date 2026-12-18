@@ -16,7 +16,7 @@ const section = {
   components: [{ id: 1, name: GUIDE }],
   occurrences: [{ id: 10, component: 1, parent: 0, name: GUIDE + ' [BatGuide_LB_P]:1' }, { id: 11, component: 1, parent: 0, name: GUIDE + ' [BatGuide_RB_N]:1' }],
   body_components: { [GUIDE]: 1, Plate: 0 },
-  features: [{ id: 1, type: 'import', step_blob: 'blobs/4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106.step' }],
+  features: [{ id: 1, type: 'import', step_blob: 'blobs/d5417e9ae958ee76a9bd387714f9011a82ac7bf2187b4d8424e0228a4099e7b1.step' }],
 };
 const before = JSON.stringify(section);
 const after = JSON.stringify({ ...section, features: [...section.features, { id: 2, type: 'extrude', name: 'Cable cut', component: 1, bodies: [GUIDE] }] });

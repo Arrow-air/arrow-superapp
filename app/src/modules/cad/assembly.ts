@@ -2,7 +2,7 @@ import { releaseByHash, releases, type Release } from './releases.ts';
 
 // Section labels and keys are the same in every release (releases.ts).
 const details = releases[0].details;
-/** The newest complete release; a Git revision may still use an older one (isFullRelease). */
+/** The newest complete release; isFullRelease accepts any release listed in releases.ts. */
 export const fullHash = releases[releases.length - 1].hash;
 export const isFullRelease = (hash: string) => releases.some(r => r.hash === hash);
 /** The desktop download of a complete release: the one a revision uses, else the newest. */
@@ -39,12 +39,8 @@ export function isSection(name:string):name is Section {
 export type AssemblyContext={sha:string; read:ReadSection; name:Section};
 export type AssemblyViewSource={sha:string; read:ReadSection; names:Section[]};
 
-// Keep this release independent of QuickMesh: updating a display cache must
+// Keep these releases independent of QuickMesh: updating a display cache must
 // never opt a new source revision into an older editable document.
-const originalSources = [
-  {name:'frame',src:'ae69890358226f229e6f0bad74a54d03234dde5981e9649f73dc29093701f11c'},
-  {name:'mounts-and-guides',src:'0b6a72255ca5b104e1a5ddeeeed010aee750ec95b1f8c29267d7ace3610c3bd3'},
-];
 const airframeSources = (r: Release) =>
   (['frame', 'mounts-and-guides', 'landing-gear'] as const).map(name => ({ name, src: r.airframe[name].src }));
 const fullSources = (r: Release) =>
@@ -52,14 +48,13 @@ const fullSources = (r: Release) =>
 async function hash(buffer:ArrayBuffer){
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buffer)),b=>b.toString(16).padStart(2,'0')).join('');
 }
-// This SolidCraft cache is for this exact pair, not every revision with the
-// same STEP blobs. Never pass user input, a draft hash or a PR URL to the editor.
-const airframeHash='d31dddf584d27dd0b6f6d61eb92e98020679c3ff75799929f921598c69392f67';
-// The cached document for exactly these Git sources: the 83-body pair, a release's three-section
-// airframe or a complete release (releases.ts). '' for anything else, which opens section by section.
+// The cached document for exactly these Git sources: a release's three-section airframe or a
+// complete release (releases.ts). '' for anything else, which opens section by section. Each cache
+// is for its exact sources, not every revision with the same STEP blobs. Never pass user input, a
+// draft hash or a PR URL to the editor.
 export async function airframeCache(items:{key:string;text:string}[]){
   if(!globalThis.crypto?.subtle)return '';
-  const choices: [{name:string;src:string}[], string][] = [[originalSources, airframeHash]];
+  const choices: [{name:string;src:string}[], string][] = [];
   for (const r of releases) choices.push([airframeSources(r), r.airframeCache.hash], [fullSources(r), r.hash]);
   const hashes = new Map<string,string>();
   for (const [sources, cache] of choices) {

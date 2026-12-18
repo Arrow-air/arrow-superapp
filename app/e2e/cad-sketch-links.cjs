@@ -15,8 +15,8 @@ const outside=JSON.stringify({...JSON.parse(linked),links:['../power.sc']});
 const docs={base:sources['mounts-and-guides'],linked,unlinked:fixture('mounts-cut-unlinked.json'),outside};
 const shown=Object.fromEntries(Object.entries(JSON.parse(fixture('display-names.json'))).map(([k,v])=>[k,v.names]));
 const base='a'.repeat(40);
-const LB='ST-MOUNT-004-BatGuide_v4_B [BatGuide_RB_N] (06_Mounts_and_guides:1/ST-MOUNT-004-BatGuide_v4_B (x6):1/'+
-  'ST-MOUNT-004-BatGuide_v4_B [BatGuide_LB_P]:1)';
+const LB='ST-MOUNT-004-BatGuide_v4_B [ST-MOUNT-004-BatGuide_v4_B] (06_Mounts_and_guides:1/ST-MOUNT-004-BatGuide_v4_B (x6)/'+
+  'ST-MOUNT-004-BatGuide_v4_B [BatGuide_LB_P])';
 const inline=v=>JSON.stringify(v).replace(/</g,'\\u003c');
 const NOTICE='This sketch is linked to edges of the model. Arrow can\'t check linked sketches yet, so they\'ll be converted to plain lines; '+
   'the shape doesn\'t change.';
@@ -50,7 +50,7 @@ function editor(docs,old){
     if(method==='export')return reply({...rev(),dirty:false,changed:window.edit!=='base',text:docs[window.edit]});
     if(method==='saved')return reply({});
     if(method==='capabilities')return reply({operations:old?['independent','undoIndependent']:['independent','undoIndependent','unlinkSketches']});
-    if(!old&&method==='independent')return reply({component:45,occurrence:46,name:'x',revision});
+    if(!old&&method==='independent')return reply({component:40,occurrence:41,name:'x',revision});
     if(!old&&method==='unlinkSketches'){
       window.converted=args;
       if(window.fail)return fail('Converting the links would have changed the model, so nothing changed.');
@@ -147,7 +147,7 @@ async function run(){
     // Convert: exactly the linked sketch, then the draft saves with plain lines.
     await button(notice,'Convert to plain lines').click();
     await summary.locator('.placements').filter({hasText:'6 changed · 14 unchanged'}).waitFor();
-    assert.deepEqual(await bridgeFrame().evaluate(()=>window.converted),{sketches:[45]});
+    assert.deepEqual(await bridgeFrame().evaluate(()=>window.converted),{sketches:[40]});
     const saved=await idb(p,'caribou/mounts-and-guides');
     assert.equal(saved.document,docs.unlinked);
     assert.deepEqual(linkedSketches(saved.document),{sketches:[],other:0});

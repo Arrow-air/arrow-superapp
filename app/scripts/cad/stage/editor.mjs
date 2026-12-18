@@ -12,15 +12,12 @@ const staticEditor=engine('/runtime');
 
 // Only serve the reviewed files, never a URL or digest chosen by the caller.
 // Cache the verified bytes once for this process; allow retry on a failed fetch.
-const airframeHash='d31dddf584d27dd0b6f6d61eb92e98020679c3ff75799929f921598c69392f67';
 const releases=new Map([
-  [airframeHash,6534759],
-  ['81606ebb482f8c429a0f91a6a33cca0429c46189def4071bcdfa0206973bbed8',8489854],
   // The 17 Dec baseline's airframe (Julius's STEP; app releases.ts)
   ['170429d1f8744f9c8f1b77fab3201a5c2e60aeee2f8f9e554453ec052070e9b5',3931567],
 ]);
 const loaded=new Map();
-async function loadAirframe(hash=airframeHash){
+async function loadAirframe(hash){
   const size=releases.get(hash);
   if(!size)throw Error('Unknown airframe');
   const url='https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-public-v1/sha256/'+hash;

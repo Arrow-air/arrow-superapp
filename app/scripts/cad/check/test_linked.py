@@ -82,7 +82,7 @@ class LayoutTest(unittest.TestCase):
 
     def test_messages_say_what_to_fix(self):
         doc = json.loads(fixture("mounts-independent.json"))
-        patch(doc, [["set", ["features", {"id": 48}, "transform", 3, 1], -779.0]])
+        patch(doc, [["set", ["features", {"id": 43}, "transform", 3, 1], -779.0]])  # the body transfer
         with self.assertRaisesRegex(ValueError, "unmoved copy"):
             verify.layout_changes(self.base, doc)
         dropped = dict(self.base, occurrences=self.base["occurrences"][1:])

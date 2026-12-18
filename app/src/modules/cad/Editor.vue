@@ -288,7 +288,7 @@ async function check() {
 }
 
 // Show or hide sections of the complete aircraft. Not an edit: the revision it leaves is the
-// baseline, so the next check doesn't read all 22,742 bodies again or call it unsaved work.
+// baseline, so the next check doesn't read all 22,678 bodies again or call it unsaved work.
 async function showSections(next: Section[]) {
   if (busy.value || !ready.value || outside.value) return;
   busy.value = true;

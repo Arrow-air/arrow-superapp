@@ -18,7 +18,6 @@ const tables = () => {
   return {aircraftSections: JSON.parse(JSON.stringify(placements)),
     aircraftDetails: new Map(JSON.parse(JSON.stringify([...aircraftDetails])))};
 };
-const OLD = 'd6b85169ed3b3230012ad8705862fff5f37db8cb23ec5bb912ff138e3a4e5819';
 const NEW = '7ff1754f8b2b0ff3c3cb8053e908b7ba4cf0998a199d453a1357c1287bc69c1d';
 
 test('the bridge and the app name the same placements of each release', () => {
@@ -38,24 +37,25 @@ test('the bridge and the app name the same placements of each release', () => {
 test('every part is in one section; the parts shown add up', () => {
   const all = aircraftSections.map(s => s.key);
   assert.deepEqual(all, sections.map(s => s.key));
-  // Hidden PCB components: Power 14,526 (of 14,555 on 16 Dec, of 14,556 from 17 Dec), Avionics 2,558 of 2,818.
-  for (const hash of [OLD, NEW]) {
-    assert.equal(shownParts(all, hash) + 14526 + 2558, aircraftParts(hash), hash);
-    assert.equal(shownParts([], hash), 0);
-  }
-  assert.equal(aircraftParts(OLD), 22742);
+  // Hidden PCB components: Power 14,526 of 14,556, Avionics 2,558 of 2,818.
+  assert.deepEqual(releases.map(r => r.hash), [NEW]);
+  assert.equal(shownParts(all, NEW) + 14526 + 2558, aircraftParts(NEW));
+  assert.equal(shownParts([], NEW), 0);
   assert.equal(aircraftParts(NEW), 22678);
   assert.equal(aircraftParts(), 22678, 'the newest release by default');
+  // The 16 Dec release (dropped 18 Dec) is no view of its own: the newest one stands in.
+  assert.equal(aircraftView('d6b85169ed3b3230012ad8705862fff5f37db8cb23ec5bb912ff138e3a4e5819'), aircraftView(NEW));
 });
 
 test("#70's working copy is one of the choices: every section but Fasteners, PCB detail hidden", () => {
-  const before = [[591,701,702,703,704,705],[591,701,702,703,704,716],[591,701,702,703,1006,1007],[591,701,702,703,1006,1018],
-    [591,701,702,703,1308,1309],[591,701,702,703,1308,1320],[591,701,702,703,1610,1611],[591,701,702,703,1610,1622],
-    [591,701,702,703,1912,1913],[591,701,702,703,1912,1924],[591,701,702,703,2214,2215],[591,701,702,703,2214,2226],
+  // The six CBC systems (one definition since 18 Dec): two PCBs each, then Avionics' four.
+  const before = [[591,670,671,672,673,674],[591,670,671,672,673,685],[591,670,671,672,974,674],[591,670,671,672,974,685],
+    [591,670,671,672,975,674],[591,670,671,672,975,685],[591,670,671,672,976,674],[591,670,671,672,976,685],
+    [591,670,671,672,977,674],[591,670,671,672,977,685],[591,670,671,672,978,674],[591,670,671,672,978,685],
     [2522,3686,3687,3688,3689],[2522,3686,3687,3688,3693],[2522,3686,3687,3688,4477],[2522,3686,3687,3688,4950,4951],[6627]];
   const shown = validShown(sections.map(s => s.key).filter(k => k !== 'fasteners'));
-  assert.deepEqual(hiddenOccurrences(shown, OLD).sort(), before.sort());
-  assert.equal(shownParts(shown, OLD), 4370);
+  assert.deepEqual(hiddenOccurrences(shown, NEW).sort(), before.sort());
+  assert.equal(shownParts(shown, NEW), 22678 - 1270 - 14526 - 2558);
 });
 
 test('the editor opens with the light sections; the rest stay hidden as whole placements', () => {

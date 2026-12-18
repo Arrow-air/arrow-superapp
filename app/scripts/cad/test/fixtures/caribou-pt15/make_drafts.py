@@ -4,7 +4,8 @@
 
 OBJECTS_DIR holds the public STEP objects by SHA-256 (verify.py install writes them). With
 draft names, only those are made (each records the SolidCraft release that made it in its format).
-The first four drafts edit the ST-MOUNT-004 battery guide of mounts-and-guides.json (Caribou main):
+mounts-and-guides.json and frame.json are Caribou main's sections (the 17 Dec baseline, Julius's
+STEP; remade from it on 18 Dec). The first four drafts edit its ST-MOUNT-004 battery guide:
 
 - mounts-edit-all.json: Edit all. The shared definition is scaled 1% through the LB_P
   placement, so all six guides change.
@@ -16,7 +17,8 @@ The first four drafts edit the ST-MOUNT-004 battery guide of mounts-and-guides.j
   #76), sketched on the end wall's face the way New Sketch on a face makes it with SolidCraft's
   default "Project face edges into new sketches": the face's edges are projected into the sketch
   and saved as a link (j1), which Arrow's checker refuses. A 16 x 48 mm rectangle, cut 12.95 mm
-  through the three regions inside it; all six guides change.
+  through the three regions inside it; all six guides change (2,418.858 mm3 each from Julius's
+  17 Dec guide, which has a cable path of its own).
 - mounts-cut-unlinked.json: the same draft after Review draft's conversion (the bridge's
   unlinkSketches): Edit Sketch, Break Link, Finish Sketch. Same bodies; the checker accepts it.
 
@@ -24,7 +26,7 @@ Two add parts and move them (decision d-b5c91, SolidCraft 0.67.0):
 
 - mounts-new-part.json: a new part, ST-MOUNT-006 Bay_Plate, a 40 x 20 x 3 mm plate sketched and
   extruded in its own component under the right-back battery bay; then Unlock Contents on the
-  section (its imported rigid group holds every part) and one battery guide, BatGuide_LF_N:1,
+  section (its imported rigid group holds every part) and one battery guide, BatGuide_LF_N,
   moved 5 mm along x.
 - mounts-more-parts.json: the same plate with a part number, turned 90 degrees about its centre;
   a 2 mm boss as a part of its own inside it; a 7th battery guide (a copy of the LF_P placement,
@@ -43,9 +45,14 @@ import tempfile
 import zipfile
 
 HERE = Path(__file__).resolve().parent
-GUIDE = "ST-MOUNT-004-BatGuide_v4_B [BatGuide_RB_N]"
-LB_P = "06_Mounts_and_guides:1/ST-MOUNT-004-BatGuide_v4_B (x6):1/ST-MOUNT-004-BatGuide_v4_B [BatGuide_LB_P]:1"
+# The shared battery guide's body, the LB_P placement's path as SolidCraft names its body there, the
+# part Make this one independent makes of it, and the right-back guide's placement.
+GUIDE = "ST-MOUNT-004-BatGuide_v4_B [ST-MOUNT-004-BatGuide_v4_B]"
+LB_P = "06_Mounts_and_guides:1/ST-MOUNT-004-BatGuide_v4_B (x6)/ST-MOUNT-004-BatGuide_v4_B [BatGuide_LB_P]"
 PART = "ST-MOUNT-004-BatGuide_v4_B [BatGuide_LB_P]"
+RB_N = "ST-MOUNT-004-BatGuide_v4_B [BatGuide_RB_N]"
+# Placements: LB_P 26 (turned 180 degrees about Z at y -780), RM_N 24 (identity), LF_P 28, and the
+# A guide LF_N 14; components: the section 1, the B guides' group 20 and their definition 22.
 
 
 def layout(doc):
@@ -101,7 +108,7 @@ def main(cli, objects, *only):
         return [{"command": "component.activate", "params": where},
                 {"command": "solid.scale", "params": {"bodies": bodies, "factor": 1.01, "about": "centre"}}]
 
-    save("mounts-edit-all.json", scale(22, [GUIDE], 29))
+    save("mounts-edit-all.json", scale(22, [GUIDE], 26))
     copy = GUIDE + " (2)"
     save("mounts-independent.json", [
         {"command": "component.create", "params": {"name": PART, "parent": 20, "activate": False}},
@@ -111,13 +118,13 @@ def main(cli, objects, *only):
         # copy needs W O W^-1: a move of y -780 (the bridge measures before correcting).
         {"command": "solid.move", "params": {"bodies": [copy], "name": "Restore STEP offset",
                                                 "matrix": [[1, 0, 0, 0], [0, 1, 0, -780], [0, 0, 1, 0]]}},
-        {"command": "selection.delete", "params": {"occurrences": [29]}},
+        {"command": "selection.delete", "params": {"occurrences": [26]}},
         *scale(PART, [copy]),
     ])
     # A point on the end wall's battery-side face of the RM_N guide, which is placed at identity.
     # The face sketch's x runs along world -y and its y along z; its normal points out of the wall.
     cut = [
-        {"command": "component.activate", "params": {"component": 22, "occurrence": 25, "path": [2, 21, 25]}},
+        {"command": "component.activate", "params": {"component": 22, "occurrence": 24, "path": [2, 21, 24]}},
         {"command": "sketch.create", "params": {"plane": {"face": [252.7, -105, 0]}, "project_edges": True,
                                                 "name": "Cable path opening sketch"}},
         {"command": "sketch.rectangle.two_point", "params": {"p0": [96.4, -24], "p1": [112.4, 24]}},
@@ -129,7 +136,7 @@ def main(cli, objects, *only):
     ]
     save("mounts-cut-linked.json", cut)
     save("mounts-cut-unlinked.json", cut + [
-        {"command": "sketch.edit", "params": {"sketch": 45}},
+        {"command": "sketch.edit", "params": {"sketch": doc["next_id"]}},  # the sketch: the first new id
         {"command": "sketch.break_link", "params": {"link": "j1"}},
         {"command": "sketch.finish", "params": {}},
     ])
@@ -157,9 +164,8 @@ def main(cli, objects, *only):
         {"command": "sketch.finish", "params": {}},
         {"command": "solid.extrude", "params": {"distance": "2 mm", "name": "Boss"}},
         {"command": "component.activate", "params": {"component": 0}},
-        {"command": "occurrence.copy", "params": {"occurrence": 33, "translate": [0, 100, 0]}},
-        {"command": "joint.rigid_group", "params": {"occurrences": ["ST-MOUNT-006-Bay_Plate:1",
-                                                                 "ST-MOUNT-004-BatGuide_v4_B [BatGuide_RB_N]:1"]}},
+        {"command": "occurrence.copy", "params": {"occurrence": 28, "translate": [0, 100, 0]}},
+        {"command": "joint.rigid_group", "params": {"occurrences": ["ST-MOUNT-006-Bay_Plate:1", RB_N]}},
     ], count=23)
 
 

@@ -1,12 +1,11 @@
 // The complete Caribou PT1.5 releases Shared CAD accepts. A Git revision uses one of them: its seven
-// native sections are records in that release (details.json, details-2026-12-17.json) and its three
-// airframe sections are its STEP imports. While project-caribou moves to the 17 Dec baseline (Julius's
-// STEP), revisions of either release open, review and rebuild; drop the 16 Dec one once nothing needs it.
+// native sections are records in that release (details-2026-12-17.json) and its three airframe
+// sections are its STEP imports. Since Caribou #86 only the 17 Dec baseline (Julius's STEP) is
+// accepted; a later re-baseline lists its release here beside it until project-caribou has moved.
 // Every value is pinned: a document picks its release by its own import, never by a URL or a name.
-import dec16 from './details.json' with { type: 'json' };
 import dec17 from './details-2026-12-17.json' with { type: 'json' };
 
-export type DetailKey = keyof typeof dec16;
+export type DetailKey = keyof typeof dec17;
 export interface Detail {
   label: string; src: string; records: string; bytes: number; idx: string; count: number;
   preview: string; meshBytes: number; inflated: number; markers: number;
@@ -26,22 +25,6 @@ export interface Release {
 }
 
 export const releases: Release[] = [
-  {
-    // project-caribou #83 (Fusion v42 revision 2, 15–16 Dec)
-    hash: 'd6b85169ed3b3230012ad8705862fff5f37db8cb23ec5bb912ff138e3a4e5819',
-    bytes: 98855958,
-    parts: 22742,
-    details: dec16,
-    airframe: {
-      frame: { hash: 'c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286', bytes: 8373427,
-        src: 'ae69890358226f229e6f0bad74a54d03234dde5981e9649f73dc29093701f11c' },
-      'mounts-and-guides': { hash: '4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106', bytes: 2883878,
-        src: '0b6a72255ca5b104e1a5ddeeeed010aee750ec95b1f8c29267d7ace3610c3bd3' },
-      'landing-gear': { hash: '83b2e96486040ffd8e614f7e18fb79b7eedbb3fd4af8d57b7194c065bbc40d2f', bytes: 2796169,
-        src: '8ad0e7f832d3c2632974f7d7cd8238835d851a85f0ad886bf9170fd53d9fac2a' },
-    },
-    airframeCache: { hash: '81606ebb482f8c429a0f91a6a33cca0429c46189def4071bcdfa0206973bbed8', bytes: 8489854, parts: 173 },
-  },
   {
     // Julius's PT1.5 STEP of 17 Dec 2026 (build site state): the last import from Fusion. All six CBC
     // systems have its updated heatsink plate and heatsink (Julius, 18 Dec).
@@ -75,7 +58,7 @@ export function sectionObjects(key: string): { hash: string; bytes: number }[] {
   return [...out].map(([hash, bytes]) => ({ hash, bytes }));
 }
 
-/** The release holding this native section's record, and its entry there. A record both releases
+/** The release holding this native section's record, and its entry there. A record two releases
  * share (an unchanged section, the same compressed bytes in each) is read from the older one, which
  * is in storage before the newer one is uploaded. */
 export function detailRelease(key: string, records: string): { release: Release; detail: Detail } | undefined {

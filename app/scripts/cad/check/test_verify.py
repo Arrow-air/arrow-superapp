@@ -35,7 +35,7 @@ class RebuildTest(unittest.TestCase):
         return next(p for p in candidates if p.is_file()).read_bytes()
 
     def test_baselines(self):
-        for name, count in (("frame", 63), ("mounts-and-guides", 20)):
+        for name, count in (("frame", 63), ("mounts-and-guides", 20), ("landing-gear", 43)):
             raw = self.source(name)
             report = verify.rebuild(Path(os.environ["CAD_STORE"]), name, raw, raw)
             self.assertEqual(report["bodies"], count)
@@ -65,12 +65,11 @@ class RebuildTest(unittest.TestCase):
 
     def test_native_rebuilds(self):
         # The shared checker must work on the native sections *before* Caribou can land them: every
-        # native section of every complete release, as release-section.mjs splits it from the release.
+        # native section of the complete release, as release-section.mjs splits it from the release.
         store = Path(os.environ["CAD_STORE"])
         split = Path(__file__).with_name("release-section.mjs")
         app = Path(__file__).resolve().parents[3]
         counts = {  # body_names lists definitions; the evaluator returns every installed occurrence.
-            "d6b85169ed3b3230012ad8705862fff5f37db8cb23ec5bb912ff138e3a4e5819": "src/modules/cad/details.json",
             "7ff1754f8b2b0ff3c3cb8053e908b7ba4cf0998a199d453a1357c1287bc69c1d": "src/modules/cad/details-2026-12-17.json",
         }
         self.assertEqual(counts.keys(), verify.RELEASES.keys())
@@ -90,7 +89,7 @@ class RebuildTest(unittest.TestCase):
                     self.assertEqual(details[name]["records"], record)
                     self.assertEqual(details[name]["src"], digest)
                     if record in done:
-                        continue  # the same section in both releases: rebuilt once
+                        continue  # the same record twice: rebuilt once
                     done.add(record)
                     ordinary = (200, 180, 2) if name == "power" else (103, 55, 2)
                     self.assertEqual(verify.budget(name, raw), ordinary)  # the HTTP worker
@@ -140,9 +139,10 @@ class RebuildTest(unittest.TestCase):
             verify.rebuild(store, "mounts-and-guides", (FIXTURES / "mounts-cut-linked.json").read_bytes(), base)
         report = verify.rebuild(store, "mounts-and-guides", (FIXTURES / "mounts-cut-unlinked.json").read_bytes(), base)
         self.assertEqual((report["bodies"], report["features"]), (20, 3))
-        # The cable path through each of the six battery guides: 3,107.246 mm3 apiece.
+        # The cable path through each of the six battery guides: 2,418.858 mm3 apiece (Julius's 17 Dec
+        # guide already has a cable path of its own).
         before = verify.rebuild(store, "mounts-and-guides", base, base)["volume_mm3"]
-        self.assertAlmostEqual(before - report["volume_mm3"], 6 * 3107.246, places=2)
+        self.assertAlmostEqual(before - report["volume_mm3"], 6 * 2418.858, places=2)
 
     def test_make_independent_with_the_pinned_cli(self):
         """The editor's Make this one independent, run by the pinned SolidCraft on Caribou main.
@@ -154,8 +154,7 @@ class RebuildTest(unittest.TestCase):
         raw = self.source(name)
         doc = json.loads(raw)
         occurrence = {o["id"]: o for o in doc["occurrences"]}
-        # "[BatGuide_LB_P]:1" in the 16 Dec baseline, "[BatGuide_LB_P]" in the 17 Dec one.
-        r = next(o for o in doc["occurrences"] if "[BatGuide_LB_P]" in o["name"])
+        r = next(o for o in doc["occurrences"] if o["name"].endswith("[BatGuide_LB_P]"))
         path = [r["id"]]
         while occurrence[path[0]]["parent"]:
             path.insert(0, next(o["id"] for o in doc["occurrences"] if o["component"] == occurrence[path[0]]["parent"]))
