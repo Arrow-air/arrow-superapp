@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import { CompareScene } from './CompareScene';
 import { publicDisplay, readMeshes, type ModelMeshes } from './CompareLoader';
 import { detailPreview } from './QuickMesh';
-import { isDetail, aircraftDownload, aircraftMegabytes, airframeCache, isFullRelease } from './assembly';
+import { isDetail, aircraftDownload, aircraftMegabytes, airframeCache, isFullRelease, releaseOfSections } from './assembly';
 import { isSection, sections, type ReadSection, type Section } from './assembly';
 import { posterFor } from './posters';
 import LinkedPart, { type LinkedInfo } from './LinkedPart.vue';
@@ -32,6 +32,9 @@ function found(info?:LinkedInfo){linked.value=info;paint();}
 const layers=ref(sections.filter(s=>props.names.includes(s.key)).map(s=>({...s, visible:true, names:[] as string[], note:'Loading…', loading:true, bytes:0})));
 const shown=computed(()=>layers.value.reduce((n,l)=>n+(l.visible?l.names.length:0),0));
 const total=layers.value.length;
+// Every section of a complete release (ten in the 17 Dec one, nine since Longshot was taken out on
+// 18 Dec): the newest such release, edited or not, until the exact one is known (`release`).
+const whole=releaseOfSections(props.names)?.hash ?? '';
 const searches=ref<Record<string,string>>({});
 function matches(layer:Layer){
   const term=searches.value[layer.key]?.trim().toLowerCase();
@@ -210,7 +213,7 @@ onBeforeUnmount(()=>{
         <span class="count" role="status">{{failure?'3D unavailable':(ready===total?'':ready+'/'+total+' loaded · ')+shown+(shown===1?' body':' bodies')}}</span>
       </div>
       <button v-if="editable!==false" class="launch" :disabled="disabled||manual" aria-haspopup="dialog"
-        :title="total===10?'Open all ten sections in SolidCraft':'Open the full airframe in SolidCraft'" @click="action('open')">
+        :title="whole?'Open all '+total+' sections in SolidCraft':'Open the full airframe in SolidCraft'" @click="action('open')">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
           <path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/>
         </svg>
@@ -292,9 +295,9 @@ onBeforeUnmount(()=>{
       </div>
     </div>
     <div ref="readers" class="readers" aria-hidden="true"></div>
-    <div v-if="total===10" class="release">
-      <span>Choose a section to save a draft. Opening all ten in SolidCraft can take 2–3 minutes. Heavy sections start hidden; show them there one at a time.</span>
-      <a :href="aircraftDownload(release||undefined)" referrerpolicy="no-referrer">Download full PT1.5 release for SolidCraft desktop · {{aircraftMegabytes(release||undefined)}} MB .sc</a>
+    <div v-if="whole" class="release">
+      <span>Choose a section to save a draft. Opening all {{total}} in SolidCraft can take 2–3 minutes. Heavy sections start hidden; show them there one at a time.</span>
+      <a :href="aircraftDownload(release||whole)" referrerpolicy="no-referrer">Download full PT1.5 release for SolidCraft desktop · {{aircraftMegabytes(release||whole)}} MB .sc</a>
     </div>
   </section>
 </template>

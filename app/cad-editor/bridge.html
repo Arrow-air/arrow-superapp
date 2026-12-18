@@ -303,8 +303,8 @@ async function projectionOff(app) {
   return false;
 }
 
-// The complete aircraft (the 'native' whole release, app releases.ts): which of its ten sections
-// show. The host names section keys, never placements: these are that file's own, as in the app's
+// The complete aircraft (the 'native' whole release, app releases.ts): which of its sections show.
+// The host names section keys, never placements: these are that file's own, as in the app's
 // aircraftView.ts, for the release open (told apart by its body count). A shown section keeps its PCB component detail hidden (desktop only).
 // Hiding and showing isn't an edit. SolidCraft's full workspace keeps a browser copy of a design with
 // unsaved changes: for this aircraft that capture blocks its one thread for ~6.5 s, in the same frame
@@ -313,35 +313,42 @@ async function projectionOff(app) {
 // (SolidCraft took the request before the changes), the design is marked saved afterwards instead,
 // but only when the revision moved by exactly these changes: a revision this didn't make itself is
 // never marked saved (the cost is one autosave). A design with unsaved edits is never marked saved.
-const aircraftSections={frame:2,'mounts-and-guides':117,'landing-gear':161,propulsion:497,power:591,
-  avionics:2522,sensors:5929,harness:6241,fasteners:6627,longshot:7977};
-const avionicsDetail=[[2522,3686,3687,3688,3689],[2522,3686,3687,3688,3693],[2522,3686,3687,3688,4477],
-  [2522,3686,3687,3688,4950,4951]];
-// By the release's body count: the 17 Dec release (22,678 bodies).
-const aircraftDetails=new Map([
-  [22678,[[591,670,671,672,673,674],[591,670,671,672,673,685],[591,670,671,672,974,674],[591,670,671,672,974,685],
-    [591,670,671,672,975,674],[591,670,671,672,975,685],[591,670,671,672,976,674],[591,670,671,672,976,685],
-    [591,670,671,672,977,674],[591,670,671,672,977,685],[591,670,671,672,978,674],[591,670,671,672,978,685],
-    ...avionicsDetail]],
+// The nine sections both releases have, placed the same in each, and their PCB detail.
+const nineSections={frame:2,'mounts-and-guides':117,'landing-gear':161,propulsion:497,power:591,
+  avionics:2522,sensors:5929,harness:6241,fasteners:6627};
+const pcbDetail=[[591,670,671,672,673,674],[591,670,671,672,673,685],[591,670,671,672,974,674],[591,670,671,672,974,685],
+  [591,670,671,672,975,674],[591,670,671,672,975,685],[591,670,671,672,976,674],[591,670,671,672,976,685],
+  [591,670,671,672,977,674],[591,670,671,672,977,685],[591,670,671,672,978,674],[591,670,671,672,978,685],
+  [2522,3686,3687,3688,3689],[2522,3686,3687,3688,3693],[2522,3686,3687,3688,4477],[2522,3686,3687,3688,4950,4951]];
+// By the release's body count: the 17 Dec release (22,678 bodies, ten sections) and the 18 Dec one
+// without section 10, Longshot (21,822 bodies, nine).
+const aircraftViews=new Map([
+  [22678,{sections:{...nineSections,longshot:7977},detail:pcbDetail}],
+  [21822,{sections:nineSections,detail:pcbDetail}],
 ]);
+// The section keys the host may name: those of any release.
+const aircraftKeys=new Set([...aircraftViews.values()].flatMap(v=>Object.keys(v.sections)));
 function sectionList(shown){
-  if(!Array.isArray(shown)||shown.length>Object.keys(aircraftSections).length||new Set(shown).size!==shown.length||
-     !shown.every(k=>typeof k==='string'&&Object.hasOwn(aircraftSections,k)))throw Error('Choose sections of the aircraft.');
+  if(!Array.isArray(shown)||shown.length>aircraftKeys.size||new Set(shown).size!==shown.length||
+     !shown.every(k=>typeof k==='string'&&aircraftKeys.has(k)))throw Error('Choose sections of the aircraft.');
   return shown;
 }
+// The ones of those the open release has (a choice made on the 17 Dec release can name Longshot).
+const inView=(view,shown)=>shown.filter(k=>Object.hasOwn(view.sections,k));
 async function showSections(app,shown){
   if(!context?.aircraft)throw Error('Open the complete aircraft first.');
-  sectionList(shown);
+  const view=aircraftViews.get(context.parts);
+  shown=inView(view,sectionList(shown));
   const start=await app.request('document.revision');
   if(start.document_id!==context.root)throw Error('Return to the aircraft first.');
   const {dirty}=await app.inspect({timeline:false,bodies:false});
   const before=context.shown;
-  const off=Object.keys(aircraftSections).filter(k=>!shown.includes(k)&&(!before||before.includes(k)));
+  const off=Object.keys(view.sections).filter(k=>!shown.includes(k)&&(!before||before.includes(k)));
   const on=shown.filter(k=>!before||!before.includes(k));
-  const detail=aircraftDetails.get(context.parts).filter(p=>on.some(k=>aircraftSections[k]===p[0]));
+  const detail=view.detail.filter(p=>on.some(k=>view.sections[k]===p[0]));
   const changes=[];
-  if(off.length)changes.push({visible:false,paths:off.map(k=>[aircraftSections[k]])});
-  if(on.length)changes.push({visible:true,paths:on.map(k=>[aircraftSections[k]])});
+  if(off.length)changes.push({visible:false,paths:off.map(k=>[view.sections[k]])});
+  if(on.length)changes.push({visible:true,paths:on.map(k=>[view.sections[k]])});
   if(detail.length)changes.push({visible:false,paths:detail});
   // All at once, no await in between: SolidCraft takes them in this order in one frame.
   const sent=changes.map(c=>app.execute('browser.visibility',c));
@@ -835,16 +842,20 @@ if (parent !== window && top === parent) {
                 if(!active || active.name==='Untitled')continue;
                 const state=await next.inspect({timeline:'summary',bodies:'names'});
                 if(!state.bodies.length)continue;
-                const names=whole?['01_Frame','06_Mounts_and_guides','07_Landing_gear',...Object.values(expected)]:[expected[args.section]];
-                if(names.some((n,i)=>state.timeline[i]?.name!==n) ||
-                  (whole&&(!aircraftDetails.has(state.bodies.length)||state.timeline.length!==10)))
+                // The whole aircraft: a release's own sections, in its order (told apart by its body count).
+                const view=whole?aircraftViews.get(state.bodies.length):undefined;
+                if(whole&&!view)throw Error('Unexpected aircraft geometry.');
+                const names=whole?['01_Frame','06_Mounts_and_guides','07_Landing_gear',
+                  ...Object.keys(view.sections).slice(3).map(k=>expected[k])]:[expected[args.section]];
+                if(names.some((n,i)=>state.timeline[i]?.name!==n) || (whole&&state.timeline.length!==names.length))
                   throw Error('Unexpected aircraft geometry.');
                 const rev=await next.request('document.revision');
                 if(rev.document_id!==active.document_id)continue;
                 app=next;
                 // A new SolidCraft session: no face edges in new sketches here either.
                 await projectionOff(app);
-                context=whole?{root:rev.document_id,viewer:true,internal:true,aircraft:true,shown:opening,parts:state.bodies.length}
+                context=whole?{root:rev.document_id,viewer:true,internal:true,aircraft:true,
+                  shown:opening&&inView(view,opening),parts:state.bodies.length}
                   :{child:rev.document_id,label:args.section};
                 await app.execute('view.fit',{});
                 result={...rev,location:whole?'assembly':'section',internal:whole,errors:state.timeline.filter(f=>f.error).length};

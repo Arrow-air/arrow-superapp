@@ -7,7 +7,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
 import { downloadDesktop, importDesktop, nativeFile } from './DesktopTransfer';
 import { aircraftMegabytes, airframeCache, isDetail, isFullRelease, sections, type AssemblyContext, type AssemblyViewSource, type Section } from './assembly';
-import { rememberShown, sessionShown } from './aircraftView';
+import { inRelease, rememberShown, sessionShown } from './aircraftView';
 import AircraftSections from './AircraftSections.vue';
 import { hasDisplay, rememberDisplay } from './CompareLoader';
 import { downloadJson, parseDesign } from './repository';
@@ -172,6 +172,8 @@ async function begin() {
       airframe.value = await airframeCache(viewerItems);
       if(viewerItems.some(item=>isDetail(item.key)) && !isFullRelease(airframe.value))
         throw Error('The complete release differs from this revision. Open the current sections individually.');
+      // A choice made on another release may name a section this one doesn't have (Longshot).
+      if (isFullRelease(airframe.value)) shown.value = inRelease(shown.value, airframe.value);
       if (disposed) return;
     }
     const spec = await sessionSpec();
@@ -288,7 +290,7 @@ async function check() {
 }
 
 // Show or hide sections of the complete aircraft. Not an edit: the revision it leaves is the
-// baseline, so the next check doesn't read all 22,678 bodies again or call it unsaved work.
+// baseline, so the next check doesn't read every body of the aircraft again or call it unsaved work.
 async function showSections(next: Section[]) {
   if (busy.value || !ready.value || outside.value) return;
   busy.value = true;

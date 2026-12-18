@@ -72,7 +72,7 @@ export async function detailPreview(name:DetailKey, text:string, signal:AbortSig
   if(!globalThis.crypto?.subtle)return;
   const src=await hash(new TextEncoder().encode(text).buffer);
   // The exact source of a listed release (releases.ts); anything else has no published layer.
-  const pin:Detail|undefined=releases.map(r=>r.details[name]).find(d=>d.src===src);
+  const pin:Detail|undefined=releases.map(r=>r.details[name]).find(d=>d?.src===src);
   if(!pin)return;
   sized(pin.meshBytes);
   const res=await fetch('/cad/pt15/'+pin.preview+'.bin',{

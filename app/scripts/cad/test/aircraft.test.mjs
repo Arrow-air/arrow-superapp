@@ -4,14 +4,14 @@ import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {gunzipSync} from 'node:zlib';
 import {airframeCache, fullHash, sections} from '../../../src/modules/cad/assembly.ts';
-import {releases} from '../../../src/modules/cad/releases.ts';
+import {anyDetail, detailRelease, releases, releaseSections} from '../../../src/modules/cad/releases.ts';
 import {emptyStep, matchesSection, aircraftPackage} from '../../../src/modules/cad/DesktopFile.ts';
 import {pins} from '../../../src/modules/cad/QuickMesh.ts';
 import {publicReads} from '../read-cache.mjs';
 import {CARIBOU_SECTIONS} from '../lib.mjs';
 
-const details=releases[0].details;
-const native=Object.keys(details), names=sections.map(s=>s.key);
+// Every section of any release (Longshot: the 17 Dec release only).
+const names=sections.map(s=>s.key);
 const sha='a'.repeat(40);
 const step={
   frame:'0f66c4162ffb75825a98ced725011976f0fee678287e9e15fbf3417a78bedb00',
@@ -24,23 +24,27 @@ const dec16={frame:'ae69890358226f229e6f0bad74a54d03234dde5981e9649f73dc29093701
   'landing-gear':'8ad0e7f832d3c2632974f7d7cd8238835d851a85f0ad886bf9170fd53d9fac2a',
   power:'156947659e46474bdcd06e3c39af1b6bebb7127bae5adc62dffed8cd63c2f8e5',
   fasteners:'501cba36e10bbf8731beb80b75a6d9f43bfce65b569feeb18d94f535d094546f'};
-const imported=name=>({type:'import',step:'',records:null,...(details[name]?
-  {step_blob:emptyStep,records_blob:'blobs/'+details[name].records+'.records',link_faces:[]}:
+const imported=name=>({type:'import',step:'',records:null,...(anyDetail(name)?
+  {step_blob:emptyStep,records_blob:'blobs/'+anyDetail(name).records+'.records',link_faces:[]}:
   {step_blob:'blobs/'+step[name]+'.step'})});
 
-test('the aircraft needs all ten complete documents, not their import names or a mutable ref',async t=>{
+test('the aircraft needs every complete document of its release, not their import names or a mutable ref',async t=>{
   // The release's exact sources pick it; any other text for one section picks none, the 16 Dec
-  // baseline's included.
+  // baseline's included. The 17 Dec release has ten sections, the 18 Dec one nine (no Longshot).
+  assert.deepEqual(releases.map(r=>releaseSections(r).length),[10,9]);
   for(const release of releases){
+    const native=Object.keys(release.details);
     const fixtures=new Map([...Object.entries(release.airframe).map(([k,v])=>[k,v.src]),
       ...native.map(k=>[k,release.details[k].src]),
       ...Object.entries(dec16).map(([k,src])=>['old '+k,src])]);
     const digest=t.mock.method(crypto.subtle,'digest',async(_,bytes)=>
       Uint8Array.from(Buffer.from(fixtures.get(new TextDecoder().decode(bytes))||'00','hex')).buffer);
-    const items=names.map(key=>({key,text:key}));
+    const items=releaseSections(release).map(key=>({key,text:key}));
     assert.equal(await airframeCache(items.slice().reverse()),release.hash);
     for(const {key} of items){
-      assert.equal(await airframeCache(items.filter(i=>i.key!==key)),'');
+      // Without Longshot, the 17 Dec sources are exactly the 18 Dec release's.
+      assert.equal(await airframeCache(items.filter(i=>i.key!==key)),
+        release===releases[0]&&key==='longshot'?releases[1].hash:'',key);
       assert.equal(await airframeCache(items.map(i=>i.key===key?{...i,text:key+' edit'}:i)),'');
     }
     for(const key of Object.keys(dec16))
@@ -53,17 +57,30 @@ test('the aircraft needs all ten complete documents, not their import names or a
     digest.mock.restore();
   }
   assert.equal(fullHash,releases.at(-1).hash);
+  // Without Longshot the 17 Dec sources are the 18 Dec release; Longshot beside the 18 Dec ones, the 17 Dec.
+  const [dec17,dec18]=releases;
+  const fixtures=new Map([...Object.entries(dec17.airframe).map(([k,v])=>[k,v.src]),
+    ...Object.entries(dec17.details).map(([k,d])=>[k,d.src])]);
+  const digest=t.mock.method(crypto.subtle,'digest',async(_,bytes)=>
+    Uint8Array.from(Buffer.from(fixtures.get(new TextDecoder().decode(bytes))||'00','hex')).buffer);
+  const ten=releaseSections(dec17).map(key=>({key,text:key}));
+  assert.equal(await airframeCache(ten),dec17.hash);
+  assert.equal(await airframeCache(ten.filter(i=>i.key!=='longshot')),dec18.hash);
+  assert.equal(await airframeCache(ten.map(i=>i.key==='longshot'?{...i,text:'longshot edit'}:i)),'');
+  digest.mock.restore();
 });
 test('published overview meshes are complete, hash-pinned and have valid picking ranges',()=>{
   assert.deepEqual(names,CARIBOU_SECTIONS);
   // Bodies and boxes by release.
-  const expected={'7ff1754f8b2b0ff3c3cb8053e908b7ba4cf0998a199d453a1357c1287bc69c1d':[22678,733]};
+  const expected={'7ff1754f8b2b0ff3c3cb8053e908b7ba4cf0998a199d453a1357c1287bc69c1d':[22678,733],
+    '59a6169727c10d079522c4421594e391924417a31eb39ac24a03e47ac6deaffa':[21822,709]};
   assert.deepEqual(releases.map(r=>r.hash),Object.keys(expected));
+  const sources=new Set(releases.flatMap(r=>Object.values(r.airframe).map(a=>a.src)));
+  assert.equal(pins.length,sources.size,'a display pin for each published airframe source only');
   for(const release of releases){
   const [total,boxes]=expected[release.hash];
   const airframe=Object.entries(release.airframe).map(([name,{src}])=>pins.find(p=>p.name===name&&p.src===src));
   assert.ok(airframe.every(Boolean));
-  assert.equal(pins.length,airframe.length*releases.length,'a display pin for each published airframe source only');
   let count=airframe.reduce((n,p)=>n+p.count,0),markers=0;
   for(const [key,p] of Object.entries(release.details)){
     const data=readFileSync(new URL('../../../public/cad/pt15/'+p.preview+'.bin',import.meta.url));
@@ -107,8 +124,16 @@ test('reject missing geometry before reading any ZIP members',async()=>{
 });
 
 test('a section requests the pinned byte range only; corrupt compressed bytes fail closed',async()=>{
-  // Each native section reads its own record's byte range in its release.
-  for(const [key,release] of [['sensors',releases[0]],['power',releases[0]]]){
+  // Each native section reads its own record's byte range in its release. A record both releases
+  // hold (every one but Longshot's) is read from the 17 Dec one, in storage before the 18 Dec one.
+  const [dec17,dec18]=releases;
+  for(const key of Object.keys(dec18.details)){
+    assert.equal(detailRelease(key,dec18.details[key].records).release,dec17,key);
+    const {start,...same}=dec18.details[key], {start:before,...was}=dec17.details[key];
+    assert.deepEqual(same,was,key);
+    assert.ok(start<=before,key);
+  }
+  for(const [key,release] of [['sensors',dec17],['power',dec17],['longshot',dec17]]){
     const p=release.details[key];
     const feature={...imported(key),records_blob:'blobs/'+p.records+'.records',id:1};
     const text=JSON.stringify({format:'solidcraft/92',params:[],features:[feature]});
