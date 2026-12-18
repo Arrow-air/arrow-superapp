@@ -17,19 +17,19 @@
   },
   "power": {
     "label": "Power",
-    "src": "5778613a8e914d8cdc1fb44a3f4d7e2d7c052b80708eec69df5ecc4c035696da",
-    "records": "9fb80777a14af1102a3b1d2e37c825eb84ddfc2b8518fdecfb0d2691eaab22dd",
-    "bytes": 146007280,
+    "src": "62383fb8a3775157fcfbe373e4e4e6b9992d86f27577722d5954460421a5eec0",
+    "records": "d54061a6d3bd28093f6263c71566ea72e40e5f7e01c3a8c2c463b95088647744",
+    "bytes": 145874762,
     "idx": "03",
     "count": 14556,
-    "preview": "501a7ecde985f33248806a365500ae347a5b64aa01050587ebc51125b1c7ba6c",
-    "meshBytes": 2914085,
-    "inflated": 10539796,
+    "preview": "3d95e52972017cb228e164de01493f337a54403c564a1363bc759a321a814394",
+    "meshBytes": 2913576,
+    "inflated": 10535568,
     "markers": 618,
-    "start": 42135004,
-    "length": 23247029,
-    "crc": 4168793542,
-    "compressed": "9163e7dce1c5e139f04d077ade782af5fa4c16a95d808f30b18b58ce0d26f4fd"
+    "start": 47179100,
+    "length": 23232935,
+    "crc": 2600532177,
+    "compressed": "53d58b280124c182e62246291248e380e0903708a5af3690b2f7edc28aa396bd"
   },
   "avionics": {
     "label": "Avionics",
@@ -42,7 +42,7 @@
     "meshBytes": 458308,
     "inflated": 1611372,
     "markers": 83,
-    "start": 70699468,
+    "start": 70685374,
     "length": 17724302,
     "crc": 902978301,
     "compressed": "dc40eda70ba546140b161247759352ac9a3a978f1bcd1a125cc979131c53702d"
@@ -58,7 +58,7 @@
     "meshBytes": 29284,
     "inflated": 76456,
     "markers": 0,
-    "start": 88423878,
+    "start": 88409784,
     "length": 1793343,
     "crc": 1661265098,
     "compressed": "8c61daab9051209c3cbaa9d797bc45f309555b42e57a2eb06c440138cca9aa1c"
@@ -90,7 +90,7 @@
     "meshBytes": 1287153,
     "inflated": 4031692,
     "markers": 8,
-    "start": 65382141,
+    "start": 42135004,
     "length": 5043988,
     "crc": 1495120058,
     "compressed": "e2633b184f10f0a0dbd55a0c5df0d9365dae6f57d6755a6f2b02357418933dbc"
