@@ -35,6 +35,8 @@ export const icons = {
   box: 'M12 2 21 7v10l-9 5-9-5V7Zm0 2.3L6 7.6l6 3.3 6-3.3ZM5 9.3v6.5l6 3.3v-6.5Zm8 9.8 6-3.3V9.3l-6 3.3Z',
   file: 'M5 2h9l5 5v15H5Zm8 1.5V8h4.5Z',
   ruler: 'M3 16 16 3l5 5L8 21Zm4.2-1.8 1.4 1.4 1.4-1.4-1.4-1.4Zm3-3 1.4 1.4 1.4-1.4-1.4-1.4Zm3-3 1.4 1.4 1.4-1.4-1.4-1.4Z',
+  // The Work board's (Gavin, Dec 18), on an 18px grid.
+  'ui-card': 'm13.25,2H4.75c-1.5166,0-2.75,1.2334-2.75,2.75v8.5c0,1.5166,1.2334,2.75,2.75,2.75h8.5c1.5166,0,2.75-1.2334,2.75-2.75V4.75c0-1.5166-1.2334-2.75-2.75-2.75Zm-4.5,11.5h-3.5c-.4141,0-.75-.3359-.75-.75s.3359-.75.75-.75h3.5c.4141,0,.75.3359.75.75s-.3359.75-.75.75Zm4,0h-1c-.4141,0-.75-.3359-.75-.75s.3359-.75.75-.75h1c.4141,0,.75.3359.75.75s-.3359.75-.75.75Zm.75-4.25c0,.4141-.3359.75-.75.75h-7.5c-.4141,0-.75-.3359-.75-.75v-4c0-.4141.3359-.75.75-.75h7.5c.4141,0,.75.3359.75.75v4Z',
   'check-square': 'M4 3h16a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm12.3 5.3L10.5 14l-2.8-2.8-1.4 1.4 4.2 4.2 7.2-7.1Z',
   // DAO Voting's All proposals: a stack of layers (Gavin, Dec 11; Streamline Sharp).
   stack: 'M119.14 36.17 62 4.42 4.86 36.17 62 67.91l57.14 -31.74ZM17.47 80.83l-12.61 7.01L62 119.58l57.14 -31.74 -12.61 -7.01 -44.53 24.74 -44.53 -24.74Zm-12.61 -18.83 12.61 -7.01 44.53 24.74 44.53 -24.74 12.61 7.01L62 93.74 4.86 62Z',
@@ -99,4 +101,4 @@ export const icons = {
 
 export type IconName = keyof typeof icons;
 /** Icons not drawn on the 24px grid: their grid size. */
-export const ICON_GRID: Partial<Record<IconName, number>> = { 'list-bullets': 48, 'finger-up': 48, stack: 124, passed: 124, withdrawn: 124, rejected: 124, 'no-quorum': 124 };
+export const ICON_GRID: Partial<Record<IconName, number>> = { 'ui-card': 18, 'list-bullets': 48, 'finger-up': 48, stack: 124, passed: 124, withdrawn: 124, rejected: 124, 'no-quorum': 124 };

@@ -273,7 +273,9 @@ export function addEvidence(id: string, raw: string): boolean {
 }
 export function removeEvidence(id: string, url: string) {
   const w = find(id); if (remote || !w || w.by !== 'me' || !w.evidence) return;
+  const gone = w.evidence.find((e) => e.url === url); if (!gone) return;
   w.evidence = w.evidence.filter((e) => e.url !== url);
+  w.updates.push({ at: today(), by: 'me', text: `Removed evidence: ${gone.label}` });
 }
 export async function update(id: string, text: string, stage: WorkStage, hours: number | null): Promise<boolean> {
   if (remote) return !!(await live('sa_work_update', { p_id: id, p_body: text, p_stage: stage, p_hours: hours }));

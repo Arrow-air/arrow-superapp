@@ -176,7 +176,7 @@ export function homeSidebar(route: RouteLocationNormalizedLoaded): SideGroup[] {
       item('votes', 'Votes', 'ballot', toVote.value.length),
       item('inbox', 'Support', 'help', inboxCount.value),
       // The Work board (Gavin, Dec 14): retroactive pay, ahead of bounties.
-      item('work', 'Work board', 'check-square', toReview.value),
+      item('work', 'Work board', 'ui-card', toReview.value),
       item('reviews', 'Reviews', 'branch', reviewsWaiting.value.length),
       item('bounties', 'Bounties', 'coin', bounties.value.length),
     ] },

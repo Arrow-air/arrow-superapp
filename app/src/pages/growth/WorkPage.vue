@@ -94,7 +94,7 @@ async function submit() {
       <div class="view-head">
         <div>
           <h1 class="view-title">Work board</h1>
-          <p class="view-lede">Log what you're working on or did for Arrow, in any project or the shared upkeep: an idea, something under way, or done. Each week the Senate review looks at what's new and pays for good work after the fact, at an <a :href="AIP004" target="_blank" rel="noopener">AIP-004</a> level for the hours. There's no guarantee of payment, so propose ideas early: the review can back one before you start.</p>
+          <p class="view-lede">Log work you've done or plan to do. The Senate reviews it weekly and pays at an <a :href="AIP004" target="_blank" rel="noopener">AIP-004</a> level; payment isn't guaranteed.</p>
         </div>
         <button v-if="canPost && !logging" class="btn primary" type="button" data-log-work @click="logging = true"><Icon name="plus" :size="14" />Log work</button>
       </div>
@@ -186,11 +186,12 @@ async function submit() {
               <span class="who">{{ nameOf(w.by) }}</span>
               <span class="proj"><i :style="{ background: `var(--${place(w.project).accent}-9)` }" />{{ place(w.project).label }}</span>
               <span>{{ KIND_LABEL[w.kind] }}</span>
-              <span v-if="needsEvidence(w)" class="noev" data-no-evidence title="Done, with nothing linked to show it">No evidence</span>
+              <span v-if="needsEvidence(w)" class="noev" data-no-evidence title="Done, with nothing linked to show it"><Icon name="alert" :size="12" />No evidence</span>
             </span>
           </span>
           <span class="c-stage" role="cell">
-            <span class="stage" :data-stage="w.stage">{{ STAGE_LABEL[w.stage] }}</span>
+            <!-- A backed idea just says Backed; once under way or done, Backed sits under the stage. -->
+            <span v-if="!(w.backed && w.stage === 'planned')" class="stage" :data-stage="w.stage">{{ STAGE_LABEL[w.stage] }}</span>
             <span v-if="w.backed" class="backed" data-backed>Backed</span>
           </span>
           <span class="num c-hrs" role="cell">{{ w.hours ? `${w.hours} h` : '–' }}<small v-if="w.expense">+ {{ money(w.expense) }}</small></span>
@@ -214,7 +215,9 @@ async function submit() {
 </template>
 
 <style scoped>
-.gw { max-width: 900px; }
+.gw { max-width: 1100px; }
+.newwork { max-width: 900px; }
+.view-lede { max-width: none; }
 .view-lede a { color: var(--link); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--field-line, var(--slate-a6)); border-radius: 14px; background: var(--field-bg, var(--slate-a3)); color: var(--fg-2); font: inherit; font-size: var(--text-sm); cursor: pointer; }
@@ -308,10 +311,11 @@ async function submit() {
    (Gavin, Dec 17: "the first line should have both the profile image and title"). */
 /* Every cell top-aligned, so a row reads straight across from its title (Gavin, Dec 17). */
 .lrow > .c-work { gap: 4px; }
-.ttlrow { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ttlrow { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
 .lav { flex: none; }
 .c-work > .meta { padding-left: 32px; }
-.ttl { overflow: hidden; color: var(--fg); font-size: var(--text-md); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+/* A long title wraps to a second line before it is cut. */
+.ttl { display: -webkit-box; overflow: hidden; color: var(--fg); font-size: var(--text-md); font-weight: 500; line-height: 22px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .proj { display: inline-flex; align-items: center; gap: 5px; }
 .proj i { width: 7px; height: 7px; border-radius: 50%; }
 /* Stage as a status pill, its colour from the stage (Gavin, Dec 17, option 3):
@@ -322,6 +326,7 @@ async function submit() {
 .c-stage .stage[data-stage='doing'] { background: var(--blue-a3); color: var(--blue-11); }
 .c-stage .stage[data-stage='done'] { background: var(--jade-a3); color: var(--jade-11); }
 .c-stage .backed { height: 18px; padding: 0 6px; border: 1px solid var(--jade-a6); border-radius: 5px; color: var(--jade-11); font-size: var(--text-xs); }
+.c-stage .backed:first-child { height: 22px; padding: 0 7px; }
 .lrow > .num { align-items: flex-end; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .c-hrs { display: flex; flex-direction: column; color: var(--fg-2); font-size: var(--text-sm); }
@@ -329,7 +334,9 @@ async function submit() {
 .c-worth b { color: var(--fg); font-size: var(--text-base); font-weight: 500; }
 .num small { color: var(--fg-faint); font-size: var(--text-xs); }
 .num small.paying { color: var(--plum-11); }
-.meta .noev { color: var(--amber-11); }
+/* Quiet: a small amber mark, the words in grey (a dot reads as a project). */
+.meta .noev { display: inline-flex; align-items: center; gap: 5px; }
+.meta .noev > :first-child { color: var(--amber-11); }
 @media (max-width: 720px) {
   /* One width for Worth on every row, so the column line runs straight. */
   .lrow { grid-template-columns: minmax(0, 1fr) 116px; }

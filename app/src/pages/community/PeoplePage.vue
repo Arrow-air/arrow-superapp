@@ -68,7 +68,7 @@ const closeTo = computed(() => ({ path: '/community/people', query: listQuery.va
 // Esc closes the pane, unless a thread is open (its panel takes Esc) or you're typing.
 const onKey = (e: KeyboardEvent) => {
   const el = e.target as HTMLElement | null;
-  if (e.key === 'Escape' && opened.value && !route.query.thread && !el?.closest?.('input, textarea, select, [role=dialog]')) void router.push(closeTo.value);
+  if (e.key === 'Escape' && !e.defaultPrevented && opened.value && !route.query.thread && !el?.closest?.('input, textarea, select, [role=dialog]')) void router.push(closeTo.value);
 };
 onMounted(() => window.addEventListener('keydown', onKey));
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey));

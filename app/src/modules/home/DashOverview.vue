@@ -63,7 +63,7 @@ const focus = computed(() => [
   { id: 'inbox', accent: 'jade', icon: 'help' as const, n: String(inboxCount.value), label: 'Support',
     sub: `DMs, Discord and social questions, and ${unanswered.value.length} unanswered threads`, cta: 'Answer', to: { path: '/', query: { s: 'inbox' } } },
   // The Work board in place of bounties (Gavin, Dec 14): log what you did, paid after the weekly review.
-  { id: 'work', accent: 'amber', icon: 'check-square' as const, n: String(toReview.value), label: 'On the Work board',
+  { id: 'work', accent: 'amber', icon: 'ui-card' as const, n: String(toReview.value), label: 'On the Work board',
     sub: toReview.value === 1 ? '1 entry for this week\'s review' : `${toReview.value} entries for this week's review`, cta: 'Log your work', unit: undefined as string | undefined, to: { path: '/', query: { s: 'work' } } },
 ]);
 
