@@ -11,7 +11,7 @@ const pins = new Map([
 // arbitrary external source or a different section's record.
 const records=new Map([
   ['propulsion',['502185dc449322b73944ef4c9524c5d4c19bd09ff607f33320ab4e85e83e0906']],
-  ['power',['2b4fac92c3705147bbe4e0805e7a0ce5e71f826cce92e63e53ae639a4365253b','9fb80777a14af1102a3b1d2e37c825eb84ddfc2b8518fdecfb0d2691eaab22dd']],
+  ['power',['2b4fac92c3705147bbe4e0805e7a0ce5e71f826cce92e63e53ae639a4365253b','d54061a6d3bd28093f6263c71566ea72e40e5f7e01c3a8c2c463b95088647744']],
   ['avionics',['facb04c3069a55eccbf6968c662e3b11ad17a377e8bad3c83af81495c2673d1c']],
   ['sensors',['fd1f5f5075a3907c20873aba288f022b824ce56a77716472436d334cf885bbdf']],
   ['harness',['68602eb1b75449730fa102aaf5fa1e0b93bc9983982b0294b66a57531d05dc7a']],

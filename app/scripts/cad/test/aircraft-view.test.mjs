@@ -19,7 +19,7 @@ const tables = () => {
     aircraftDetails: new Map(JSON.parse(JSON.stringify([...aircraftDetails])))};
 };
 const OLD = 'd6b85169ed3b3230012ad8705862fff5f37db8cb23ec5bb912ff138e3a4e5819';
-const NEW = '75aab957b69cd4ed6b333f31ec34f9d86c1812713623c168615ce31038a7d559';
+const NEW = '7ff1754f8b2b0ff3c3cb8053e908b7ba4cf0998a199d453a1357c1287bc69c1d';
 
 test('the bridge and the app name the same placements of each release', () => {
   const {aircraftSections: placements, aircraftDetails} = tables();

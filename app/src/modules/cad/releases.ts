@@ -43,9 +43,10 @@ export const releases: Release[] = [
     airframeCache: { hash: '81606ebb482f8c429a0f91a6a33cca0429c46189def4071bcdfa0206973bbed8', bytes: 8489854, parts: 173 },
   },
   {
-    // Julius's PT1.5 STEP of 17 Dec 2026 (build site state): the last import from Fusion
-    hash: '75aab957b69cd4ed6b333f31ec34f9d86c1812713623c168615ce31038a7d559',
-    bytes: 90577024,
+    // Julius's PT1.5 STEP of 17 Dec 2026 (build site state): the last import from Fusion. All six CBC
+    // systems have its updated heatsink plate and heatsink (Julius, 18 Dec).
+    hash: '7ff1754f8b2b0ff3c3cb8053e908b7ba4cf0998a199d453a1357c1287bc69c1d',
+    bytes: 90562187,
     parts: 22678,
     details: dec17,
     airframe: {

@@ -71,7 +71,7 @@ class RebuildTest(unittest.TestCase):
         app = Path(__file__).resolve().parents[3]
         counts = {  # body_names lists definitions; the evaluator returns every installed occurrence.
             "d6b85169ed3b3230012ad8705862fff5f37db8cb23ec5bb912ff138e3a4e5819": "src/modules/cad/details.json",
-            "75aab957b69cd4ed6b333f31ec34f9d86c1812713623c168615ce31038a7d559": "src/modules/cad/details-2026-12-17.json",
+            "7ff1754f8b2b0ff3c3cb8053e908b7ba4cf0998a199d453a1357c1287bc69c1d": "src/modules/cad/details-2026-12-17.json",
         }
         self.assertEqual(counts.keys(), verify.RELEASES.keys())
         done = set()

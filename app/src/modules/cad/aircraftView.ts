@@ -42,18 +42,19 @@ const views: Record<string, { sections: AircraftSection[]; parts: number }> = {
     { key: 'fasteners', occurrence: 6627, parts: 1288, light: false },
     { key: 'longshot', occurrence: 7977, parts: 856, light: false },
   ] },
-  // 17 Dec (Julius's STEP): the first CBC has the new heatsink, the other five share one definition.
-  '75aab957b69cd4ed6b333f31ec34f9d86c1812713623c168615ce31038a7d559': { parts: 22678, sections: [
+  // 17 Dec (Julius's STEP): since 18 Dec all six CBC systems are one definition, with the updated plate
+  // and heatsink.
+  '7ff1754f8b2b0ff3c3cb8053e908b7ba4cf0998a199d453a1357c1287bc69c1d': { parts: 22678, sections: [
     { key: 'frame', occurrence: 2, parts: 63, light: true },
     { key: 'mounts-and-guides', occurrence: 117, parts: 20, light: true },
     { key: 'landing-gear', occurrence: 161, parts: 43, light: true },
     { key: 'propulsion', occurrence: 497, parts: 1092, light: false },
     { key: 'power', occurrence: 591, parts: 30, light: false, detail: pcb(
-      [591, 673, 674, 675, 676, 677], [591, 673, 674, 675, 676, 688],
-      [591, 673, 674, 675, 977, 978], [591, 673, 674, 675, 977, 979], [591, 673, 674, 675, 983, 978],
-      [591, 673, 674, 675, 983, 979], [591, 673, 674, 675, 984, 978], [591, 673, 674, 675, 984, 979],
-      [591, 673, 674, 675, 985, 978], [591, 673, 674, 675, 985, 979], [591, 673, 674, 675, 986, 978],
-      [591, 673, 674, 675, 986, 979]) },
+      [591, 670, 671, 672, 673, 674], [591, 670, 671, 672, 673, 685],
+      [591, 670, 671, 672, 974, 674], [591, 670, 671, 672, 974, 685], [591, 670, 671, 672, 975, 674],
+      [591, 670, 671, 672, 975, 685], [591, 670, 671, 672, 976, 674], [591, 670, 671, 672, 976, 685],
+      [591, 670, 671, 672, 977, 674], [591, 670, 671, 672, 977, 685], [591, 670, 671, 672, 978, 674],
+      [591, 670, 671, 672, 978, 685]) },
     { key: 'avionics', occurrence: 2522, parts: 260, light: false, detail: avionics },
     { key: 'sensors', occurrence: 5929, parts: 20, light: false },
     { key: 'harness', occurrence: 6241, parts: 1940, light: false },
