@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { BodyMesh, ModelMeshes } from './CompareLoader';
+import type { OverviewBatch } from './OverviewMesh';
 
 export type CompareMode = 'before' | 'after' | 'overlay';
 export type Side = 'before' | 'after';
@@ -126,15 +127,29 @@ export class CompareScene {
   // Overview batches have disjoint vertices per body. Recolour only the
   // previous/current ranges, keeping one draw call even for 14,555 bodies.
   private batches=new Map<string,{rows:[string,number,number?][]; painted:Set<string>;color:number}>();
-  setBatch(key:string,b:BodyMesh & {rows:[string,number,number?][]},color:number) {
-    this.setLayer(key,{count:1,bodies:[b]},color);
+  setBatch(key:string,b:OverviewBatch,color:number) {
+    this.setLayer(key,{count:0,bodies:[]},color);
     const layer=this.layers.get(key)!;
-    const rgb=new THREE.Color(color);
-    const values=new Float32Array(b.positions!.length);
-    for(let i=0;i<values.length;i+=3)rgb.toArray(values,i);
-    this.geo(b).setAttribute('color',new THREE.BufferAttribute(values,3));
+    const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.BufferAttribute(b.positions,3));
+    // The CAD faces' own normals: smooth across a face, sharp at its edges.
+    g.setAttribute('normal',new THREE.BufferAttribute(b.normals,3,true));
+    const rgb=new THREE.Color(color).toArray().map(c=>Math.round(c*255));
+    const values=new Uint8Array(b.positions.length);
+    for(let i=0;i<values.length;i+=3){values[i]=rgb[0];values[i+1]=rgb[1];values[i+2]=rgb[2];}
+    g.setAttribute('color',new THREE.BufferAttribute(values,3,true));
+    g.setIndex(new THREE.BufferAttribute(b.index,1));
+    g.computeBoundingSphere();
+    // Kept with the layer's other geometry, so replacing the layer disposes of it.
+    this.geometry.set({name:b.name,visible:true,tolerance:0},g);
+    const mesh=new THREE.Mesh(g,layer.material);
+    mesh.name=b.name;
+    mesh.position.fromArray(b.origin);
+    mesh.scale.setScalar(b.step);
+    layer.group.add(mesh);
     layer.material.color.set(0xffffff);
     layer.material.vertexColors=true;
+    layer.material.flatShading=false;
     layer.material.needsUpdate=true;
     this.batches.set(key,{rows:b.rows,painted:new Set(),color});
     this.render();
@@ -154,6 +169,7 @@ export class CompareScene {
     }
     layer.material.color.set(color);
     layer.material.vertexColors=false;
+    layer.material.flatShading=true;
     layer.material.needsUpdate=true;
     // Only the working layer is replaced after a finished edit. Keep orbit, zoom,
     // reference geometry and the renderer intact.

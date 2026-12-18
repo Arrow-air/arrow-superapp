@@ -8,12 +8,14 @@
 // Every value is pinned: a document picks its release by its own import, never by a URL or a name.
 import dec17 from './details-2026-12-17.json' with { type: 'json' };
 import dec18 from './details-2026-12-18.json' with { type: 'json' };
+import overview17 from './overview-2026-12-17.json' with { type: 'json' };
+import overview18 from './overview-2026-12-18.json' with { type: 'json' };
+import type { OverviewPin } from './OverviewMesh.ts';
 
 /** A native section of any listed release. A release has some of them (18 Dec: no Longshot). */
 export type DetailKey = keyof typeof dec17 | keyof typeof dec18;
 export interface Detail {
   label: string; src: string; records: string; bytes: number; idx: string; count: number;
-  preview: string; meshBytes: number; inflated: number; markers: number;
   start: number; length: number; crc: number; compressed: string;
 }
 export interface Release {
@@ -28,6 +30,8 @@ export interface Release {
   airframe: Record<'frame' | 'mounts-and-guides' | 'landing-gear', { hash: string; bytes: number; src: string }>;
   /** The editable airframe of exactly these three sources (sa-cad-pt15-public-v1). */
   airframeCache: { hash: string; bytes: number; parts: number };
+  /** Each section's overview layer (OverviewMesh.ts) in public/cad/pt15, by its exact source. */
+  overview: Record<string, OverviewPin>;
 }
 
 export const releases: Release[] = [
@@ -47,6 +51,7 @@ export const releases: Release[] = [
         src: '43edd06edc78bec12030cbbdb43ffa22197f572e46baa1ebd74ea287f7bf8bc9' },
     },
     airframeCache: { hash: '170429d1f8744f9c8f1b77fab3201a5c2e60aeee2f8f9e554453ec052070e9b5', bytes: 3931567, parts: 126 },
+    overview: overview17,
   },
   {
     // The 17 Dec release without section 10, Longshot (Julius, 18 Dec): nine sections, each the same
@@ -64,6 +69,7 @@ export const releases: Release[] = [
         src: '43edd06edc78bec12030cbbdb43ffa22197f572e46baa1ebd74ea287f7bf8bc9' },
     },
     airframeCache: { hash: '170429d1f8744f9c8f1b77fab3201a5c2e60aeee2f8f9e554453ec052070e9b5', bytes: 3931567, parts: 126 },
+    overview: overview18,
   },
 ];
 

@@ -7,8 +7,6 @@ const props = defineProps<{ sha: string; candidate: boolean; published: string[]
 // The complete release with exactly the published sections (labels): nine since Longshot was taken
 // out on 18 Dec, ten before.
 const release = computed(() => releaseOfSections(props.published.map(l => sections.find(s => s.label === l)?.key ?? l)));
-const bounds = computed(() => Math.round(Object.values(release.value?.details ?? {})
-  .reduce((n, d) => n + (d?.markers ?? 0), 0) / 10) * 10);
 // The imported sections with parts that need repair before direct modeling (all but Harness).
 const repairs = computed(() => {
   const names = ['propulsion', 'power', 'avionics', 'sensors', 'fasteners']
@@ -25,9 +23,9 @@ const repairs = computed(() => {
         Published sections: {{ published.join(', ') }}.</li>
       <li>Imported from Fusion 360 (Julius's STEP export of the build site's state, 17 Dec), without Fusion's
         feature history. Edits add features, new parts and moves on top of the import, which itself stays as it is.</li>
-      <li v-if="release">The preview uses bounds for about {{ bounds }} small parts. The full download is the
-        original {{ release.parts.toLocaleString('en-US') }}-body aircraft, including sheet geometry. It does not
-        include later section edits or private drafts.</li>
+      <li v-if="release">The 3D preview is simplified for viewing, every part within about 1 mm of the model. The full
+        download is the original {{ release.parts.toLocaleString('en-US') }}-body aircraft, including sheet geometry.
+        It does not include later section edits or private drafts.</li>
       <li>Materials aren't verified.</li>
       <li>Not a manufacturing release.</li>
       <li>Frame and mounts have STEP tolerance warnings.</li>
