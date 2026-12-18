@@ -6,15 +6,15 @@ import { findLinks, isLink, linkedSketches } from '../../../scripts/cad/design-l
 import { layoutChanges } from '../../../scripts/cad/placements.mjs';
 import solidcraft from '../../../scripts/cad/solidcraft.json' with { type: 'json' };
 
-import { detailRelease, releaseByHash, releases, sectionObjects, type Detail, type Release } from './releases.ts';
+import { detailRelease, nativeKeys, releaseByHash, sectionObjects, type Detail, type DetailKey, type Release } from './releases.ts';
 
 export const emptyStep='blobs/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.step';
 const assemblies='https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-assemblies-v1/sha256/';
-const details=releases[0].details;
-// Each section's accepted objects: its import in each complete release (releases.ts).
+// Each section's accepted objects: its import in each complete release (releases.ts). A native
+// section is in the releases that have it (Longshot: the 17 Dec one only).
 export const parts = Object.fromEntries(
-  [...Object.keys(details),'frame','mounts-and-guides','landing-gear'].map(key=>[key,sectionObjects(key)]),
-) as Record<keyof typeof details|'frame'|'mounts-and-guides'|'landing-gear',{hash:string;bytes:number}[]>;
+  [...nativeKeys,'frame','mounts-and-guides','landing-gear'].map(key=>[key,sectionObjects(key)]),
+) as Record<DetailKey|'frame'|'mounts-and-guides'|'landing-gear',{hash:string;bytes:number}[]>;
 type Part = keyof typeof parts;
 const store = 'https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-public-v1/sha256/';
 const MAX = 8 * 1024 * 1024;
@@ -24,7 +24,7 @@ const different = 'This isn’t a supported Caribou section. Download a section 
 const stale = 'This copy doesn’t match the current parts or placements. Keep your file, download a fresh copy and reapply the edit.';
 const older = 'If this copy is older than the section here, download a fresh copy and reapply the edit.';
 const unsupported = 'Keep the original assembly and add features to it. External files and replacement imports aren’t supported.';
-const records=(key:Part)=>Object.hasOwn(details,key);
+const records=(key:Part)=>(nativeKeys as string[]).includes(key);
 const refOf = (key:Part, hash:string) => 'blobs/'+hash+(records(key)?'.records':'.step');
 const refs = (key:Part) => parts[key].map(o=>refOf(key,o.hash));
 // The object a section's import names, if it is one of that section's accepted objects.
@@ -143,7 +143,7 @@ export async function aircraftPackage(section?:{key:Part;text:string},request:ty
   let record:Detail|undefined;
   let release:Release|undefined;
   if(section){
-    requireFile(Object.hasOwn(details,section.key),different);
+    requireFile(records(section.key),different);
     const doc=design(section.text,section.key);
     // The release holding this document's own record.
     const found=detailRelease(section.key,String(doc.features[0].records_blob).slice(6,-8));
@@ -195,7 +195,8 @@ export async function aircraftPackage(section?:{key:Part;text:string},request:ty
       }
       p=end;
     }
-    requireFile(members===11,damaged);
+    // The three STEP imports, SolidCraft's empty STEP and one record per native section.
+    requireFile(members===4+Object.keys(release.details).length,damaged);
   }
   for(const [name,value] of [['document.json',text],['container.json','{"format":"solidcraft-container/1"}']]){
     const entry=new ZipDeflate(name);

@@ -1,7 +1,7 @@
-import { releaseByHash, releases, type Release } from './releases.ts';
+import { anyDetail, nativeKeys, releaseByHash, releases, releaseSections, type DetailKey, type Release } from './releases.ts';
 
-// Section labels and keys are the same in every release (releases.ts).
-const details = releases[0].details;
+// A native section's label, from the newest release that has it (releases.ts).
+const label = (key: DetailKey) => anyDetail(key)?.label ?? key;
 /** The newest complete release; isFullRelease accepts any release listed in releases.ts. */
 export const fullHash = releases[releases.length - 1].hash;
 export const isFullRelease = (hash: string) => releases.some(r => r.hash === hash);
@@ -13,8 +13,16 @@ export function aircraftDownload(hash: string = fullHash) {
 }
 export const aircraftMegabytes = (hash: string = fullHash) =>
   Math.round(((releaseByHash(hash) ?? releases[releases.length - 1]).bytes) / 1e6);
-export function isDetail(name:string):name is keyof typeof details {
-  return Object.hasOwn(details,name);
+export function isDetail(name:string):name is DetailKey {
+  return (nativeKeys as string[]).includes(name);
+}
+/** The newest release with exactly these sections, edited or not: what the desktop download of a
+ * revision with them is. Undefined for any other set (an older revision, a partial snapshot). */
+export function releaseOfSections(names: readonly string[]): Release | undefined {
+  return releases.slice().reverse().find(r => {
+    const keys = releaseSections(r);
+    return keys.length === names.length && keys.every(k => names.includes(k));
+  });
 }
 
 // Only these public PT1.5 sections share this reference frame. Never infer
@@ -23,13 +31,15 @@ export const sections=[
   {key:'frame',label:'Frame',color:0xabc5e3},
   {key:'mounts-and-guides',label:'Mounts and guides',color:0xffae56},
   {key:'landing-gear',label:'Landing gear',color:0x61d4a4},
-  {key:'propulsion',label:details.propulsion.label,color:0xe8a072},
-  {key:'power',label:details.power.label,color:0x75b66c},
-  {key:'avionics',label:details.avionics.label,color:0x8cd6d7},
-  {key:'sensors',label:details.sensors.label,color:0xd4a3ef},
-  {key:'harness',label:details.harness.label,color:0xf0d154},
-  {key:'fasteners',label:details.fasteners.label,color:0x97a3b5},
-  {key:'longshot',label:details.longshot.label,color:0xe78b95},
+  {key:'propulsion',label:label('propulsion'),color:0xe8a072},
+  {key:'power',label:label('power'),color:0x75b66c},
+  {key:'avionics',label:label('avionics'),color:0x8cd6d7},
+  {key:'sensors',label:label('sensors'),color:0xd4a3ef},
+  {key:'harness',label:label('harness'),color:0xf0d154},
+  {key:'fasteners',label:label('fasteners'),color:0x97a3b5},
+  // Section 10, the Longshot test pack: only in revisions on the 17 Dec release. Taken out on 18 Dec
+  // (decision d-2f6ca); drop this line with that release (releases.ts).
+  {key:'longshot',label:label('longshot'),color:0xe78b95},
 ] as const;
 export type Section=typeof sections[number]['key'];
 export type ReadSection=(name:Section,sha:string)=>Promise<string>;
@@ -44,7 +54,7 @@ export type AssemblyViewSource={sha:string; read:ReadSection; names:Section[]};
 const airframeSources = (r: Release) =>
   (['frame', 'mounts-and-guides', 'landing-gear'] as const).map(name => ({ name, src: r.airframe[name].src }));
 const fullSources = (r: Release) =>
-  [...airframeSources(r), ...Object.entries(r.details).map(([name, { src }]) => ({ name, src }))];
+  [...airframeSources(r), ...Object.entries(r.details).map(([name, detail]) => ({ name, src: detail!.src }))];
 async function hash(buffer:ArrayBuffer){
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buffer)),b=>b.toString(16).padStart(2,'0')).join('');
 }
