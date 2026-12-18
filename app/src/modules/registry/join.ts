@@ -55,6 +55,8 @@ export interface JoinDraft {
   hours: string;
   when: string[];
   tz: string;
+  /** They've seen the time zone (the Time step, or a saved one): the browser's guess isn't saved before that, unless they go on the map. */
+  tzSeen: boolean;
   wants: Want[];
   never: string;
   discord: string;
@@ -79,7 +81,7 @@ export function blankDraft(): JoinDraft {
     v: 1, userId: null, step: 'signin', edit: false, updatedAt: new Date().toISOString(),
     wants_to_build: '', lanes: [], projects: remote ? [] : [...DEMO_PROJECTS], can: [], learn: [], experience: '', story: '',
     city: '', country: '', mapAt: 'city', mapOn: false, tools: [], build: [], buildNotNow: false, travel: '',
-    hours: '', when: [], tz: browserTz(), wants: [], never: '',
+    hours: '', when: [], tz: browserTz(), tzSeen: false, wants: [], never: '',
     discord: '', x: '', linkedin: '', github: '', work: [''], heard_from: '',
     name: '', blurb: '', map_disciplines: [], mapPicked: false, call_ok: false, call_windows: [],
   };
@@ -168,6 +170,7 @@ export function suggestedSkills(lanes: Lane[], max = 8): string[] {
 }
 
 // The answers as the database takes them -------------------------------------------
+const tzOf = (d: JoinDraft) => (d.tzSeen || d.mapOn ? { tz: d.tz } : {});
 /** What the map shows: city precision needs a city; nothing, if they said so. */
 export function mapOf(d: JoinDraft): MapPrecision {
   if (!d.mapOn) return 'off';
@@ -205,11 +208,11 @@ export function fieldsOf(step: StepId, d: JoinDraft): ProfileFields {
     case 'skills': return { can: d.can, learn: d.learn, experience: d.experience };
     case 'story': return { story: d.story };
     case 'place': return { city: d.city.trim() || null, country: d.country.trim() || null, map: mapOf(d), tools: d.tools, build: d.buildNotNow ? [] : d.build, travel: d.travel };
-    case 'time': return { hours: d.hours, availability: d.when.join(', '), tz: d.tz, wants: d.wants, never: d.never };
+    case 'time': return { hours: d.hours, availability: d.when.join(', '), ...tzOf(d), wants: d.wants, never: d.never };
     case 'links': return { ...(d.discord.trim() ? { discord: d.discord.trim() } : {}), links: linksOf(d), heard_from: d.heard_from };
     case 'visibility': return {
       blurb: d.blurb.trim(), map_disciplines: mapDisciplines(d), map: mapOf(d), call_ok: d.call_ok,
-      call_windows: d.call_ok ? d.call_windows.join(', ') : '', tz: d.tz,
+      call_windows: d.call_ok ? d.call_windows.join(', ') : '', ...tzOf(d),
     };
     default: return {};
   }
@@ -316,7 +319,7 @@ export function draftFrom(me: Person, base = blankDraft()): JoinDraft {
     city: me.city ?? '', country: me.country ?? '',
     mapAt: me.map === 'country' ? 'country' : 'city', mapOn: me.map ? me.map !== 'off' : base.mapOn,
     tools: pr?.tools ?? [], build: pr?.build ?? [], buildNotNow: !!pr?.finished_at && !(pr?.build ?? []).length, travel: pr?.travel ?? '',
-    hours: pr?.hours ?? '', when: splitList(pr?.availability, WHEN), tz: me.tz ?? base.tz, wants: pr?.wants ?? [], never: pr?.never ?? '',
+    hours: pr?.hours ?? '', when: splitList(pr?.availability, WHEN), tz: me.tz ?? base.tz, tzSeen: !!me.tz, wants: pr?.wants ?? [], never: pr?.never ?? '',
     discord: pr?.discord_said ?? me.discord ?? '', x: handleFrom(take('X'), /^https:\/\/(?:x|twitter)\.com\/([A-Za-z0-9_]+)\/?$/), linkedin: take('LinkedIn'),
     github: handleFrom(take('GitHub'), /^https:\/\/github\.com\/([A-Za-z0-9-]+)\/?$/), work: work.length ? work : [''],
     heard_from: pr?.heard_from ?? '',

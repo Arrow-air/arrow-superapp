@@ -38,6 +38,7 @@ const d = reactive<JoinDraft>(stored ?? blankDraft());
 const finishedNow = ref(false);
 // Once the profile is finished the database has it all; nothing more to keep.
 watch(d, () => { if (!finishedNow.value) storeDraft(d); }, { deep: true });
+watch(() => d.step, (s) => { if (s === 'time') d.tzSeen = true; }, { immediate: true });
 
 // The demo has no accounts: its sign-in step just carries on as the visitor.
 const demoIn = ref(false);
@@ -720,19 +721,19 @@ const doneName = computed(() => firstName(me.value?.name ?? d.name));
 .wiznav .btn.ghost:hover { background: none; }
 .wiznav .skip > * { display: block; }
 .wiznav small { font-size: var(--text-sm); }
-.wiznav .skip { flex: 1; min-width: 0; color: var(--fg-faint); font-size: var(--text-base); }
+.wiznav .skip { flex: 1; min-width: 0; color: var(--fg-muted); font-size: var(--text-base); }
 .wiznav .note { color: var(--amber-11); }
 .loaderr .center { display: flex; }
 
 @media (max-width: 767px) {
-  .join { padding: 14px 4px 28px; }
+  .join { padding: 14px var(--page-x) 28px; }
   .wizq { font-size: 23px; }
   .steps { margin-bottom: 22px; }
   .wizsub { font-size: 13.5px; margin-bottom: 18px; }
   .opts, .formgrid, .grid2, .storybox { grid-template-columns: minmax(0, 1fr); }
   .hide-sm { display: none; }
   .field.sub, .sub { margin-left: 0; }
-  .wiznav { margin: 22px -4px 0; padding: 10px 4px; }
+  .wiznav { margin-top: 22px; padding: 10px 0; }
   .wiznav .skip { font-size: 11.5px; }
 }
 </style>

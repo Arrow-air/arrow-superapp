@@ -315,7 +315,7 @@ const earned = computed<Entry[]>(() => {
 .phead { display: flex; align-items: flex-start; gap: 16px; }
 .titlerow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .phead h1 { font-size: 22px; overflow-wrap: anywhere; }
-.pills { display: flex; gap: 6px; }
+.pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .meta { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; color: var(--fg-muted); font-size: var(--text-base); }
 .meta > span { display: inline-flex; align-items: center; gap: 5px; }
 .wtb { margin: 10px 0 0; color: var(--fg); font-size: var(--text-nav); line-height: 1.5; }

@@ -67,26 +67,35 @@ let failed = 0; const check = (ok, w) => { console.log(`${ok ? 'ok  ' : 'FAIL'} 
   await p.waitForSelector('section[data-step="signin"]');
   check(true, 'signed out: /join opens on sign-in');
   await p.getByRole('button', { name: 'Continue with GitHub' }).click();
-  await p.waitForSelector('section[data-step="build"]', { timeout: 10000 });
+  await p.waitForSelector('section[data-step="interests"]', { timeout: 10000 });
   check(p.url().includes('#/join'), `back from GitHub, the wizard carries on at the next step (${p.url()})`);
   check(!(await p.evaluate(() => localStorage.getItem('superapp:join-pending'))), 'the pending join is forgotten');
   check(calls.some((c) => c.fn === 'sa_join') && calls.some((c) => c.fn === 'sa_my_profile'), 'joined the workspace and read their profile');
-  await p.locator('#wtb').fill('Packs for Quiver');
   await p.locator('[data-lane="hardware"]').click();
+  await p.locator('[data-next]').click();
+  await p.waitForSelector('section[data-step="projects"]');
+  await p.locator('[data-next]').click();
+  await p.waitForSelector('section[data-step="goal"]');
+  check((await p.locator('#name').inputValue()) === 'mokafor', 'name prefilled from the account');
+  await p.locator('#wtb').fill('Packs for Quiver');
   await p.locator('[data-next]').click();
   await p.waitForSelector('section[data-step="skills"]');
   const s1 = calls.filter((c) => c.fn === 'sa_save_profile').at(-1);
-  check(s1 && s1.args.p_finish === false && s1.args.p_profile.wants_to_build === 'Packs for Quiver' && s1.args.p_profile.ref === 'dm-thomas', `step 1 saved, with the ref: ${JSON.stringify(s1?.args)}`);
+  check(s1 && s1.args.p_finish === false && s1.args.p_profile.wants_to_build === 'Packs for Quiver' && calls.find((c) => c.fn === 'sa_save_profile').args.p_profile.ref === 'dm-thomas', `each step saved, the first with the ref: ${JSON.stringify(s1?.args)}`);
   // Reload mid-way: resumes from the browser's answers.
-  await p.locator('[data-tax="Power"]').click();
+  await p.locator('[data-skill-search]').fill('Power');
+  await p.getByRole('button', { name: 'Power: can do', exact: true }).click();
   await p.reload();
   await p.waitForSelector('section[data-step="skills"]', { timeout: 10000 });
   check((await p.locator('[data-counts]').innerText()).startsWith('1 can do'), 'live reload resumes at the step with the tap kept');
-  for (let i = 0; i < 5; i++) { await p.locator('[data-next]').click(); await p.waitForTimeout(300); }
-  check((await p.locator('section[data-step]').getAttribute('data-step')) === 'visibility', 'on to who sees what');
-  const tzSaved = calls.filter((c) => c.fn === 'sa_save_profile').at(-1).args.p_profile.tz;
-  check(tzSaved === 'Europe/Berlin', `time zone from the browser saved (${tzSaved})`);
-  check((await p.locator('#name').inputValue()) === 'mokafor', 'name prefilled from the account');
+  await p.locator('[data-next]').click();
+  await p.waitForSelector('section[data-step="done"]', { timeout: 10000 });
+  const core = calls.filter((c) => c.fn === 'sa_save_profile').at(-1);
+  check(core.args.p_finish === true && core.args.p_profile.can.includes('Power') && core.args.p_profile.display_name === 'mokafor' && !('tz' in core.args.p_profile), 'the fourth question finishes the profile, without a time zone they haven\'t seen');
+  check(!(await p.evaluate(() => localStorage.getItem('superapp:join-draft.v1'))), 'the browser draft is cleared once saved');
+  // An optional section, then the profile again.
+  await p.locator('[data-extra="visibility"]').click();
+  await p.waitForSelector('section[data-step="visibility"]');
   check((await p.locator('[data-toggle="map"]').getAttribute('aria-checked')) === 'false', 'the map starts off');
   await p.locator('[data-toggle="map"]').click();
   if (await p.locator('#vcountry').count()) await p.locator('#vcountry').fill('Germany');
@@ -96,12 +105,10 @@ let failed = 0; const check = (ok, w) => { console.log(`${ok ? 'ok  ' : 'FAIL'} 
   check((await p.locator('section[data-step="visibility"] .err').first().innerText()).includes('Keep links out'), 'a database error shows next to its field');
   await p.locator('#blurb').fill('Pack builder in Berlin.');
   await p.locator('[data-next]').click();
-  await p.waitForSelector('section[data-step="done"]', { timeout: 10000 });
+  await p.waitForSelector('[data-wtb]', { timeout: 10000 });
   const fin = calls.filter((c) => c.fn === 'sa_save_profile').at(-1);
-  check(fin.args.p_finish === true && fin.args.p_profile.blurb === 'Pack builder in Berlin.' && fin.args.p_profile.map === 'country', `finish saves with finish=true: map ${fin.args.p_profile.map}`);
-  check(!(await p.evaluate(() => localStorage.getItem('superapp:join-draft.v1'))), 'the browser draft is cleared once saved');
-  await p.getByRole('link', { name: 'Go to your dashboard' }).click();
-  await p.waitForSelector('[data-wtb]');
+  check(fin.args.p_finish === true && fin.args.p_profile.blurb === 'Pack builder in Berlin.' && fin.args.p_profile.map === 'country' && fin.args.p_profile.tz === 'Europe/Berlin', `saving the edit: map ${fin.args.p_profile.map}, with the time zone it shows (${fin.args.p_profile.tz})`);
+  check(!(await p.evaluate(() => localStorage.getItem('superapp:join-draft.v1'))), 'and its draft is cleared too');
   check((await p.locator('[data-wtb]').innerText()).includes('Packs for Quiver'), '/you shows the saved answer');
   // The dashboard button: on Your Arrow it leads back to the workspace (Quiver on a
   // first visit, since this one began at Join); from a workspace it opens Your Arrow.
@@ -354,6 +361,7 @@ let failed = 0; const check = (ok, w) => { console.log(`${ok ? 'ok  ' : 'FAIL'} 
   const lp = await lc.newPage();
   lp.on('pageerror', (e) => errors.push(String(e)));
   await lp.goto(`${ORIGIN}/#/community/people`);
+  await lp.locator('[data-dupe] a').click();
   await lp.waitForSelector('[data-match]', { timeout: 10000 });
   const ev = await lp.locator('[data-evidence]').innerText();
   check(ev.includes('kai.fake@example.com') && /kai-fake\s*· signed in with/.test(ev) && ev.includes('kai-real · resolved to an account'), `lead (live): the card shows sa_registry_matches' evidence (${ev.replace(/\s+/g, ' ')})`);

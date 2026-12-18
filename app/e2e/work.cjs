@@ -174,7 +174,9 @@ function payoutChecks() {
     check((await p.locator('[data-work="G-6"]').getAttribute('class')).includes('on'), 'G-6 opens in the slide-out pane, its row marked');
     check((await peek.innerText()).includes('Claude API tokens for the log analysis') && (await p.locator('[data-review]').count()) === 0 && (await p.locator('[data-update]').count()) === 0,
       "the pane shows its expenses; outside the Senate there's no review, and it isn't yours to update");
-    await p.locator(`[data-work="${fresh}"]`).click();
+    // The open pane covers the right of the board, so click a row by its title's end.
+    const beside = { position: { x: 120, y: 16 } };
+    await p.locator(`[data-work="${fresh}"]`).click(beside);
     await p.locator(`[data-work-peek="${fresh}"]`).waitFor();
     check((await p.locator('[data-update]').count()) === 1, 'your own entry has Your update');
     const upd = p.locator('[data-update]');
@@ -184,7 +186,7 @@ function payoutChecks() {
     check((await p.locator(`[data-work-peek="${fresh}"] .updates`).innerText()).includes('Write-up is in the repo now.'), 'and an update goes into its history');
 
     // A click outside closes the pane; a click on another row switches it.
-    await p.locator('[data-work="G-1"]').click();
+    await p.locator('[data-work="G-1"]').click(beside);
     await p.waitForURL(/work=G-1/);
     check(await p.locator('[data-work-peek="G-1"]').isVisible(), 'another row switches the pane to it');
     await p.mouse.click(300, 860);
