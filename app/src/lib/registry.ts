@@ -39,8 +39,8 @@ export const TOOLS: Record<Tool, string> = {
   spot: 'Spot welder', scope: 'Scope and bench supply', composite: 'Composite layup', weld: 'Welder', field: 'A field to fly', aircraft: 'Own drone, 25 kg class',
 };
 export const LANES: Record<Lane, string> = {
-  engineer: 'Design and engineer', hardware: 'Build hardware near me', fly: 'Fly and test', code: 'Write software',
-  story: 'Tell the story', dao: 'Govern and fund', follow: 'Just following along',
+  engineer: 'Design and engineer', hardware: 'Build hardware locally', fly: 'Fly and test', code: 'Write software',
+  story: 'Create and share', dao: 'Govern and fund', follow: 'Just following along',
 };
 export const BUILD_OPTIONS: Record<BuildOption, string> = {
   own: 'Build my own Quiver or pack', parts: 'Make parts for the project', day: 'Help at a build day', host: 'Host a build day', fly: 'Fly and test',

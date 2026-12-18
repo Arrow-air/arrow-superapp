@@ -85,17 +85,22 @@ const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 
           </div>
         </li>
       </ul>
-      <p v-else class="why" data-no-wallets>No wallet linked yet. Link one and its ARROW counts in votes: the wallet signs one message naming your account, and after that you vote without it.</p>
+      <p v-else class="why" data-no-wallets>Link a wallet so its ARROW counts in votes. You sign one message, once.</p>
       <p v-if="error" class="err" role="alert">{{ error }}</p>
       <div class="row"><button class="btn sm" type="button" data-link-wallet @click="link">{{ myLinks.length ? 'Link another wallet' : 'Link a wallet' }}</button></div>
-      <p class="why" data-wallets-rule>Each wallet you link adds its ARROW. A wallet belongs to one account at a time, and only its own signature moves it to another.</p>
-      <p class="why">A vote counts the ARROW in your wallets when it opens, the way Snapshot counts it: ARROW on Ethereum and on Optimism, plus vesting. Moving tokens to another wallet moves their vote with them.</p>
+      <details class="rules" data-wallets-rule>
+        <summary><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4" /></svg>How votes count</summary>
+        <ul>
+          <li>A vote counts the ARROW in your wallets when it opens: on Ethereum, on Optimism, and vesting.</li>
+          <li>Link as many wallets as you like. Each belongs to one account at a time, and only its own signature moves it.</li>
+          <li>If you move tokens, their vote moves with them.</li>
+        </ul>
+      </details>
     </template>
   </section>
 </template>
 
 <style scoped>
-.n { margin-left: 6px; color: var(--fg-muted); font-weight: 400; font-size: 0.8em; }
 .wl { margin: 0 0 10px; padding: 0; list-style: none; border: 1px solid var(--slate-a4); border-radius: 10px; overflow: hidden; }
 .wl li + li { border-top: 1px solid var(--slate-a3); }
 .wrow { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 12px; border: 0; background: none; color: var(--fg); font: inherit; font-size: var(--text-base); text-align: left; cursor: pointer; }
@@ -116,6 +121,14 @@ const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 
 .msg pre { margin: 6px 0 4px; padding: 8px; border-radius: 8px; background: var(--slate-a2); color: var(--fg-2); font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
 .sig { margin: 0 0 6px; color: var(--fg-faint); font-size: var(--text-xs); overflow-wrap: anywhere; }
 .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.wal > .row { margin-top: 10px; }
+.rules { margin-top: 10px; font-size: var(--text-sm); }
+.rules summary { display: inline-flex; align-items: center; gap: 5px; border-radius: 4px; color: var(--fg-muted); cursor: pointer; list-style: none; }
+.rules summary::-webkit-details-marker { display: none; }
+.rules summary:hover { color: var(--fg); }
+.rules summary:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }
+.rules[open] .chev { transform: rotate(90deg); }
+.rules ul { display: grid; gap: 6px; margin: 8px 0 0; padding-left: 17px; color: var(--fg-muted); line-height: 1.5; }
 .danger { color: var(--red-11); }
 .ok { margin: 8px 0 0; color: var(--jade-11, var(--fg-2)); }
 .err { margin: 8px 0 0; color: var(--red-11); }

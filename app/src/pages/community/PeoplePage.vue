@@ -16,7 +16,6 @@ import DisciplineChip from '../../modules/registry/DisciplineChip.vue';
 import PersonAvatar from '../../modules/registry/PersonAvatar.vue';
 import ProfileCard from '../../modules/registry/ProfileCard.vue';
 import StatusPill from '../../modules/registry/StatusPill.vue';
-import SameStrip from '../../modules/registry/SameStrip.vue';
 import {
   community, filterCards, filterPeople, filtersOf, findView, fromYou, intro, loadCommunity, onTeam, openToCall,
   shortPlace, skillsOf, teamAdded, teamName, toolsOf, viewer, whose, cap,
@@ -106,7 +105,15 @@ const clock = (tz: string | null) => [localTime(tz), fromYou(tz)].filter(Boolean
     </div>
 
     <!-- Leads: someone who signed up may be a person the team added. -->
-    <SameStrip v-if="v === 'lead'" :matches="community.matches" @settled="loadCommunity(true)" />
+    <!-- Sign-ups that may be someone the team added: a line each, settled in the
+         person's pane, where the evidence is (SameStrip). -->
+    <ul v-if="v === 'lead' && community.matches.length" class="dupes" aria-label="Same person?">
+      <li v-for="m in community.matches" :key="m.id" data-dupe>
+        <Icon name="people" :size="14" />
+        <span class="grow"><b>{{ m.account_name ?? 'Someone' }}</b> signed up and may be {{ m.person_name && m.person_name !== m.account_name ? m.person_name : 'someone' }} the team added <span class="faint">({{ m.reason }})</span></span>
+        <RouterLink v-if="m.person_id" class="link" :to="personTo(m.person_id)" :aria-label="`Review ${m.person_name ?? 'this record'}`">Review</RouterLink>
+      </li>
+    </ul>
 
     <div class="filters">
       <label class="search">
@@ -216,6 +223,12 @@ const clock = (tz: string | null) => [localTime(tz), fromYou(tz)].filter(Boolean
 .split { height: 100%; min-height: 0; }
 .split > .cm { height: 100%; overflow-y: auto; }
 .personpeek :deep(.cm > .crumb) { display: none; }
+/* Plum marks "no account" records everywhere in Community. */
+.dupes { margin: 14px 0; padding: 0; border: 1px solid var(--border-soft); border-radius: 8px; list-style: none; }
+.dupes li { display: flex; align-items: center; gap: 10px; padding: 8px 12px; line-height: 1.45; }
+.dupes li + li { border-top: 1px solid var(--border-soft); }
+.dupes svg { flex: none; color: var(--plum-11); }
+.dupes b { color: var(--fg); font-weight: 500; }
 .list tr.on { background: var(--nav-on); }
 .list tr.on .nm { color: var(--fg); }
 .cardlink.on :deep(> *) { outline: 2px solid var(--app-9, var(--accent)); outline-offset: 2px; }
