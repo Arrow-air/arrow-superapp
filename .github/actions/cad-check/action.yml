@@ -6,7 +6,9 @@ description: >-
 
 inputs:
   base-sha:
-    description: The pull request's base commit.
+    description: >-
+      The pull request's base commit (the base branch at the event). The head is compared with
+      the merge base of the two: what the pull request itself changes.
     default: ${{ github.event.pull_request.base.sha }}
   head-sha:
     description: The pull request's head commit.
@@ -19,6 +21,7 @@ runs:
   using: composite
   steps:
     - name: Fetch exact revisions without checking out or running PR code
+      id: fetch
       shell: bash
       env:
         BASE_SHA: ${{ inputs.base-sha }}
@@ -39,21 +42,38 @@ runs:
         git remote add origin "$REPOSITORY_URL"
         git config remote.origin.promisor true
         git config remote.origin.partialclonefilter blob:none
-        git fetch --filter=blob:none --no-tags --depth=1 origin "$BASE_SHA" "refs/pull/$PR/head:refs/heads/proposal"
+        # Both histories (still no file contents), to find where the pull request branched off.
+        git fetch --filter=blob:none --no-tags origin "$BASE_SHA" "refs/pull/$PR/head:refs/heads/proposal"
         test "$(git rev-parse refs/heads/proposal)" = "$HEAD_SHA"
+        # Compare with the merge base, not with the base branch's tip: a pull request that is behind
+        # would otherwise seem to undo every CAD change merged since it branched off.
+        merge_base=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
+        echo "merge-base=$merge_base" >> "$GITHUB_OUTPUT"
 
     - name: Rebuild with Arrow's pinned SolidCraft
       shell: bash
       env:
-        BASE_SHA: ${{ inputs.base-sha }}
+        MERGE_BASE: ${{ steps.fetch.outputs.merge-base }}
         HEAD_SHA: ${{ inputs.head-sha }}
       run: |
         set -uo pipefail
         cd "$RUNNER_TEMP/arrow-cad-check.git"
         # verify.py and the pin come from this action's own checkout of arrow-superapp, never from the PR.
+        check="$GITHUB_ACTION_PATH/../../../app/scripts/cad/check"
+        # No section changed (docs, scripts, the assembly): say so and pass without installing
+        # SolidCraft, so the check can be required and still report on every pull request.
+        folders=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import verify; print(*verify.FOLDERS)' "$check") || exit 1
+        # shellcheck disable=SC2086 # the section folders, one word each
+        changed=$(git diff --no-renames --name-only "$MERGE_BASE" "$HEAD_SHA" -- $folders) || exit 1
+        if [ -z "$changed" ]; then
+          message="No CAD section changed since the merge base ${MERGE_BASE}. Nothing to rebuild."
+          echo "$message"
+          printf '### SolidCraft rebuild\n%s\n' "$message" >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
         # Actions runs bash with -e: keep going after a failure so the report is printed and summarized.
         status=0
-        python3 -I "$GITHUB_ACTION_PATH/../../../app/scripts/cad/check/verify.py" ci "$BASE_SHA" "$HEAD_SHA" > report.txt 2>&1 || status=$?
+        python3 -I "$check/verify.py" ci "$MERGE_BASE" "$HEAD_SHA" > report.txt 2>&1 || status=$?
         cat report.txt
         {
           echo '### SolidCraft rebuild'
