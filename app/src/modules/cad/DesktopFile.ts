@@ -11,7 +11,7 @@ import { detailRelease, releaseByHash, releases, sectionObjects, type Detail, ty
 export const emptyStep='blobs/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.step';
 const assemblies='https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-assemblies-v1/sha256/';
 const details=releases[0].details;
-// Each section's accepted objects: its import in either complete release (releases.ts).
+// Each section's accepted objects: its import in each complete release (releases.ts).
 export const parts = Object.fromEntries(
   [...Object.keys(details),'frame','mounts-and-guides','landing-gear'].map(key=>[key,sectionObjects(key)]),
 ) as Record<keyof typeof details|'frame'|'mounts-and-guides'|'landing-gear',{hash:string;bytes:number}[]>;

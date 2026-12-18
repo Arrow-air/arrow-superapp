@@ -13,8 +13,8 @@ const path=require('node:path');
 const assert=require('node:assert/strict');
 
 const hashes={
-  frame:'c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286',
-  'mounts-and-guides':'4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106'
+  frame:'0f66c4162ffb75825a98ced725011976f0fee678287e9e15fbf3417a78bedb00',
+  'mounts-and-guides':'d5417e9ae958ee76a9bd387714f9011a82ac7bf2187b4d8424e0228a4099e7b1'
 };
 const names=Object.keys(hashes), base='a'.repeat(40);
 const step='blobs/'+hashes['mounts-and-guides']+'.step';
@@ -29,7 +29,7 @@ async function run(){
   // A Mounts and guides .sc with one added feature, and its geometry the right size but all zeros.
   const files=(prefix='')=>({[prefix+'container.json']:strToU8('{"format":"solidcraft-container/1"}'),
     [prefix+'document.json']:strToU8(documentFor('mounts-and-guides',[{id:2,type:'scale',factor:1.01}])),
-    [prefix+step]:new Uint8Array(2883878)});
+    [prefix+step]:new Uint8Array(1449435)});
   const sc=Buffer.from(zipSync(files(),{level:6}));
   const folder=mkdtempSync(path.join(tmpdir(),'cad-desktop-'));
   for(const [name,data] of Object.entries(files('battery-guides-cable-cut/'))){

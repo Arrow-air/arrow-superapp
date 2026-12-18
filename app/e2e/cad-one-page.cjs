@@ -6,8 +6,8 @@ const {createServer}=require('node:http');
 const assert=require('node:assert/strict');
 
 const hashes={
-  frame:'c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286',
-  'mounts-and-guides':'4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106'
+  frame:'0f66c4162ffb75825a98ced725011976f0fee678287e9e15fbf3417a78bedb00',
+  'mounts-and-guides':'d5417e9ae958ee76a9bd387714f9011a82ac7bf2187b4d8424e0228a4099e7b1'
 };
 const names=Object.keys(hashes), base='a'.repeat(40);
 const documentFor=name=>JSON.stringify({format:'solidcraft/93',name,params:[],features:[

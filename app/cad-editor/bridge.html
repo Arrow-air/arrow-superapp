@@ -12,11 +12,8 @@ const host = 'https://app.arrowair.com';
 const frame = document.querySelector('iframe');
 // Only the reviewed public imports. A PR cannot choose a URL or add
 // arbitrary objects. STEP bytes live only inside this isolated runtime.
-// The 16 Dec baseline, then the 17 Dec one (Julius's STEP): app releases.ts.
+// The 17 Dec baseline (Julius's STEP): app releases.ts.
 const objects = new Map([
-  ['c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286',8373427],
-  ['4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106',2883878],
-  ['83b2e96486040ffd8e614f7e18fb79b7eedbb3fd4af8d57b7194c065bbc40d2f',2796169],
   ['0f66c4162ffb75825a98ced725011976f0fee678287e9e15fbf3417a78bedb00',12867367],
   ['d5417e9ae958ee76a9bd387714f9011a82ac7bf2187b4d8424e0228a4099e7b1',1449435],
   ['71e0ce469625b860b422f488417d26b9875fea5c656154a890229025a3c54575',7844412],
@@ -91,12 +88,9 @@ async function compact(result) {
 // Session-only, generated paths. Never take a file path or a command from
 // the host. The editable section and its peer are hydrated independently.
 const sections={
-  frame:{label:'Frame',hashes:['c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286',
-    '0f66c4162ffb75825a98ced725011976f0fee678287e9e15fbf3417a78bedb00']},
-  'mounts-and-guides':{label:'Mounts and guides',hashes:['4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106',
-    'd5417e9ae958ee76a9bd387714f9011a82ac7bf2187b4d8424e0228a4099e7b1']},
-  'landing-gear':{label:'Landing gear',hashes:['83b2e96486040ffd8e614f7e18fb79b7eedbb3fd4af8d57b7194c065bbc40d2f',
-    '71e0ce469625b860b422f488417d26b9875fea5c656154a890229025a3c54575']}
+  frame:{label:'Frame',hashes:['0f66c4162ffb75825a98ced725011976f0fee678287e9e15fbf3417a78bedb00']},
+  'mounts-and-guides':{label:'Mounts and guides',hashes:['d5417e9ae958ee76a9bd387714f9011a82ac7bf2187b4d8424e0228a4099e7b1']},
+  'landing-gear':{label:'Landing gear',hashes:['71e0ce469625b860b422f488417d26b9875fea5c656154a890229025a3c54575']}
 };
 let context;
 // The SolidCraft release this editor runs. scripts/cad/solidcraft-pin.mjs keeps this line
@@ -171,19 +165,15 @@ async function resumeSection(app) {
   }while(Date.now()<until);
   throw Error('The section did not finish opening. Return to the original link.');
 }
-// The cache embeds two imports and their original instance trees, not external
+// The cache embeds the three imports and their original instance trees, not external
 // subassembly links. Wait for the actual document, not the empty startup tab.
-// Each cached airframe with its body count: the 83-body pair, the 16 Dec three-section airframe
-// and the 17 Dec one (app releases.ts). The host names one of these hashes, never a URL.
+// Each cached airframe (frame, mounts and landing gear) with its body count: the 17 Dec one
+// (app releases.ts). The host names one of these hashes, never a URL.
 const airframes=new Map([
-  ['d31dddf584d27dd0b6f6d61eb92e98020679c3ff75799929f921598c69392f67',83],
-  ['81606ebb482f8c429a0f91a6a33cca0429c46189def4071bcdfa0206973bbed8',173],
   ['170429d1f8744f9c8f1b77fab3201a5c2e60aeee2f8f9e554453ec052070e9b5',126],
 ]);
 async function readyAirframe(app,progress,cached){
-  const withGear=airframes.get(cached)!==83;
-  const expected=['01_Frame','06_Mounts_and_guides'];
-  if(withGear)expected.push('07_Landing_gear');
+  const expected=['01_Frame','06_Mounts_and_guides','07_Landing_gear'];
   progress('Opening editable airframe…');
   const until=Date.now()+45000;
   do {
@@ -218,8 +208,7 @@ async function viewAssembly(app,items,progress,cached=false){
     validateSource(text,sections[key]);
   }
   if(cached){
-    const withGear=airframes.get(cached)!==83;
-    if(!airframes.has(cached) || !seen.has('frame') || !seen.has('mounts-and-guides') || seen.has('landing-gear')!==withGear)
+    if(!airframes.has(cached) || !seen.has('frame') || !seen.has('mounts-and-guides') || !seen.has('landing-gear'))
       throw Error('Missing airframe section.');
     return readyAirframe(app,progress,cached);
   }
@@ -328,12 +317,8 @@ const aircraftSections={frame:2,'mounts-and-guides':117,'landing-gear':161,propu
   avionics:2522,sensors:5929,harness:6241,fasteners:6627,longshot:7977};
 const avionicsDetail=[[2522,3686,3687,3688,3689],[2522,3686,3687,3688,3693],[2522,3686,3687,3688,4477],
   [2522,3686,3687,3688,4950,4951]];
-// By the release's body count: the 16 Dec release (22,742 bodies) and the 17 Dec one (22,678).
+// By the release's body count: the 17 Dec release (22,678 bodies).
 const aircraftDetails=new Map([
-  [22742,[[591,701,702,703,704,705],[591,701,702,703,704,716],[591,701,702,703,1006,1007],
-    [591,701,702,703,1006,1018],[591,701,702,703,1308,1309],[591,701,702,703,1308,1320],[591,701,702,703,1610,1611],
-    [591,701,702,703,1610,1622],[591,701,702,703,1912,1913],[591,701,702,703,1912,1924],[591,701,702,703,2214,2215],
-    [591,701,702,703,2214,2226],...avionicsDetail]],
   [22678,[[591,670,671,672,673,674],[591,670,671,672,673,685],[591,670,671,672,974,674],[591,670,671,672,974,685],
     [591,670,671,672,975,674],[591,670,671,672,975,685],[591,670,671,672,976,674],[591,670,671,672,976,685],
     [591,670,671,672,977,674],[591,670,671,672,977,685],[591,670,671,672,978,674],[591,670,671,672,978,685],

@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {gunzipSync} from 'node:zlib';
-import details from '../../../src/modules/cad/details.json' with {type:'json'};
 import {airframeCache, fullHash, sections} from '../../../src/modules/cad/assembly.ts';
 import {releases} from '../../../src/modules/cad/releases.ts';
 import {emptyStep, matchesSection, aircraftPackage} from '../../../src/modules/cad/DesktopFile.ts';
@@ -11,24 +10,31 @@ import {pins} from '../../../src/modules/cad/QuickMesh.ts';
 import {publicReads} from '../read-cache.mjs';
 import {CARIBOU_SECTIONS} from '../lib.mjs';
 
+const details=releases[0].details;
 const native=Object.keys(details), names=sections.map(s=>s.key);
 const sha='a'.repeat(40);
 const step={
-  frame:'c5a1d0c437955ef766d64c6729257f6b61f31ecc9c8479a875f72e888a6e7286',
-  'mounts-and-guides':'4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106',
-  'landing-gear':'83b2e96486040ffd8e614f7e18fb79b7eedbb3fd4af8d57b7194c065bbc40d2f',
+  frame:'0f66c4162ffb75825a98ced725011976f0fee678287e9e15fbf3417a78bedb00',
+  'mounts-and-guides':'d5417e9ae958ee76a9bd387714f9011a82ac7bf2187b4d8424e0228a4099e7b1',
+  'landing-gear':'71e0ce469625b860b422f488417d26b9875fea5c656154a890229025a3c54575',
 };
+// The 15–16 Dec release's sources that differ from the 17 Dec ones (dropped 18 Dec, Caribou #86).
+const dec16={frame:'ae69890358226f229e6f0bad74a54d03234dde5981e9649f73dc29093701f11c',
+  'mounts-and-guides':'0b6a72255ca5b104e1a5ddeeeed010aee750ec95b1f8c29267d7ace3610c3bd3',
+  'landing-gear':'8ad0e7f832d3c2632974f7d7cd8238835d851a85f0ad886bf9170fd53d9fac2a',
+  power:'156947659e46474bdcd06e3c39af1b6bebb7127bae5adc62dffed8cd63c2f8e5',
+  fasteners:'501cba36e10bbf8731beb80b75a6d9f43bfce65b569feeb18d94f535d094546f'};
 const imported=name=>({type:'import',step:'',records:null,...(details[name]?
   {step_blob:emptyStep,records_blob:'blobs/'+details[name].records+'.records',link_faces:[]}:
   {step_blob:'blobs/'+step[name]+'.step'})});
 
 test('the aircraft needs all ten complete documents, not their import names or a mutable ref',async t=>{
-  // Each release's exact sources pick that release; one section of the other release picks none.
+  // The release's exact sources pick it; any other text for one section picks none, the 16 Dec
+  // baseline's included.
   for(const release of releases){
-    const other=releases.find(r=>r!==release);
     const fixtures=new Map([...Object.entries(release.airframe).map(([k,v])=>[k,v.src]),
       ...native.map(k=>[k,release.details[k].src]),
-      ...Object.entries(other.airframe).map(([k,v])=>['other '+k,v.src]),...native.map(k=>['other '+k,other.details[k].src])]);
+      ...Object.entries(dec16).map(([k,src])=>['old '+k,src])]);
     const digest=t.mock.method(crypto.subtle,'digest',async(_,bytes)=>
       Uint8Array.from(Buffer.from(fixtures.get(new TextDecoder().decode(bytes))||'00','hex')).buffer);
     const items=names.map(key=>({key,text:key}));
@@ -36,19 +42,28 @@ test('the aircraft needs all ten complete documents, not their import names or a
     for(const {key} of items){
       assert.equal(await airframeCache(items.filter(i=>i.key!==key)),'');
       assert.equal(await airframeCache(items.map(i=>i.key===key?{...i,text:key+' edit'}:i)),'');
-      const mixed=items.map(i=>i.key===key?{...i,text:'other '+key}:i);
-      if(other.airframe[key]?.src!==release.airframe[key]?.src && other.details[key]?.src!==release.details[key]?.src)
-        assert.equal(await airframeCache(mixed),'',key);
     }
+    for(const key of Object.keys(dec16))
+      assert.equal(await airframeCache(items.map(i=>i.key===key?{...i,text:'old '+key}:i)),'',key);
+    // The three-section airframe: this release's sources open its cache; the 16 Dec ones none.
+    const airframe=items.filter(i=>Object.hasOwn(release.airframe,i.key));
+    assert.equal(await airframeCache(airframe),release.airframeCache.hash);
+    assert.equal(await airframeCache(airframe.map(i=>({...i,text:'old '+i.key}))),'');
+    assert.equal(await airframeCache(airframe.filter(i=>i.key!=='landing-gear')),'','no frame-and-mounts pair');
     digest.mock.restore();
   }
   assert.equal(fullHash,releases.at(-1).hash);
 });
 test('published overview meshes are complete, hash-pinned and have valid picking ranges',()=>{
   assert.deepEqual(names,CARIBOU_SECTIONS);
-  for(const [release,total,boxes] of [[releases[0],22742,725],[releases[1],22678,733]]){
+  // Bodies and boxes by release.
+  const expected={'7ff1754f8b2b0ff3c3cb8053e908b7ba4cf0998a199d453a1357c1287bc69c1d':[22678,733]};
+  assert.deepEqual(releases.map(r=>r.hash),Object.keys(expected));
+  for(const release of releases){
+  const [total,boxes]=expected[release.hash];
   const airframe=Object.entries(release.airframe).map(([name,{src}])=>pins.find(p=>p.name===name&&p.src===src));
   assert.ok(airframe.every(Boolean));
+  assert.equal(pins.length,airframe.length*releases.length,'a display pin for each published airframe source only');
   let count=airframe.reduce((n,p)=>n+p.count,0),markers=0;
   for(const [key,p] of Object.entries(release.details)){
     const data=readFileSync(new URL('../../../public/cad/pt15/'+p.preview+'.bin',import.meta.url));
@@ -92,9 +107,8 @@ test('reject missing geometry before reading any ZIP members',async()=>{
 });
 
 test('a section requests the pinned byte range only; corrupt compressed bytes fail closed',async()=>{
-  // An unchanged section (the same record in both releases) reads the 16 Dec release; the 17 Dec
-  // Power its own record in the 17 Dec release.
-  for(const [key,release] of [['sensors',releases[0]],['power',releases[0]],['power',releases[1]]]){
+  // Each native section reads its own record's byte range in its release.
+  for(const [key,release] of [['sensors',releases[0]],['power',releases[0]]]){
     const p=release.details[key];
     const feature={...imported(key),records_blob:'blobs/'+p.records+'.records',id:1};
     const text=JSON.stringify({format:'solidcraft/92',params:[],features:[feature]});
@@ -104,4 +118,9 @@ test('a section requests the pinned byte range only; corrupt compressed bytes fa
       return new Response(new Uint8Array(p.length),{status:206});
     }),/damaged/);
   }
+  // The 16 Dec Power record (dropped 18 Dec) is not a published section: refused before any download.
+  const old={...imported('power'),id:1,
+    records_blob:'blobs/2b4fac92c3705147bbe4e0805e7a0ce5e71f826cce92e63e53ae639a4365253b.records'};
+  await assert.rejects(aircraftPackage({key:'power',text:JSON.stringify({format:'solidcraft/92',params:[],features:[old]})},
+    async()=>assert.fail('fetched')),/replacement imports/);
 });

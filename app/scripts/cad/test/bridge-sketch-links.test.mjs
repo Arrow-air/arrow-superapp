@@ -46,62 +46,62 @@ const commands = calls => calls.map(([c]) => c);
 
 test('Review draft\'s conversion breaks the links of exactly the named sketch, from the section\'s own export', async () => {
   const b = load();
-  const r = await b.unlinkSketches({ sketches: [45] });
+  const r = await b.unlinkSketches({ sketches: [40] });
   assert.deepEqual(commands(b.calls), ['inspect.measure', 'edit.checkpoint', 'sketch.edit', 'sketch.break_link', 'sketch.finish', 'inspect.measure']);
-  assert.deepEqual(b.calls[2][1], { sketch: 45 });
+  assert.deepEqual(b.calls[2][1], { sketch: 40 });
   assert.deepEqual(b.calls[3][1], { link: 'j1' }); // the link id comes from the export, never from the app
-  assert.deepEqual({ ...r, sketches: [...r.sketches] }, { sketches: [45], revision: 4 });
+  assert.deepEqual({ ...r, sketches: [...r.sketches] }, { sketches: [40], revision: 4 });
 });
 
 test('nothing runs for sketches this section does not have linked, or outside the section', async () => {
   for (const [args, message] of [
-    [undefined, /Choose the linked sketches/], [{}, /Choose the linked sketches/], [{ sketches: 45 }, /Choose the linked sketches/],
-    [{ sketches: [] }, /Choose the linked sketches/], [{ sketches: [45, 45] }, /Choose the linked sketches/],
-    [{ sketches: ['45'] }, /Choose the linked sketches/], [{ sketches: [4.5] }, /Choose the linked sketches/],
+    [undefined, /Choose the linked sketches/], [{}, /Choose the linked sketches/], [{ sketches: 40 }, /Choose the linked sketches/],
+    [{ sketches: [] }, /Choose the linked sketches/], [{ sketches: [40, 40] }, /Choose the linked sketches/],
+    [{ sketches: ['40'] }, /Choose the linked sketches/], [{ sketches: [4.5] }, /Choose the linked sketches/],
     [{ sketches: Array.from({ length: 65 }, (_, i) => i) }, /Choose the linked sketches/],
-    [{ sketches: [46] }, /not linked in this section/],  // the cut, not a sketch
+    [{ sketches: [41] }, /not linked in this section/],  // the cut, not a sketch
     [{ sketches: [1] }, /not linked in this section/],   // the import
     [{ sketches: [999] }, /not linked in this section/],
-    [{ sketches: [45, 999] }, /not linked in this section/],
+    [{ sketches: [40, 999] }, /not linked in this section/],
   ]) {
     const b = load();
     await assert.rejects(b.unlinkSketches(args), message);
     assert.deepEqual(b.calls, [], JSON.stringify(args));
   }
   const plain = load({ text: unlinked });
-  await assert.rejects(plain.unlinkSketches({ sketches: [45] }), /not linked in this section/);
-  await assert.rejects(load({ original: null }).unlinkSketches({ sketches: [45] }), /published section/);
-  await assert.rejects(load({ context: { viewer: true } }).unlinkSketches({ sketches: [45] }), /not a section draft/);
+  await assert.rejects(plain.unlinkSketches({ sketches: [40] }), /not linked in this section/);
+  await assert.rejects(load({ original: null }).unlinkSketches({ sketches: [40] }), /published section/);
+  await assert.rejects(load({ context: { viewer: true } }).unlinkSketches({ sketches: [40] }), /not a section draft/);
   const elsewhere = load({ context: { child: 'another', label: 'Mounts and guides' } });
-  await assert.rejects(elsewhere.unlinkSketches({ sketches: [45] }), /Return to Mounts and guides/);
+  await assert.rejects(elsewhere.unlinkSketches({ sketches: [40] }), /Return to Mounts and guides/);
   assert.deepEqual(plain.calls, []);
 });
 
 test('a conversion that would change a body is undone, and says so', async () => {
   const b = load({ after: [body('guide', 100106.086), body('guide (RM_N)', 100106.5, -780), body('clip', 3706.45)] });
-  await assert.rejects(b.unlinkSketches({ sketches: [45] }), /would have changed the model, so nothing changed/);
+  await assert.rejects(b.unlinkSketches({ sketches: [40] }), /would have changed the model, so nothing changed/);
   assert.deepEqual(b.calls.at(-1), ['edit.restore_checkpoint', { checkpoint: 3 }]);
   for (const after of [bodies.slice(1), [...bodies, body('chip', 1)], [body('guide', 100106.086), body('guide (RM_N)', 100106.086, -779), bodies[2]],
     [{ ...bodies[0], closed: false }, ...bodies.slice(1)], [body('guide', 100106.086), body('guide (LM_P)', 100106.086, -780), bodies[2]]]) {
     const c = load({ after });
-    await assert.rejects(c.unlinkSketches({ sketches: [45] }), /would have changed the model/);
+    await assert.rejects(c.unlinkSketches({ sketches: [40] }), /would have changed the model/);
     assert.equal(commands(c.calls).at(-1), 'edit.restore_checkpoint');
   }
-  const failing = load({ failing: [{ feature: 46, name: 'Cable path opening' }] });
-  await assert.rejects(failing.unlinkSketches({ sketches: [45] }), /would have changed the model/);
+  const failing = load({ failing: [{ feature: 41, name: 'Cable path opening' }] });
+  await assert.rejects(failing.unlinkSketches({ sketches: [40] }), /would have changed the model/);
   assert.equal(commands(failing.calls).at(-1), 'edit.restore_checkpoint');
 });
 
 test('links SolidCraft leaves behind, or a refused step, are undone too', async () => {
   const kept = load({ breaks: false });
-  await assert.rejects(kept.unlinkSketches({ sketches: [45] }), /Could not convert the linked sketches. Nothing changed./);
+  await assert.rejects(kept.unlinkSketches({ sketches: [40] }), /Could not convert the linked sketches. Nothing changed./);
   assert.deepEqual(kept.calls.at(-1), ['edit.restore_checkpoint', { checkpoint: 3 }]);
   // A Break Link that fails leaves the sketch open: cancel it before going back to the checkpoint.
   const refused = load({ refuse: 'sketch.break_link' });
-  await assert.rejects(refused.unlinkSketches({ sketches: [45] }), /Nothing changed/);
+  await assert.rejects(refused.unlinkSketches({ sketches: [40] }), /Nothing changed/);
   assert.deepEqual(commands(refused.calls).slice(-3), ['sketch.break_link', 'sketch.cancel', 'edit.restore_checkpoint']);
   const unopened = load({ refuse: 'sketch.edit' });
-  await assert.rejects(unopened.unlinkSketches({ sketches: [45] }), /Nothing changed/);
+  await assert.rejects(unopened.unlinkSketches({ sketches: [40] }), /Nothing changed/);
   assert.deepEqual(commands(unopened.calls).slice(-2), ['sketch.cancel', 'edit.restore_checkpoint']);
 });
 

@@ -33,9 +33,11 @@ test('no-op preserves decimal spelling, a parameter changes only its own block',
 test('refuse arbitrary references before fetching, reject damaged public objects',async()=>{
   const feature={type:'import',step:'',step_blob:'blobs/'+'1'.repeat(64)+'.step'};
   await assert.rejects(hydrate(JSON.stringify({features:[feature]})),/baseline/);
-  const hash='4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106';
+  const hash='d5417e9ae958ee76a9bd387714f9011a82ac7bf2187b4d8424e0228a4099e7b1';
   await assert.rejects(verify(new Uint8Array(20),hash),/size/);
-  await assert.rejects(verify(new Uint8Array(2883878),hash),/checksum/);
+  await assert.rejects(verify(new Uint8Array(1449435),hash),/checksum/);
+  // The 16 Dec mounts import (dropped 18 Dec): no size is accepted for it.
+  await assert.rejects(verify(new Uint8Array(2883878),'4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106'),/size/);
 });
 
 const active=()=>{

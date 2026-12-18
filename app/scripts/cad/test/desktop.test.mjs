@@ -5,7 +5,8 @@ import { zipSync, strToU8 } from 'fflate';
 import { desktopChange, desktopPackage, openDesktop } from '../../../src/modules/cad/DesktopFile.ts';
 import { pin } from '../solidcraft.mjs';
 
-const hash='4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106';
+// The 17 Dec mounts import (Julius's STEP, releases.ts): its object and size.
+const hash='d5417e9ae958ee76a9bd387714f9011a82ac7bf2187b4d8424e0228a4099e7b1', size=1449435;
 const path='blobs/'+hash+'.step', section='mounts-and-guides';
 const base={format:'solidcraft/92',name:'Original',params:[],occurrences:[{id:11,component:7}],body_components:{guide:7},
   features:[{id:1,type:'import',file:'original.step',step_blob:path,step:''}]};
@@ -79,7 +80,7 @@ test('desktop: only pinned storage paths can be fetched and downloads require th
 });
 test('desktop: a .sc renamed, zipped or unpacked gets every check a .sc gets',async()=>{
   const files=(doc,prefix='')=>({[prefix+'container.json']:strToU8('{"format":"solidcraft-container/1"}'),
-    [prefix+'document.json']:strToU8(JSON.stringify(doc)),[prefix+path]:new Uint8Array(2883878),
+    [prefix+'document.json']:strToU8(JSON.stringify(doc)),[prefix+path]:new Uint8Array(size),
     [prefix+'cache/thumbnail.png']:strToU8('not read')});
   const sc=doc=>zipSync(files(doc),{level:1});
   const shapes=doc=>[
@@ -104,24 +105,22 @@ test('desktop: reject arbitrary archives, path traversal and a tampered STEP eve
   await assert.rejects(openDesktop(new File(['not CAD'],'wrong.sc')));
   await assert.rejects(openDesktop(file({'../document.json':strToU8('{}')})));
   await assert.rejects(openDesktop(file({'container.json':strToU8('{"format":"solidcraft-container/1"}'),
-    'document.json':strToU8(JSON.stringify(input)),[path]:new Uint8Array(2883878)})),/original geometry changed/);
+    'document.json':strToU8(JSON.stringify(input)),[path]:new Uint8Array(size)})),/original geometry changed/);
 });
-test('desktop: a 17 Dec baseline section fetches its own object; a mixed package is refused',async()=>{
-  // Julius's STEP (releases.ts): the 17 Dec mounts import, its object and size.
-  const next='d5417e9ae958ee76a9bd387714f9011a82ac7bf2187b4d8424e0228a4099e7b1', size=1449435;
-  const doc=JSON.stringify({...base,features:[{...base.features[0],step_blob:'blobs/'+next+'.step'}]});
-  let calls=0;
-  await assert.rejects(desktopPackage(section,doc,async url=>{
-    calls++;
-    assert.equal(url,'https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-public-v1/sha256/'+next);
-    return new Response(new Uint8Array(size),{headers:{'content-length':String(size)}});
-  }),/original geometry changed/);
-  assert.equal(calls,1);
+test('desktop: the 16 Dec objects are no published geometry; a mixed package is refused',async()=>{
+  // The 16 Dec mounts import (dropped 18 Dec, Caribou #86): its document is refused before any download,
+  // and a package holding its object opens as no Caribou section.
+  const old='4210048d5d627e3bb41d364104cca5e2dc3ee51c03c923b5c5055fdf1bfe8106', oldSize=2883878;
+  const oldDoc=JSON.stringify({...base,features:[{...base.features[0],step_blob:'blobs/'+old+'.step'}]});
+  await assert.rejects(desktopPackage(section,oldDoc,async()=>assert.fail('fetched')),/Keep the original assembly/);
   const file=data=>new File([zipSync(data,{level:1})],'example.sc');
+  await assert.rejects(openDesktop(file({'container.json':strToU8('{"format":"solidcraft-container/1"}'),
+    'document.json':strToU8(oldDoc),['blobs/'+old+'.step']:new Uint8Array(oldSize)})),/isn’t a supported Caribou section/);
   // The 16 Dec object under a 17 Dec document: the document names geometry the package doesn't hold.
   await assert.rejects(openDesktop(file({'container.json':strToU8('{"format":"solidcraft-container/1"}'),
-    'document.json':strToU8(doc),[path]:new Uint8Array(2883878)})),/isn’t a supported Caribou section/);
+    'document.json':strToU8(JSON.stringify(base)),['blobs/'+old+'.step']:new Uint8Array(oldSize)})),
+    /isn’t a supported Caribou section/);
   // The right object name at the wrong size.
   await assert.rejects(openDesktop(file({'container.json':strToU8('{"format":"solidcraft-container/1"}'),
-    'document.json':strToU8(doc),['blobs/'+next+'.step']:new Uint8Array(2883878)})),/incomplete or damaged/);
+    'document.json':strToU8(JSON.stringify(base)),[path]:new Uint8Array(oldSize)})),/incomplete or damaged/);
 });
