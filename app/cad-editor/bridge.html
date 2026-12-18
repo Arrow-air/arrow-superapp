@@ -313,18 +313,16 @@ async function projectionOff(app) {
 // (SolidCraft took the request before the changes), the design is marked saved afterwards instead,
 // but only when the revision moved by exactly these changes: a revision this didn't make itself is
 // never marked saved (the cost is one autosave). A design with unsaved edits is never marked saved.
-// The nine sections both releases have, placed the same in each, and their PCB detail.
-const nineSections={frame:2,'mounts-and-guides':117,'landing-gear':161,propulsion:497,power:591,
-  avionics:2522,sensors:5929,harness:6241,fasteners:6627};
-const pcbDetail=[[591,670,671,672,673,674],[591,670,671,672,673,685],[591,670,671,672,974,674],[591,670,671,672,974,685],
-  [591,670,671,672,975,674],[591,670,671,672,975,685],[591,670,671,672,976,674],[591,670,671,672,976,685],
-  [591,670,671,672,977,674],[591,670,671,672,977,685],[591,670,671,672,978,674],[591,670,671,672,978,685],
-  [2522,3686,3687,3688,3689],[2522,3686,3687,3688,3693],[2522,3686,3687,3688,4477],[2522,3686,3687,3688,4950,4951]];
-// By the release's body count: the 17 Dec release (22,678 bodies, ten sections) and the 18 Dec one
-// without section 10, Longshot (21,822 bodies, nine).
+// Each release by its body count: its sections as placed in that file, and their PCB detail. The 18 Dec
+// release (21,822 bodies, nine sections: Julius's 17 Dec STEP without section 10, Longshot). A later
+// release is listed beside it the same way.
 const aircraftViews=new Map([
-  [22678,{sections:{...nineSections,longshot:7977},detail:pcbDetail}],
-  [21822,{sections:nineSections,detail:pcbDetail}],
+  [21822,{sections:{frame:2,'mounts-and-guides':117,'landing-gear':161,propulsion:497,power:591,
+    avionics:2522,sensors:5929,harness:6241,fasteners:6627},
+    detail:[[591,670,671,672,673,674],[591,670,671,672,673,685],[591,670,671,672,974,674],[591,670,671,672,974,685],
+      [591,670,671,672,975,674],[591,670,671,672,975,685],[591,670,671,672,976,674],[591,670,671,672,976,685],
+      [591,670,671,672,977,674],[591,670,671,672,977,685],[591,670,671,672,978,674],[591,670,671,672,978,685],
+      [2522,3686,3687,3688,3689],[2522,3686,3687,3688,3693],[2522,3686,3687,3688,4477],[2522,3686,3687,3688,4950,4951]]}],
 ]);
 // The section keys the host may name: those of any release.
 const aircraftKeys=new Set([...aircraftViews.values()].flatMap(v=>Object.keys(v.sections)));
@@ -333,7 +331,7 @@ function sectionList(shown){
      !shown.every(k=>typeof k==='string'&&aircraftKeys.has(k)))throw Error('Choose sections of the aircraft.');
   return shown;
 }
-// The ones of those the open release has (a choice made on the 17 Dec release can name Longshot).
+// The ones of those the open release has (a choice made on another release may name a section it lacks).
 const inView=(view,shown)=>shown.filter(k=>Object.hasOwn(view.sections,k));
 async function showSections(app,shown){
   if(!context?.aircraft)throw Error('Open the complete aircraft first.');
@@ -811,7 +809,7 @@ if (parent !== window && top === parent) {
         switch (method) {
           case 'native': {
             // No general-purpose URL, file path or command from the host.
-            const expected={"propulsion":"02_Propulsion","power":"03_Power","avionics":"04_Avionics_CMAIN","sensors":"05_Sensors","harness":"08_Harness","fasteners":"09_Fasteners","longshot":"10_Longshot"};
+            const expected={"propulsion":"02_Propulsion","power":"03_Power","avionics":"04_Avionics_CMAIN","sensors":"05_Sensors","harness":"08_Harness","fasteners":"09_Fasteners"};
             const whole=args.section==='aircraft';
             if(context || typeof args.section!=='string' || (!whole&&!Object.hasOwn(expected,args.section)) || !(args.file instanceof Blob) ||
                args.file.size<100 || args.file.size>104857600)throw Error('Invalid aircraft file.');

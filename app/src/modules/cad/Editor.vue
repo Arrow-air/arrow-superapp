@@ -172,7 +172,7 @@ async function begin() {
       airframe.value = await airframeCache(viewerItems);
       if(viewerItems.some(item=>isDetail(item.key)) && !isFullRelease(airframe.value))
         throw Error('The complete release differs from this revision. Open the current sections individually.');
-      // A choice made on another release may name a section this one doesn't have (Longshot).
+      // A choice made on another release may name a section this one doesn't have.
       if (isFullRelease(airframe.value)) shown.value = inRelease(shown.value, airframe.value);
       if (disposed) return;
     }

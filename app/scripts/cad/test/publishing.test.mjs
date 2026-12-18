@@ -739,6 +739,11 @@ for (const bot of [true, false]) {
       await unknown.check();
       await assert.rejects(unknown.hit(), /Unsupported publication target/);
       assert.equal(unknown.writes.length, 0);
+      // Section 10, Longshot, went with the 17 Dec release (18 Dec, Caribou #88): no Caribou section now.
+      const longshot = fixture(bot, { caribou: true, name: 'longshot' });
+      await longshot.check();
+      await assert.rejects(longshot.hit(), /Unsupported publication target/);
+      assert.equal(longshot.writes.length, 0);
     },
   );
 }

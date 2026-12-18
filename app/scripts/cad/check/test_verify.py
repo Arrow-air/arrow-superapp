@@ -103,8 +103,7 @@ class RebuildTest(unittest.TestCase):
         split = Path(__file__).with_name("release-section.mjs")
         app = Path(__file__).resolve().parents[3]
         counts = {  # body_names lists definitions; the evaluator returns every installed occurrence.
-            "7ff1754f8b2b0ff3c3cb8053e908b7ba4cf0998a199d453a1357c1287bc69c1d": "src/modules/cad/details-2026-12-17.json",
-            # 18 Dec: the same without section 10, Longshot (decision d-2f6ca).
+            # 18 Dec: Julius's 17 Dec STEP without section 10, Longshot (decision d-2f6ca).
             "59a6169727c10d079522c4421594e391924417a31eb39ac24a03e47ac6deaffa": "src/modules/cad/details-2026-12-18.json",
         }
         self.assertEqual(counts.keys(), verify.RELEASES.keys())

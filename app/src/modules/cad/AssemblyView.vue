@@ -32,8 +32,8 @@ function found(info?:LinkedInfo){linked.value=info;paint();}
 const layers=ref(sections.filter(s=>props.names.includes(s.key)).map(s=>({...s, visible:true, names:[] as string[], note:'Loading…', loading:true, bytes:0})));
 const shown=computed(()=>layers.value.reduce((n,l)=>n+(l.visible?l.names.length:0),0));
 const total=layers.value.length;
-// Every section of a complete release (ten in the 17 Dec one, nine since Longshot was taken out on
-// 18 Dec): the newest such release, edited or not, until the exact one is known (`release`).
+// Every section of a complete release (the nine of the 18 Dec one): the newest such release, edited or
+// not, until the exact one is known (`release`).
 const whole=releaseOfSections(props.names)?.hash ?? '';
 const searches=ref<Record<string,string>>({});
 function matches(layer:Layer){

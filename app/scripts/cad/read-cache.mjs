@@ -1,7 +1,7 @@
 // Public Caribou only. A snapshot is usable only when its sections are present
 // at the same commit. Never cache OAuth sessions, proposals or review verdicts.
-// Each section's import in the complete releases: the 17 Dec baseline (Julius's STEP) and the 18 Dec
-// one without Longshot hold the same objects (app src/modules/cad/releases.ts).
+// Each section's import in the complete release: the 18 Dec one, Julius's 17 Dec STEP without
+// section 10, Longshot (app src/modules/cad/releases.ts).
 const pins = new Map([
   ['frame',['0f66c4162ffb75825a98ced725011976f0fee678287e9e15fbf3417a78bedb00']],
   ['mounts-and-guides',['d5417e9ae958ee76a9bd387714f9011a82ac7bf2187b4d8424e0228a4099e7b1']],
@@ -16,8 +16,6 @@ const records=new Map([
   ['sensors',['fd1f5f5075a3907c20873aba288f022b824ce56a77716472436d334cf885bbdf']],
   ['harness',['68602eb1b75449730fa102aaf5fa1e0b93bc9983982b0294b66a57531d05dc7a']],
   ['fasteners',['c1380d34578b2648d44022ca9a7098c1898b46fa5b8716f196be0b2013088101']],
-  // Section 10, the Longshot test pack: the 17 Dec release only (taken out on 18 Dec, decision d-2f6ca).
-  ['longshot',['640e92867d07f97334a30c252ec946ed383e3d64fd2d58ae2e2a6ec2b139ba85']],
 ]);
 const empty='blobs/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.step';
 function verify(name,document) {
