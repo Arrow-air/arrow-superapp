@@ -64,7 +64,7 @@ create or replace function public.sa_work_log(
   p_source_kind text default null, p_source_ref text default null, p_source_url text default null, p_source_label text default null
 ) returns text language plpgsql security definer set search_path = public, pg_temp as $$
 declare
-  uid uuid := public.sa_require_team();
+  uid uuid := public.sa_uid();
   t text := public.sa_growth_text(p_title, 'a title', 200);
   b text := public.sa_growth_text(p_body, 'a description', 10000);
   en text := public.sa_growth_text(p_expense_note, 'what the expenses were for', 1000);
@@ -110,7 +110,7 @@ grant execute on function public.sa_work_log(text, text, text, text, text, numer
 create or replace function public.sa_work_update(p_id text, p_body text, p_stage text, p_hours numeric default null) returns void
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
-  uid uuid := public.sa_require_team();
+  uid uuid := public.sa_uid();
   b text := public.sa_growth_text(p_body, 'an update', 10000);
   w public.sa_growth_work;
   moved boolean;
@@ -194,3 +194,13 @@ begin
 end $$;
 revoke execute on function public.sa_work_back(text, text) from public, anon, authenticated;
 grant execute on function public.sa_work_back(text, text) to authenticated;
+
+-- Open to every member (Gavin, Dec 17): any signed-in account reads the board
+-- and logs work (sa_work_log and sa_work_update above take any account, not
+-- just the team). Nothing pays out from the board itself: the Senate reviews
+-- each entry by hand every week. sa_growth_settings.public no longer gates it.
+create or replace function public.sa_growth_can_read() returns boolean language sql stable security definer set search_path = public, pg_temp as $$
+  select auth.uid() is not null
+$$;
+revoke execute on function public.sa_growth_can_read() from public, anon, authenticated;
+grant execute on function public.sa_growth_can_read() to anon, authenticated;

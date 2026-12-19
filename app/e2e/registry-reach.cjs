@@ -61,6 +61,8 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
     await p.waitForTimeout(300);
   };
   const addPage = async (p) => { await p.goto(`${BASE}/community/people/add`); await p.waitForSelector('[data-addform], [data-team-only]'); };
+  // The app puts its own address back if it's changed while starting, so wait for the page.
+  const reload = async (p) => { await p.reload(); await p.waitForSelector('.slot .cm'); };
   const reach = async (p, query = '') => {
     await p.goto(`${BASE}/community/reach-out${query}`);
     await p.waitForSelector('[data-pipe], [data-team-only]');
@@ -248,7 +250,7 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
 
   // Open in Discord, once there's an id (phase 2's bot will fill them; here, the demo store).
   await p.evaluate(() => { const k = 'superapp:registry.v3'; const s = JSON.parse(localStorage.getItem(k)); Object.assign(s.people.find((r) => r.id === 'diego'), { discord_id: '123456789012345678', discord_username: 'diegofpv' }); localStorage.setItem(k, JSON.stringify(s)); });
-  await p.reload();
+  await reload(p);
   await reach(p, '?person=diego');
   await p.waitForSelector('[data-composer]');
   check((await p.locator('[data-open-discord]').getAttribute('href')) === 'https://discord.com/users/123456789012345678', 'Open in Discord goes to their Discord profile when there\'s an id');
@@ -278,7 +280,7 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
   const marta = p.locator('tr[data-person]', { hasText: 'Marta Silva' });
   check(await marta.count() === 1 && (await marta.innerText()).includes('Invited'), 'lead: she is on the list, invited, after loadCommunity');
   await p.evaluate(() => localStorage.setItem('arrow.theme', 'light'));
-  await p.reload();
+  await reload(p);
   await reach(p, '?person=diego');
   check(await p.evaluate(() => document.documentElement.dataset.theme === 'light'), 'the light theme is on');
   await shoot(p, '1440-light-lead-reach');
@@ -287,7 +289,7 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
   await settle(p);
   await shoot(p, '1440-light-lead-add');
   await p.evaluate(() => localStorage.setItem('arrow.theme', 'dark'));
-  await p.reload();
+  await reload(p);
 
   // A member and signed out: both pages refuse ------------------------------------------------------------
   for (const role of ['member', 'out']) {

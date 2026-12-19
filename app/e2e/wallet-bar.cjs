@@ -55,7 +55,7 @@ let failed = 0; const check = (ok, w) => { console.log(`${ok ? 'ok  ' : 'FAIL'} 
     p.on('pageerror', (e) => errors.push(String(e)));
     await p.goto(`${ORIGIN}/#/join`);
     await p.getByRole('button', { name: 'Continue with GitHub' }).click();
-    await p.waitForSelector('section[data-step="build"]', { timeout: 10000 });
+    await p.waitForSelector('section[data-step="interests"]', { timeout: 10000 });
     await p.goto(`${ORIGIN}/#/quiver/overview/v1-1`);
     await p.locator('[data-wallet-button]').waitFor({ timeout: 10000 });
     return { ctx, p, state };

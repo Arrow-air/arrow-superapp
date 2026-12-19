@@ -15,6 +15,10 @@ export function listing(items: string[], and = 'and') {
   return `${items.slice(0, -1).join(', ')} ${and} ${items[items.length - 1]}`;
 }
 
+/** A goal written as a whole sentence ("I'd like to design parts"), as the join
+ * wizard's starting points are: it stands alone, never inside another one. */
+export const isSentence = (goal: string) => /^(i|we)(['’]\w+)?\s/i.test(goal.trim());
+
 /** Someone's local time, like "10:14 PM", or '' for an unknown zone. */
 export function localTime(tz: string | null | undefined, at = new Date()) {
   if (!tz) return '';

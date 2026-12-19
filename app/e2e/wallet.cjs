@@ -73,7 +73,7 @@ async function setup(context, { scorerDown = false } = {}) {
     await p.goto(`${BASE}/you`);
     await card.waitFor({ timeout: 15000 });
     check((await card.innerText()).includes('Your ARROW') && (await card.locator('[data-no-wallets]').count()) === 1, 'Your Arrow shows Your ARROW, with no wallet yet');
-    check((await card.locator('[data-link-wallet]').innerText()) === 'Link a wallet' && (await card.locator('[data-wallets-rule]').innerText()).includes('Each wallet you link adds its ARROW'), 'no wallet yet: Link a wallet, and the card says each wallet adds its ARROW');
+    check((await card.locator('[data-link-wallet]').innerText()) === 'Link a wallet' && (await card.innerText()).includes('Link a wallet so its ARROW counts in votes') && !(await card.locator('[data-wallets-rule] ul').isVisible()), 'no wallet yet: one line and Link a wallet, with the rules folded away');
 
     // A browser wallet: one signature.
     await card.locator('[data-link-wallet]').click();
@@ -93,6 +93,7 @@ async function setup(context, { scorerDown = false } = {}) {
     const call = scorerCalls.find((c) => (c.params?.address ?? '').toLowerCase() === browserKey.address.toLowerCase());
     check(call?.method === 'get_vp' && call.params.space === 'arrowair.eth' && call.params.strategies.length === 3 && call.params.strategies[2].name === 'arrow-vesting', "Snapshot's scorer is asked with the arrowair.eth space's three strategies");
     check((await p.locator('.balance').innerText()).includes('12,346'), 'the top bar shows the linked ARROW');
+    await card.locator('[data-wallets-rule] summary').click();
     const rule = await card.locator('[data-wallets-rule]').innerText();
     check((await card.locator('[data-link-wallet]').innerText()) === 'Link another wallet' && rule.includes('one account at a time') && rule.includes('its own signature'), `one linked: the button reads Link another wallet, and the card says a wallet belongs to one account at a time (${rule})`);
     await row.locator('.wrow').click();
