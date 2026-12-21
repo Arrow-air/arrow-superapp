@@ -43,3 +43,4 @@ Numbered so ideas and notes can point at them. Add, don't renumber. Mark answere
 | Q43 | Is a PDM (solidcraft-pdm) where CAD work in progress lives, with the superapp for coordination and GitHub for history? Is the CAD section the lock unit? | KBM, 2026-12-21 | `ideas/cad-pdm.md` |
 | Q44 | Should wallet login (Sign-In-With-Ethereum) be enabled on Arrow's Supabase, for the PDM and the superapp alike, and should the wallet be the credit identity for CAD work? | KBM, 2026-12-21 | `ideas/cad-pdm.md` |
 | Q45 | Who owns testing the PDM's Windows and macOS desktop clients, and is a macOS package worth contributing upstream? | KBM, 2026-12-21 | `ideas/cad-pdm.md` |
+| Q46 | The SolidCraft plugin is the first-priority desktop client, but plugins have no network access. Do we bridge through a local companion (PDM desktop/CLI) or push upstream for a scoped network permission (tangency-labs/solidcraft#22311)? | KBM, 2026-12-21 | `ideas/cad-pdm.md` |
