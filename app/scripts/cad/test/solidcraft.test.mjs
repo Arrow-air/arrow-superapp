@@ -129,11 +129,16 @@ test('sync: Editor.Dockerfile and the editor bridge match the pin', () => {
 
 test('sync: a new pin marks both files stale; rewriting changes only their pinned line', () => {
   // A new pin: the two pinned lines, and the model caches (made for another build) are stale.
+  // A new pin: the two pinned lines, and the model caches (made for another build) are stale; so is
+  // bridge.html's copy of the list when it has any (the new pin starts with none).
   const stale = staleFiles(next, readApp);
   const pinned = DERIVED.slice(0, 2);
-  assert.deepEqual(stale.map((s) => s.file), ['scripts/cad/model-caches.json', ...pinned.map((d) => d.file)]);
+  const listed = Object.keys(readCaches(readApp).caches).length > 0;
+  assert.deepEqual(stale.map((s) => s.file), ['scripts/cad/model-caches.json', ...pinned.map((d) => d.file),
+    ...(listed ? ['cad-editor/bridge.html'] : [])]);
   assert.equal(stale[1].expected, `FROM ghcr.io/tangency-labs/solidcraft-web:${next.version}@sha256:${'1'.repeat(64)} AS editor`);
   assert.equal(stale[2].expected, `const solidcraft={version:'${next.version}',format:${next.format}};`);
+  if (listed) assert.equal(stale[3].expected, 'const modelCaches={"engine":"","caches":{}};');
   const empty = cachesFor(next, readCaches(readApp));
   assert.deepEqual(empty, { solidcraft: next.version, image: next.web.digest, engine: '', caches: {} });
   const files = new Map([...new Set(DERIVED.map((d) => d.file))].map((f) => [f, readApp(f)]));
@@ -144,7 +149,8 @@ test('sync: a new pin marks both files stale; rewriting changes only their pinne
     const before = readApp(derived.file).split('\n');
     const after = files.get(derived.file).split('\n');
     assert.equal(after.length, before.length);
-    assert.equal(after.filter((line, i) => line !== before[i]).length, 1, derived.file);
+    const lines = DERIVED.filter((d) => d.file === derived.file && d.expected(next, empty) !== d.expected(pin, readCaches(readApp))).length;
+    assert.equal(after.filter((line, i) => line !== before[i]).length, lines, derived.file);
     assert.equal(rewrite(files.get(derived.file), derived, next, empty), files.get(derived.file), 'idempotent');
   }
   assert.throws(() => rewrite('FROM node:22\n', DERIVED[0], next), /found 0/);
