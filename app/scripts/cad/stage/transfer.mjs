@@ -21,18 +21,23 @@ export function engine(runtime) {
     // The same-origin bridge hands a local, verified .sc to SolidCraft's
     // native binary loader. One fixed in-memory path; never upload the file,
     // register a service worker or put user data into a URL or browser storage.
+    // The bridge's file may still be on its way (a model cache it verifies first, bridge.html), so
+    // it is asked for when SolidCraft fetches it, and may be a promise.
     const localPath=new URLSearchParams(location.search).get('open');
-    if(localPath && /^[/]Caribou-PT15-([a-z]+|Work)[.]sc$/.test(localPath) && window.parent!==window) {
-      const file=window.parent.takeArrowFile();
+    if(localPath && /^[/]Caribou-PT15-([a-z]+|Work|Airframe)[.]sc$/.test(localPath) && window.parent!==window &&
+       typeof window.parent.takeArrowFile==='function') {
+      const take=window.parent.takeArrowFile;
       const original=window.fetch;
       window.fetch=function(input,options){
         const url=new URL(input instanceof Request?input.url:input,location.href);
         if(url.href===location.origin+localPath){
           window.fetch=original;
-          const response=new Response(file,{headers:{'Content-Type':'application/octet-stream','Content-Length':String(file.size)}});
-          // SolidCraft verifies the final URL before accepting a same-origin download.
-          Object.defineProperty(response,'url',{value:url.href});
-          return Promise.resolve(response);
+          return Promise.resolve(take()).then(file=>{
+            const response=new Response(file,{headers:{'Content-Type':'application/octet-stream','Content-Length':String(file.size)}});
+            // SolidCraft verifies the final URL before accepting a same-origin download.
+            Object.defineProperty(response,'url',{value:url.href});
+            return response;
+          });
         }
         return original.call(this,input,options);
       };
