@@ -140,6 +140,11 @@ SEVENTH_SEAT = SEATS[0].split(" (")[0] + (" (07_Landing_gear:1/ST-LG-011-RJX_Sea
                                          "ST-LG-011-RJX_Seat_40_20deg [LG_Seat_Corner_RF])")
 
 
+def recount(run):
+    run["report"]["body_count"] = len(run["report"]["bodies"])
+    return run
+
+
 def landing_gear(seat_area, **seat_changes):
     seats = [body(name, volume=30855.35131, area_mm2=seat_area, **seat_changes) for name in SEATS]
     return rebuild([body("ST-LG-001 Strut", volume=4000.0), *seats])
@@ -220,6 +225,51 @@ class WaiverTest(unittest.TestCase):
         # compare_body on its own, without a list to report into, keeps the change as a difference.
         a, b = landing_gear(SEAT_OLD)["report"]["bodies"][1], landing_gear(SEAT_NEW)["report"]["bodies"][1]
         self.assertEqual(len(gate.compare_body(a, b, gate.waivers_for(*LANDING_GEAR))), 1)
+
+    def test_a_name_that_occurs_twice_is_not_waived(self):
+        # A seventh copy under one of the six names: neither copy of that name is waived.
+        old, new = landing_gear(SEAT_OLD), landing_gear(SEAT_NEW)
+        old["report"]["bodies"].append(body(SEATS[0], volume=30855.35131, area_mm2=SEAT_OLD))
+        new["report"]["bodies"].append(body(SEATS[0], volume=30855.35131, area_mm2=SEAT_NEW))
+        failures, waived = self.compare(recount(old), recount(new))
+        self.assertEqual(len(waived), 5)
+        self.assertEqual([f.split('": ')[0] for f in failures], [f'body "{SEATS[0]} #1', f'body "{SEATS[0]} #2'])
+        # Twice in the new release only: the pair isn't waived either, and the extra copy differs.
+        new = landing_gear(SEAT_NEW)
+        new["report"]["bodies"].append(body(SEATS[0], volume=30855.35131, area_mm2=SEAT_NEW))
+        failures, waived = self.compare(landing_gear(SEAT_OLD), recount(new))
+        self.assertEqual(len(waived), 5)
+        self.assertEqual(failures, ["body count 7 → 8", f'body "{SEATS[0]} #1": area_mm2 20,485.127219 → 20,485.101328',
+                                    f'body "{SEATS[0]} #2" only in the new release'])
+
+    def test_odd_values_never_match(self):
+        for odd in (float("nan"), float("inf"), None, "20485.101328", True):
+            new = landing_gear(SEAT_NEW)
+            new["report"]["bodies"][2]["area_mm2"] = odd
+            failures, waived = self.compare(landing_gear(SEAT_OLD), new)
+            self.assertEqual((len(failures), len(waived)), (1, 5), odd)
+            self.assertIn(f'body "{SEATS[1]}": area_mm2', failures[0], odd)
+        # No area at all in the new report: a plain difference, not a crash.
+        new = landing_gear(SEAT_NEW)
+        del new["report"]["bodies"][2]["area_mm2"]
+        failures, waived = self.compare(landing_gear(SEAT_OLD), new)
+        self.assertEqual((len(failures), len(waived)), (1, 5))
+
+    def test_a_seat_in_only_one_release_fails(self):
+        new = landing_gear(SEAT_NEW)
+        del new["report"]["bodies"][4]
+        failures, waived = self.compare(landing_gear(SEAT_OLD), recount(new))
+        self.assertEqual(len(waived), 5)
+        self.assertEqual(failures, ["body count 7 → 6", f'body "{SEATS[3]}" only in the old release'])
+
+    def test_verdict_line_and_exit_status(self):
+        same = dict(project="caribou", path="pt1.5/cad/solidcraft/frame.json", failures=[], notes=[], waived=[])
+        accepted = dict(same, path="pt1.5/cad/solidcraft/landing-gear.json", waived=["a", "b", "c", "d", "e", "f"])
+        broken = dict(same, path="pt1.5/cad/solidcraft/power.json", failures=["body count 1 → 2"])
+        self.assertEqual(gate.verdict([same, same]), ("PASS: all 2 designs rebuilt identically", 0))
+        self.assertEqual(gate.verdict([same, accepted]),
+                         ("PASS: all 2 designs match, 6 accepted differences waived (see Waived)", 0))
+        self.assertEqual(gate.verdict([accepted, broken]), ("FAIL: 1 of 2 designs rebuilt differently", 1))
 
     def test_summary_lists_what_was_waived(self):
         line = f'body "{SEATS[0]}": area_mm2 20,485.127219 → 20,485.101328, waived (d-c2ea6)'

@@ -23,6 +23,7 @@ Waived differences are listed under "Waived" in the summary, never dropped silen
 Standard library only, like verify.py.
 """
 import argparse
+from collections import Counter
 import hashlib
 import json
 import math
@@ -60,9 +61,9 @@ MEASURES = ("volume_mm3", "area_mm2", "mass_g")
 # Both releases get the same worker count, so parallel sums add up in a comparable order.
 CLI_ENV = {"RAYON_NUM_THREADS": "4", "PATH": "/usr/bin:/bin"}
 
-# One-release waivers: a difference Thomas accepted for one upgrade (~/projects/arrow-cad
-# docs/upgrade.md, "When something fails"). A waiver excuses one measure of the bodies it names,
-# in one design, only for its exact pair of releases, and only when the old and the new value are
+# One-release waivers: a difference Thomas accepted for one upgrade, added by a reviewed, green-CI
+# pull request before the upgrade is retried. A waiver excuses one measure of the bodies it names,
+# each once, in one design, only for its exact pair of releases, and only when the old and the new value are
 # each the one observed, by the gate's own tolerance (RELATIVE plus ABSOLUTE): about 0.002 mm²
 # around each value below, against an accepted change of 0.026 mm². Every other check on those
 # bodies, and every other body and design, must still match. A waiver can't match any other pair
@@ -208,12 +209,16 @@ def compare(old, new, waivers=(), waived=None):
     if a.get("body_count") != b.get("body_count"):
         failures.append(f"body count {a.get('body_count')} → {b.get('body_count')}")
     differing = []
+    # A waiver covers each body it names once: a name that occurs twice in either release gets none.
+    counts = [Counter(str(body.get("name")) for body in report.get("bodies") or []) for report in (a, b)]
     for label, body_a, body_b in pair_bodies(a.get("bodies") or [], b.get("bodies") or []):
         if body_a is None or body_b is None:
             differing.append(f'body "{label}" only in the {"old" if body_b is None else "new"} release')
             continue
+        name = str(body_a.get("name"))
         accepted = []
-        if problems := compare_body(body_a, body_b, waivers, accepted):
+        once = counts[0][name] == 1 and counts[1][name] == 1
+        if problems := compare_body(body_a, body_b, waivers if once else (), accepted):
             differing.append(f'body "{label}": ' + "; ".join(problems))
         if waived is not None:
             waived += [f'body "{label}": {change}' for change in accepted]
@@ -224,6 +229,17 @@ def compare(old, new, waivers=(), waived=None):
 
 
 # ---- the summary ----
+
+def verdict(results):
+    """The gate's last line and its exit status: 1 when any design differs; waived differences pass."""
+    different = sum(1 for r in results if r["failures"])
+    waived = sum(len(r.get("waived") or []) for r in results)
+    if different:
+        return f"FAIL: {different} of {len(results)} designs rebuilt differently", 1
+    if waived:
+        return f"PASS: all {len(results)} designs match, {waived} accepted differences waived (see Waived)", 0
+    return f"PASS: all {len(results)} designs rebuilt identically", 0
+
 
 def summary(results, old_version, new_version, skipped=()):
     """Markdown: one row per design, then the differences and notes."""
@@ -407,17 +423,19 @@ def run_compare(args):
             volumes = [((r["report"] or {}).get("total") or {}).get("volume_mm3") for r in runs.values()]
             results.append(dict(project=project, path=path, bodies=counts, volume=volumes, failures=failures,
                                 notes=notes, waived=waived))
-            print(f"{project} {path}: {'different' if failures else 'identical'} ({time.monotonic() - started:.0f} s)", flush=True)
+            state = "different" if failures else f"identical, {len(waived)} waived" if waived else "identical"
+            print(f"{project} {path}: {state} ({time.monotonic() - started:.0f} s)", flush=True)
         verify.ensure(results, "None of the published JSON files is a SolidCraft design.")
 
     text = summary(results, old_pin["version"], new_pin["version"], skipped)
-    print("\n" + text, flush=True)
+    line, status = verdict(results)
+    print("\n" + text + "\n" + line, flush=True)  # the verdict last: upgrade.py logs the last line
     if args.markdown:
         Path(args.markdown).write_text(text, "utf-8")
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
             out.write(text)
-    return 1 if any(r["failures"] for r in results) else 0
+    return status
 
 
 def main(argv):
