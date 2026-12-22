@@ -172,6 +172,45 @@ async function resumeSection(app) {
 const airframes=new Map([
   ['170429d1f8744f9c8f1b77fab3201a5c2e60aeee2f8f9e554453ec052070e9b5',126],
 ]);
+// Model caches (decision d-2ee9b, scripts/cad/model-caches.mjs): published designs saved again by
+// this editor's SolidCraft web build with its model cache, so they open without rebuilding the
+// geometry. solidcraft-pin.mjs keeps this line equal to scripts/cad/model-caches.json. A cache is
+// used only when this editor's engine is the one that wrote it, and only after its bytes have the
+// listed size and SHA-256; anything else (no cache, another build, a missing or wrong object, a
+// failed open) opens exactly as without caches. The host names a source hash, never a URL.
+const modelCaches={"engine":"","caches":{}};
+const cacheStore='https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-public-v1/sha256/';
+const hex=bytes=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+function cacheEntry(section,source){
+  const entry=typeof source==='string' && Object.hasOwn(modelCaches.caches,source) ? modelCaches.caches[source] : undefined;
+  return entry?.section===section ? entry : undefined;
+}
+// This editor's engine: the one .wasm its build.json lists (stage/transfer.mjs serves only that file).
+let engine;
+function runningEngine(){
+  engine??=fetch('/build.json',{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(15000)})
+    .then(r=>r.ok?r.json():Promise.reject(Error('No build info.')))
+    .then(b=>{
+      const wasm=(Array.isArray(b?.files)?b.files:[]).filter(f=>/_bg\.wasm$/.test(f?.file));
+      if(wasm.length!==1 || !/^[0-9a-f]{64}$/.test(wasm[0].sha256))throw Error('No engine digest.');
+      return wasm[0].sha256;
+    }).catch(e=>{engine=undefined;throw e;});
+  return engine;
+}
+// The verified cached file, or an error: never a file another build wrote or the store changed.
+async function cachedFile(entry){
+  if(!entry || !/^[0-9a-f]{64}$/.test(modelCaches.engine) || await runningEngine()!==modelCaches.engine)
+    throw Error('No model cache for this editor.');
+  const response=await fetch(cacheStore+entry.cache,{credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',
+    signal:AbortSignal.timeout(180000)});
+  if(!response.ok || Number(response.headers.get('Content-Length'))!==entry.bytes)throw Error('Model cache unavailable.');
+  const bytes=await response.arrayBuffer();
+  if(bytes.byteLength!==entry.bytes || hex(await crypto.subtle.digest('SHA-256',bytes))!==entry.cache)
+    throw Error('Wrong model cache.');
+  return new Blob([bytes],{type:'application/octet-stream'});
+}
+// How the open airframe came in: 'cache' (its model cache), 'import' (rebuilt as before) or ''.
+let airframeFrom='';
 async function readyAirframe(app,progress,cached){
   const expected=['01_Frame','06_Mounts_and_guides','07_Landing_gear'];
   progress('Opening editable airframe…');
@@ -188,7 +227,7 @@ async function readyAirframe(app,progress,cached){
         if(first.document_id===active.document_id){
           context={viewer:true,internal:true,root:first.document_id};
           await app.execute('view.fit',{});
-          return {...first,location:'assembly',internal:true};
+          return {...first,location:'assembly',internal:true,from:airframeFrom};
         }
       }
     }
@@ -392,7 +431,21 @@ if (parent !== window && top === parent) {
   const release=params.get('airframe');
   // The airframe this editor opened on load. A reset closes it, and the next assembly is linked live.
   let cached=!part && airframes.has(release) ? release : '';
-  const url = cached ? '/airframe/'+cached+'/Caribou-PT15-Airframe.sc'
+  const plain=cached ? '/airframe/'+cached+'/Caribou-PT15-Airframe.sc' : '';
+  // The airframe's model cache when there is one for this engine; on any problem with it, the
+  // plain airframe this editor serves, in the same load (stage/transfer.mjs asks for the file).
+  const airframeCache=cached ? cacheEntry('airframe',cached) : undefined;
+  if(airframeCache)window.takeArrowFile=()=>{
+    delete window.takeArrowFile;
+    return cachedFile(airframeCache).then(file=>{airframeFrom='cache';return file;},async()=>{
+      const response=await fetch(plain,{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(60000)});
+      if(!response.ok)throw Error('Airframe unavailable.');
+      airframeFrom='import';
+      return response.blob();
+    });
+  };
+  else if(cached)airframeFrom='import';
+  const url = airframeCache ? '/Caribou-PT15-Airframe.sc' : cached ? plain
     : packaged ? '/cad-preview/' + draft + '.sc' : '';
   frame.src = '/?embed=editor' + (url ? '&open='+encodeURIComponent(url) : params.has('sample') ? '&sample' : '') +
     (isSecureContext ? '' : '&webgl');
@@ -811,20 +864,30 @@ if (parent !== window && top === parent) {
             // No general-purpose URL, file path or command from the host.
             const expected={"propulsion":"02_Propulsion","power":"03_Power","avionics":"04_Avionics_CMAIN","sensors":"05_Sensors","harness":"08_Harness","fasteners":"09_Fasteners"};
             const whole=args.section==='aircraft';
-            if(context || typeof args.section!=='string' || (!whole&&!Object.hasOwn(expected,args.section)) || !(args.file instanceof Blob) ||
-               args.file.size<100 || args.file.size>104857600)throw Error('Invalid aircraft file.');
+            // A native section from its model cache: the host names the section's source hash and no
+            // file. Without a usable cache this fails before anything changes, and the host sends the
+            // file instead ('No model cache.').
+            const cache=!whole && args.file===undefined ? cacheEntry(args.section,args.cached) : undefined;
+            let file=args.file;
+            if(!whole && file===undefined && args.cached!==undefined){
+              if(context || !cache || !Object.hasOwn(expected,args.section))throw Error('No model cache.');
+              file=await cachedFile(cache).catch(()=>{throw Error('No model cache.');});
+            }
+            if(context || typeof args.section!=='string' || (!whole&&!Object.hasOwn(expected,args.section)) || !(file instanceof Blob) ||
+               file.size<100 || file.size>(cache?cache.bytes:104857600))throw Error('Invalid aircraft file.');
             // The sections the app's working copy shows (aircraftView.ts), for 'sections' later.
             const opening=whole&&args.shown!==undefined?[...sectionList(args.shown)]:undefined;
             const previous=app;
             window.takeArrowFile=()=>{
               delete window.takeArrowFile;
-              return args.file;
+              return file;
             };
             // The stock workspace has File > Download design. Embedded mode
             // does not; exporting the entire assembly as text can exhaust WASM.
             const filename=whole?'Caribou-PT15-Work':'Caribou-PT15-'+args.section;
             frame.src='/?webgl&open=/'+filename+'.sc';
-            const until=Date.now()+300000;
+            // A cached section opens in seconds; one that doesn't is given up early for the plain file.
+            const until=Date.now()+(cache?120000:300000);
             try{
               let next;
               while(Date.now()<until){
@@ -847,6 +910,8 @@ if (parent !== window && top === parent) {
                   ...Object.keys(view.sections).slice(3).map(k=>expected[k])]:[expected[args.section]];
                 if(names.some((n,i)=>state.timeline[i]?.name!==n) || (whole&&state.timeline.length!==names.length))
                   throw Error('Unexpected aircraft geometry.');
+                // A cached section must open as it was made: its own bodies, no feature errors.
+                if(cache && (state.bodies.length!==cache.bodies || state.timeline.some(f=>f.error)))throw Error('No model cache.');
                 const rev=await next.request('document.revision');
                 if(rev.document_id!==active.document_id)continue;
                 app=next;
@@ -856,10 +921,11 @@ if (parent !== window && top === parent) {
                   shown:opening&&inView(view,opening),parts:state.bodies.length}
                   :{child:rev.document_id,label:args.section};
                 await app.execute('view.fit',{});
-                result={...rev,location:whole?'assembly':'section',internal:whole,errors:state.timeline.filter(f=>f.error).length};
+                result={...rev,location:whole?'assembly':'section',internal:whole,errors:state.timeline.filter(f=>f.error).length,
+                  ...(cache?{from:'cache'}:{})};
                 break;
               }
-              if(!result)throw Error('SolidCraft could not open the design. Try a single section or download the desktop file.');
+              if(!result)throw Error(cache?'No model cache.':'SolidCraft could not open the design. Try a single section or download the desktop file.');
             }finally{delete window.takeArrowFile;}
             break;
           }
@@ -908,7 +974,7 @@ if (parent !== window && top === parent) {
             break;
           case 'inspect': result = await app.inspect({timeline:'summary', bodies:'names'}); break;
           // Operations added after arrow.cad.v1. An older bridge answers 'Unknown CAD operation.'
-          case 'capabilities': result={operations:['independent','undoIndependent','reset','unlinkSketches','sections']}; break;
+          case 'capabilities': result={operations:['independent','undoIndependent','reset','unlinkSketches','sections','modelCaches']}; break;
           case 'sections': result=await showSections(app,args?.shown); break;
           case 'independent': result=await makeIndependent(args); break;
           case 'undoIndependent': result=await undoIndependent(); break;

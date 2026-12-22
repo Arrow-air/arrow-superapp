@@ -6,6 +6,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
 import { downloadDesktop, importDesktop, nativeFile } from './DesktopTransfer';
+import { openNative } from './modelCaches';
 import { aircraftMegabytes, airframeCache, isDetail, isFullRelease, sections, type AssemblyContext, type AssemblyViewSource, type Section } from './assembly';
 import { inRelease, rememberShown, sessionShown } from './aircraftView';
 import AircraftSections from './AircraftSections.vue';
@@ -134,7 +135,7 @@ async function sessionSpec(): Promise<OpenSpec> {
   };
   if (detail && !props.assembly) return {
     key:await sessionKey('import',props.name,'',props.text),reusable:false,
-    open:async request=>request('native',{section:props.name,file:await nativeFile({name:props.name,text:props.text})}),
+    open:async request=>openNative(request,props.name,props.text,()=>nativeFile({name:props.name,text:props.text})),
   };
   if (props.viewer) {
     return {

@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkFormat, formatNumber, newerFormatMessage, pin, pinnedOrNewer, pinProblems } from '../solidcraft.mjs';
 import { sectionRefs } from '../lib.mjs';
-import { DERIVED, rewrite, staleFiles } from '../solidcraft-pin.mjs';
+import { DERIVED, cachesFor, readCaches, rewrite, staleFiles } from '../solidcraft-pin.mjs';
 
 const app = (path) => fileURLToPath(new URL('../../../' + path, import.meta.url));
 const readApp = (path) => readFileSync(app(path), 'utf8');
@@ -128,21 +128,28 @@ test('sync: Editor.Dockerfile and the editor bridge match the pin', () => {
 });
 
 test('sync: a new pin marks both files stale; rewriting changes only their pinned line', () => {
+  // A new pin: the two pinned lines, and the model caches (made for another build) are stale.
   const stale = staleFiles(next, readApp);
-  assert.deepEqual(stale.map((s) => s.file), DERIVED.map((d) => d.file));
-  assert.equal(stale[0].expected, `FROM ghcr.io/tangency-labs/solidcraft-web:${next.version}@sha256:${'1'.repeat(64)} AS editor`);
-  assert.equal(stale[1].expected, `const solidcraft={version:'${next.version}',format:${next.format}};`);
-  const rewritten = new Map(DERIVED.map((d) => [d.file, rewrite(readApp(d.file), d, next)]));
-  assert.deepEqual(staleFiles(next, (file) => rewritten.get(file)), []);
-  for (const derived of DERIVED) {
+  const pinned = DERIVED.slice(0, 2);
+  assert.deepEqual(stale.map((s) => s.file), ['scripts/cad/model-caches.json', ...pinned.map((d) => d.file)]);
+  assert.equal(stale[1].expected, `FROM ghcr.io/tangency-labs/solidcraft-web:${next.version}@sha256:${'1'.repeat(64)} AS editor`);
+  assert.equal(stale[2].expected, `const solidcraft={version:'${next.version}',format:${next.format}};`);
+  const empty = cachesFor(next, readCaches(readApp));
+  assert.deepEqual(empty, { solidcraft: next.version, image: next.web.digest, engine: '', caches: {} });
+  const files = new Map([...new Set(DERIVED.map((d) => d.file))].map((f) => [f, readApp(f)]));
+  for (const d of DERIVED) files.set(d.file, rewrite(files.get(d.file), d, next, empty));
+  files.set('scripts/cad/model-caches.json', JSON.stringify(empty));
+  assert.deepEqual(staleFiles(next, (file) => files.get(file)), []);
+  for (const derived of pinned) {
     const before = readApp(derived.file).split('\n');
-    const after = rewritten.get(derived.file).split('\n');
+    const after = files.get(derived.file).split('\n');
     assert.equal(after.length, before.length);
     assert.equal(after.filter((line, i) => line !== before[i]).length, 1, derived.file);
-    assert.equal(rewrite(rewritten.get(derived.file), derived, next), rewritten.get(derived.file), 'idempotent');
+    assert.equal(rewrite(files.get(derived.file), derived, next, empty), files.get(derived.file), 'idempotent');
   }
   assert.throws(() => rewrite('FROM node:22\n', DERIVED[0], next), /found 0/);
-  assert.match(staleFiles(pin, () => 'no pinned line')[0].problem, /found 0/);
+  assert.match(staleFiles(pin, () => 'no pinned line').find((s) => s.file.endsWith('Dockerfile')).problem, /found 0/);
+  assert.match(staleFiles(pin, () => 'no pinned line')[0].problem, /not JSON/);
 });
 
 test('sync: the command line checks, explains and rewrites', () => {
@@ -150,7 +157,7 @@ test('sync: the command line checks, explains and rewrites', () => {
   const root = mkdtempSync(join(tmpdir(), 'solidcraft-pin-'));
   try {
     for (const file of ['scripts/cad/solidcraft-pin.mjs', 'scripts/cad/solidcraft.mjs', 'scripts/cad/solidcraft.json',
-      ...DERIVED.map((d) => d.file)]) {
+      'scripts/cad/model-caches.mjs', 'scripts/cad/model-caches.json', ...DERIVED.map((d) => d.file)]) {
       mkdirSync(join(root, file, '..'), { recursive: true });
       cpSync(app(file), join(root, file));
     }
@@ -165,8 +172,11 @@ test('sync: the command line checks, explains and rewrites', () => {
       `- FROM .*:${escape(pin.version)}@${pin.web.digest} AS editor\n\\+ FROM .*:${escape(next.version)}@sha256:1{64} AS editor`));
     assert.ok(stale.stderr.includes(`+ const solidcraft={version:'${next.version}',format:${next.format}};`));
     assert.match(stale.stderr, /Run: node scripts\/cad\/solidcraft-pin\.mjs --write/);
+    assert.match(stale.stderr, /model-caches\.json does not match/);
     assert.equal(run('--write').status, 0);
     assert.equal(run('--check').status, 0);
+    assert.deepEqual(JSON.parse(readFileSync(join(root, 'scripts/cad/model-caches.json'), 'utf8')),
+      { solidcraft: next.version, image: next.web.digest, engine: '', caches: {} });
     assert.match(readFileSync(join(root, 'scripts/cad/stage/Editor.Dockerfile'), 'utf8'),
       new RegExp(`^FROM .*:${escape(next.version)}@sha256:1{64} AS editor$`, 'm'));
 
