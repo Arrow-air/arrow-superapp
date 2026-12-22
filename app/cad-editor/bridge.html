@@ -178,7 +178,7 @@ const airframes=new Map([
 // used only when this editor's engine is the one that wrote it, and only after its bytes have the
 // listed size and SHA-256; anything else (no cache, another build, a missing or wrong object, a
 // failed open) opens exactly as without caches. The host names a source hash, never a URL.
-const modelCaches={"engine":"","caches":{}};
+const modelCaches={"engine":"3dc6e3aba6695dfb8cb914043ec0c77b200a3f9a117d14e96cbb70f1360125b1","caches":{"170429d1f8744f9c8f1b77fab3201a5c2e60aeee2f8f9e554453ec052070e9b5":{"section":"airframe","cache":"1c41cf1230f233f98c1ec92b059431627ac0440357581eef2da652a256137ba8","bytes":18767505,"bodies":126}}};
 const cacheStore='https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-public-v1/sha256/';
 const hex=bytes=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
 function cacheEntry(section,source){

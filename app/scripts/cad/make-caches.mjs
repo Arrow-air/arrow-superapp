@@ -21,8 +21,10 @@
 // is kept only if the cached open adopted the model (no rebuild) and every body matches the import
 // path: same names and order, topology and face types, closed, visible, volume and area (relative 1e-7
 // plus 1e-6), centre of mass and bounds (1e-5 mm), the gate's tolerances (check/gate.py), and the
-// timeline has the same features and no errors. Exit 0: every source cached and verified; 1: some
-// source failed (the list leaves it out, so it opens as before); 2: could not run.
+// timeline has the same features and no errors. It is listed only if it is worth it: the cached open
+// takes at most half the import path's time and saves at least 10 s (the native sections, which open in
+// 5-13 s from their records, don't qualify today). Exit 0: every source verified (listed or not worth
+// it); 1: some source failed (the list leaves it out, so it opens as before); 2: could not run.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -64,7 +66,8 @@ export function bodyDifferences(plain, cached) {
     }
     const vectors = [['center_of_mass', a?.center_of_mass, b?.center_of_mass], ['bbox.min', a?.bbox?.min, b?.bbox?.min], ['bbox.max', a?.bbox?.max, b?.bbox?.max]];
     for (const [key, x, y] of vectors)
-      if (!Array.isArray(x) || !Array.isArray(y) || x.length !== y.length || !x.every((v, j) => v === y[j] || near(v, y[j], TOL.mm)))
+      if (!(x == null && y == null) &&
+          (!Array.isArray(x) || !Array.isArray(y) || x.length !== y.length || !x.every((v, j) => v === y[j] || near(v, y[j], TOL.mm))))
         out.push(`${at}: ${key} ${JSON.stringify(x)} vs ${JSON.stringify(y)}`);
   });
   return out;
@@ -91,7 +94,7 @@ export function containerProblems(plainZip, cachedZip, format) {
     if (name.startsWith('blobs/')) {
       if (!plain[name]) problems.push(`${name} is not in the plain file`);
       else if (sha256(plain[name]) !== sha256(cached[name])) problems.push(`${name} differs from the plain file`);
-    } else if (!/^cache\/[a-z_]+\.(json|bin)$/.test(name)) problems.push(`unexpected entry ${name}`);
+    } else if (!/^cache\/[a-z_]+\.(json|bin)$/.test(name) && name !== 'cache/thumbnail.png') problems.push(`unexpected entry ${name}`);
   }
   for (const name of Object.keys(plain)) if (name.startsWith('blobs/') && !cached[name]) problems.push(`${name} is missing`);
   if (!cached['cache/model.json'] || !cached['cache/bodies.bin']) return [...problems, 'no model cache'];
@@ -106,8 +109,11 @@ export function containerProblems(plainZip, cachedZip, format) {
   if (model.document !== sha256(cached['document.json'])) problems.push('the cache is for another design');
   if (model.payload !== sha256(cached['cache/bodies.bin'])) problems.push('the cache payload does not match');
   if (b.format !== `solidcraft/${format}`) problems.push(`saved as ${b.format}`);
+  // Same values, in any key order (SolidCraft writes its maps in its own order).
+  const stable = v => JSON.stringify(v, (_k, x) => x && typeof x === 'object' && !Array.isArray(x)
+    ? Object.fromEntries(Object.keys(x).sort().map(k => [k, x[k]])) : x);
   for (const key of new Set([...Object.keys(a), ...Object.keys(b)]))
-    if (!['name', 'format'].includes(key) && JSON.stringify(a[key]) !== JSON.stringify(b[key])) problems.push(`design differs in ${key}`);
+    if (!['name', 'format'].includes(key) && stable(a[key]) !== stable(b[key])) problems.push(`design differs in ${key}`);
   return problems;
 }
 
@@ -215,17 +221,27 @@ function serve(runtime, files, uploads) {
 }
 
 // One open in a fresh profile: navigation to bodies, then the timeline and every body measured.
-async function open(chrome, origin, file, bodies, app = false) {
+// mode: 'app' (the full app, whose /opfs is real: for saving), 'webgl' (the full workspace, as the bridge
+// opens a native section) or 'embed' (the embedded editor, as the bridge opens the airframe).
+const OPEN_MS = 15 * 60_000;
+const WORTH_MS = 10_000;
+async function open(chrome, origin, file, bodies, mode) {
   const context = await chrome.newContext({ viewport: { width: 1280, height: 800 } });
   try {
     const page = await context.newPage();
-    page.setDefaultTimeout(900000);
+    page.setDefaultTimeout(OPEN_MS);
+    let crashed = '';
+    page.on('crash', () => { crashed = 'the page crashed'; });
     const started = Date.now();
-    await page.goto(`${origin}/?${app ? 'app' : 'embed=editor'}&open=${encodeURIComponent('/files/' + file + '.sc')}`);
+    await page.goto(`${origin}/?${mode === 'embed' ? 'embed=editor' : mode}&open=${encodeURIComponent('/files/' + file + '.sc')}`);
     await page.waitForFunction(() => window.solidcraft?.execute, null, { polling: 50, timeout: 300000 });
-    const state = await page.evaluate(async n => {
+    const state = await Promise.race([page.evaluate(async ({ n, until }) => {
       const s = window.solidcraft;
       for (let last = -1, same = 0; ;) {
+        if (Date.now() > until) {
+          const shown = document.body.innerText.replace(/\s+/g, ' ').slice(0, 200);
+          throw Error(`no ${n || ''} bodies in time (last count ${last}); the page says: ${shown}`);
+        }
         const st = await s.inspect({ timeline: 'summary', bodies: 'names' });
         const count = st.bodies.length;
         // A known count, or (a section without one) the same non-zero count for two seconds.
@@ -234,20 +250,22 @@ async function open(chrome, origin, file, bodies, app = false) {
         last = count;
         await new Promise(r => setTimeout(r, 100));
       }
-    }, bodies ?? 0);
+    }, { n: bodies ?? 0, until: Date.now() + OPEN_MS }),
+    new Promise((_, fail) => setTimeout(() => fail(Error(crashed || 'the open never finished')), OPEN_MS + 60_000).unref())]);
     const ms = Date.now() - started;
-    const info = await page.evaluate(async () => {
+    const timer = (what) => new Promise((_, fail) => setTimeout(() => fail(Error(crashed || what)), OPEN_MS).unref());
+    const info = await Promise.race([timer('measuring every body took too long'), page.evaluate(async () => {
       const s = window.solidcraft;
       const m = await s.inspect({ timeline: 'summary', measure: true });
       const docs = (await s.execute('document.list', {})).documents;
       return { bodies: m.bodies, timeline: m.timeline.map(f => ({ name: f.name, error: !!f.error })), active: docs.find(d => d.active)?.name };
-    });
+    })]);
     return { ms, count: state, ...info, page, context };
   } catch (e) { await context.close(); throw e; }
 }
 
 async function make(chrome, origin, item, uploads) {
-  const run = await open(chrome, origin, item.name, item.bodies, true);
+  const run = await open(chrome, origin, item.name, item.bodies, 'app');
   try {
     const saved = await run.page.evaluate(async name => {
       const s = window.solidcraft;
@@ -286,7 +304,8 @@ async function main() {
         row.plainBytes = plain.length;
         files.set(item.name, plain);
         log(item.section, 'import path…');
-        const before = await open(chrome, origin, item.name, item.bodies);
+        const mode = item.section === 'airframe' ? 'embed' : 'webgl';
+        const before = await open(chrome, origin, item.name, item.bodies, mode);
         await before.context.close();
         row.importMs = before.ms;
         if (item.first && before.timeline[0]?.name !== item.first) throw Error(`opens as ${before.timeline[0]?.name}, not ${item.first}`);
@@ -296,25 +315,34 @@ async function main() {
         log(item.section, before.bodies.length, 'bodies in', before.ms, 'ms; saving with its cache…');
         const made = await make(chrome, origin, item, uploads);
         row.makeMs = made.ms;
+        if (o.keep) writeFileSync(join(o.out, item.section + '-made.sc'), made.bytes);
         const problems = containerProblems(plain, made.bytes, pin.format);
         if (problems.length) throw Error('cached file: ' + problems.slice(0, 4).join('; '));
         const hash = sha256(made.bytes);
         files.set(item.name + '-cached', made.bytes);
-        const after = await open(chrome, origin, item.name + '-cached', before.bodies.length);
+        const after = await open(chrome, origin, item.name + '-cached', before.bodies.length, mode);
         await after.context.close();
         Object.assign(row, { cache: hash, cacheBytes: made.bytes.length, cachedMs: after.ms, bodies: before.bodies.length });
         if (JSON.stringify(before.timeline) !== JSON.stringify(after.timeline)) throw Error('the cached timeline differs');
         const differences = bodyDifferences(before.bodies, after.bodies);
         row.worstRelative = worstRelative(before.bodies, after.bodies);
         if (differences.length) throw Error(`${differences.length} differences: ${differences.slice(0, 3).join('; ')}`);
-        // Adopted, not rebuilt: SolidCraft rebuilds silently on any key mismatch, which would be
-        // correct but no faster. Rebuilding takes as long as the import path.
-        if (after.ms > Math.max(0.5 * before.ms, before.ms - 5000)) throw Error(`the cached open took ${after.ms} ms against ${before.ms} ms: not adopted`);
+        // Worth it: listed only when the cache at least halves the open and saves 10 s or more. That
+        // also shows SolidCraft adopted it (it rebuilds silently on any key mismatch, correct but no
+        // faster). A design that already opens in seconds (the native sections, from their records)
+        // gains a few seconds for twice the download, so it stays as it is.
+        if (after.ms > before.ms / 2 || before.ms - after.ms < WORTH_MS) {
+          row.listed = false;
+          row.ok = true;
+          row.note = `not listed: opens in ${(after.ms / 1000).toFixed(1)} s cached against ${(before.ms / 1000).toFixed(1)} s, for ${(made.bytes.length / plain.length).toFixed(1)}× the bytes`;
+          log(item.section, row.note);
+          continue;
+        }
         const path = join(objects, hash);
         writeFileSync(path + '.partial', made.bytes, { mode: 0o644 });
         renameSync(path + '.partial', path);
         caches[item.source] = { section: item.section, cache: hash, bytes: made.bytes.length, bodies: before.bodies.length };
-        row.ok = true;
+        row.ok = true; row.listed = true;
         log(item.section, 'cached', hash.slice(0, 12), made.bytes.length, 'bytes; opens in', after.ms, 'ms, import', before.ms, 'ms');
       } catch (e) {
         row.ok = false; row.error = String(e.message || e).slice(0, 500);

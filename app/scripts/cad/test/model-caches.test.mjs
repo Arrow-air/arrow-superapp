@@ -199,6 +199,15 @@ test('a cached file holds exactly the plain design and blobs plus SolidCraft\'s 
       'cache/model.json':strToU8(JSON.stringify({format:'solidcraft-model-cache/10',evaluation:'x/wasm32-unknown',document:sha(d),payload:sha(bin)})),...extra});
   };
   assert.deepEqual(containerProblems(plain,cached(),pin.format),[]);
+  // SolidCraft's own thumbnail, and its maps in another key order, are fine.
+  assert.deepEqual(containerProblems(plain,cached({},{'cache/thumbnail.png':step}),pin.format),[]);
+  const maps=zipSync({'document.json':strToU8(JSON.stringify({...doc,body_offsets:{a:1,b:2}})),'container.json':strToU8('{}'),['blobs/'+sha(step)+'.step']:step});
+  const swapped=JSON.stringify({...doc,body_offsets:{b:2,a:1},name:'x',format:'solidcraft/'+pin.format});
+  const bin=strToU8('bodies');
+  const make=text=>zipSync({'document.json':strToU8(text),'container.json':strToU8('{}'),['blobs/'+sha(step)+'.step']:step,'cache/bodies.bin':bin,
+    'cache/model.json':strToU8(JSON.stringify({format:'solidcraft-model-cache/10',evaluation:'x/wasm32-unknown',document:sha(strToU8(text)),payload:sha(bin)}))});
+  assert.deepEqual(containerProblems(maps,make(swapped),pin.format),[]);
+  assert.notDeepEqual(containerProblems(maps,make(swapped.replace('"b":2','"b":3')),pin.format),[]);
   assert.notDeepEqual(containerProblems(plain,cached({features:[]}),pin.format),[]);
   assert.notDeepEqual(containerProblems(plain,cached({},{'blobs/other.step':step}),pin.format),[]);
   assert.notDeepEqual(containerProblems(plain,cached({},{'cache/../x.json':step}),pin.format),[]);
