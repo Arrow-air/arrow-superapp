@@ -68,7 +68,7 @@ const pick = async (id: string) => {
 const current = computed<Person | null>(() => sel.value ?? list.value[0]?.p ?? null);
 const excerpt = (p: Person) => {
   if (p.profile?.story) return p.profile.story;
-  if (p.profile?.wants_to_build) return `Wants to build: ${p.profile.wants_to_build}`;
+  if (p.profile?.wants_to_build) return `Goal: ${p.profile.wants_to_build}`;
   return teamAdded(p) ? `Added by ${teamName(p.added_by) || 'the team'}: ${p.source ?? ''}` : '';
 };
 const since = (p: Person) => {

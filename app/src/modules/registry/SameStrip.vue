@@ -10,8 +10,8 @@ import { linkPerson, type Match } from '../../lib/registry';
 // the record holds, resolved to an account or not. Link them folds the account
 // into the team's record (sa_link_person), which the database refuses when the
 // record holds a GitHub or Discord account the account doesn't sign in with;
-// the card then says why. Different people keeps them apart. Above the People
-// list, and on the record's own page.
+// the card then says why. Different people keeps them apart. On the record's own
+// page and pane; the People list has a line that opens it.
 const props = defineProps<{ matches: Match[]; personName?: string }>();
 const emit = defineEmits<{ settled: [] }>();
 
@@ -79,7 +79,8 @@ async function settle(m: Match, same: boolean) {
 </template>
 
 <style scoped>
-.same { display: grid; gap: 8px; margin-top: 14px; }
+/* By its own width: it sits in a person's page and the side pane. */
+.same { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 14px; }
 .match { align-items: flex-start; }
 .ev { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: var(--text-sm); }
 .ev th, .ev td { padding: 3px 8px 3px 0; text-align: left; vertical-align: top; overflow-wrap: break-word; }
@@ -91,9 +92,11 @@ async function settle(m: Match, same: boolean) {
 .btns { display: flex; gap: 6px; flex: none; }
 .done { margin: 0; color: var(--jade-11); font-size: var(--text-base); }
 .err { margin: 0; }
-@media (max-width: 767px) {
+@container (max-width: 720px) {
   .match { flex-wrap: wrap; }
   .match .grow { flex-basis: 100%; }
+}
+@container (max-width: 400px) {
   /* Phones: each line of evidence stacks, the account's side then the record's. */
   .ev thead { display: none; }
   .ev tr { display: block; padding: 4px 0; border-top: 1px solid var(--border-soft); }
