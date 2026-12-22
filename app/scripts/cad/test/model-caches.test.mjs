@@ -141,7 +141,8 @@ async function native(args,{caches,bodies=20,object,wasm=h('e')}){
   const run=runInNewContext(code+`;(async(method,args)=>{let app={},result;switch(method){${body}}return result;})`,
     {crypto:webcrypto,fetch,AbortSignal,Blob,TextEncoder,TextDecoder,window,frame,setTimeout:(f)=>setTimeout(f,1),
       context:undefined,sectionList:x=>x,inView:x=>x,aircraftViews:new Map(),projectionOff:async()=>true});
-  return {result:await run('native',args),opened,window};
+  try { return {result:await run('native',args),opened,window}; }
+  catch(e){ e.opened=opened; throw e; }
 }
 test('a native section opens from its cache, or says "No model cache." before anything changes',async()=>{
   const bytes=new Uint8Array(4096).fill(3);
@@ -157,9 +158,9 @@ test('a native section opens from its cache, or says "No model cache." before an
     [{section:'sensors',cached:h('5')},{caches,object:new Uint8Array(4096)}],
   ];
   for(const [args,options] of refusals){
-    let opened;
-    await assert.rejects(native(args,options).catch(e=>{throw e;}),/No model cache/);
-    void opened;
+    const error=await native(args,options).then(()=>null,e=>e);
+    assert.match(error?.message,/No model cache/);
+    assert.deepEqual(error.opened,[],'the frame was left alone');
   }
   // Opened, but not as made (another body count): the app falls back too.
   await assert.rejects(native({section:'sensors',cached:h('5')},{caches,object:bytes,bodies:19}),/No model cache/);

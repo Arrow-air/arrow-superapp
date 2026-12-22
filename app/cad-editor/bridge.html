@@ -885,6 +885,9 @@ if (parent !== window && top === parent) {
             // The stock workspace has File > Download design. Embedded mode
             // does not; exporting the entire assembly as text can exhaust WASM.
             const filename=whole?'Caribou-PT15-Work':'Caribou-PT15-'+args.section;
+            // Whatever SolidCraft the frame holds now (the app's, or one a failed cached open left) is not
+            // the one this load starts.
+            const shown=frame.contentWindow?.solidcraft;
             frame.src='/?webgl&open=/'+filename+'.sc';
             // A cached section opens in seconds; one that doesn't is given up early for the plain file.
             const until=Date.now()+(cache?120000:300000);
@@ -893,7 +896,7 @@ if (parent !== window && top === parent) {
               while(Date.now()<until){
                 await new Promise(resolve=>setTimeout(resolve,350));
                 const current=frame.contentWindow.solidcraft;
-                if(!current || current===previous)continue;
+                if(!current || current===previous || current===shown)continue;
                 if(next!==current){
                   next=current;
                   await next.execute('view.graphics_preset',{preset:'performance'});
