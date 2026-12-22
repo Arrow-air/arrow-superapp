@@ -196,9 +196,10 @@ async function runningEngine(){
   return wasm[0].sha256;
 }
 // The whole cache attempt (build check, download, SHA-256) gets this long, and gives up as soon as the
-// download's own pace says it won't make it: on a slow link the plain file (a fifth of the bytes) comes
-// next with today's budget, never a cache that was still arriving.
-const CACHE_BUDGET_MS=20000;
+// download's own pace says it won't make it. 90 s is what the plain file costs beyond its own download
+// (its import, ~90 s on 0.68.0): a cache that arrives within it is faster, and SolidCraft adopts it in
+// seconds. Below ~1.7 Mbit/s the pace check gives up after 3 s and the plain file follows.
+const CACHE_BUDGET_MS=90000;
 // The verified cached file, or an error: never a file another build wrote or the store changed.
 async function cachedFile(entry){
   const started=performance.now(), stop=new AbortController();

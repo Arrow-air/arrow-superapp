@@ -57,10 +57,10 @@ const response=(bytes,{status=200,length=bytes.byteLength,extra=0}={})=>({
   blob:async()=>new Blob([bytes]),json:async()=>JSON.parse(new TextDecoder().decode(bytes)),
 });
 const hang=(_,signal)=>new Promise((_,fail)=>signal?.addEventListener('abort',()=>fail(Error('aborted'))));
-function bridgeCode(caches,budget=20000){
+function bridgeCode(caches,budget=90000){
   return bridge.slice(bridge.indexOf('const objects ='),bridge.indexOf('let port;'))
     .replace(/^const modelCaches=\{.*\};$/m,'const modelCaches='+JSON.stringify(caches)+';')
-    .replace('const CACHE_BUDGET_MS=20000;','const CACHE_BUDGET_MS='+budget+';');
+    .replace('const CACHE_BUDGET_MS=90000;','const CACHE_BUDGET_MS='+budget+';');
 }
 function fakeFetch({wasm=h('e'),store,plain=new Uint8Array([1,2,3])}){
   const urls=[];
