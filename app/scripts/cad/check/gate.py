@@ -17,6 +17,9 @@ The two rebuilds must agree on: exit status; which timeline features fail or rol
 number of bodies; and per body, matched by name (then by order among equal names): closed, faces,
 edges, vertices, face types, volume, area and mass (relative 1e-7 plus absolute 1e-6), centre of
 mass and bounding box (1e-5 mm). Changed warning text is reported but does not fail the gate.
+A one-release waiver (WAIVERS) lets a difference Thomas accepted for one upgrade through: one
+measure of the bodies it names in one design, for one pair of releases, at the values observed.
+Waived differences are listed under "Waived" in the summary, never dropped silently.
 Standard library only, like verify.py.
 """
 import argparse
@@ -56,6 +59,29 @@ EXACT = ("closed", "faces", "edges", "vertices", "face_types")
 MEASURES = ("volume_mm3", "area_mm2", "mass_g")
 # Both releases get the same worker count, so parallel sums add up in a comparable order.
 CLI_ENV = {"RAYON_NUM_THREADS": "4", "PATH": "/usr/bin:/bin"}
+
+# One-release waivers: a difference Thomas accepted for one upgrade (~/projects/arrow-cad
+# docs/upgrade.md, "When something fails"). A waiver excuses one measure of the bodies it names,
+# in one design, only for its exact pair of releases, and only when the old and the new value are
+# each the one observed, by the gate's own tolerance (RELATIVE plus ABSOLUTE): about 0.002 mm²
+# around each value below, against an accepted change of 0.026 mm². Every other check on those
+# bodies, and every other body and design, must still match. A waiver can't match any other pair
+# of releases, so delete it once its release is live.
+_RJX_SEAT = "ST-LG-011-RJX_Seat_40_20deg [ST-LG-011-RJX_Seat_40_20deg_PH_S14]"
+WAIVERS = (
+    {
+        # d-c2ea6 (Thomas, 2026-12-22): SolidCraft 0.69's STEP import fixes for edge tolerances and
+        # spline trims change this seat's area by 1.3 ppm, the same on all six copies. Faces, edges,
+        # volume, mass, centre of mass and bounds match.
+        "decision": "d-c2ea6",
+        "old": "0.68.0", "new": "0.69.1",
+        "project": "caribou", "path": "pt1.5/cad/solidcraft/landing-gear.json",
+        "measure": "area_mm2", "values": (20485.127219217622, 20485.101328304398),
+        "bodies": frozenset([_RJX_SEAT] + [
+            f"{_RJX_SEAT} (07_Landing_gear:1/ST-LG-011-RJX_Seat_40_20deg (x6)/ST-LG-011-RJX_Seat_40_20deg [{place}])"
+            for place in ("LG_Seat_Mid_R", "LG_Seat_Corner_RB", "LG_Seat_Corner_LF", "LG_Seat_Mid_L", "LG_Seat_Corner_LB")]),
+    },
+)
 
 
 # ---- comparing two reports (pure functions; test_gate.py) ----
@@ -121,10 +147,33 @@ def pair_bodies(old, new):
     return pairs
 
 
-def compare_body(a, b):
+def waivers_for(old_version, new_version, project, path):
+    """The WAIVERS for one design and one pair of releases: all four must match exactly."""
+    return [w for w in WAIVERS if (w["old"], w["new"], w["project"], w["path"]) == (old_version, new_version, project, path)]
+
+
+def accepts(waiver, key, a, b):
+    """Whether a waiver covers this change of one measure: its measure, one of its bodies, and old and
+    new values that are each the one it observed, within the gate's own tolerance."""
+    old_value, new_value = waiver["values"]
+    return (key == waiver["measure"] and a.get("name") == b.get("name") and a.get("name") in waiver["bodies"]
+            and is_number(a.get(key)) and is_number(b.get(key))
+            and close(a[key], old_value, RELATIVE, ABSOLUTE) and close(b[key], new_value, RELATIVE, ABSOLUTE))
+
+
+def compare_body(a, b, waivers=(), waived=None):
+    """A body's differences. A change that one of waivers accepts goes to waived instead; without a
+    waived list to report it in, it stays a difference."""
     problems = [f"{key} {show(a.get(key))} → {show(b.get(key))}" for key in EXACT if a.get(key) != b.get(key)]
-    problems += [f"{key} {show(a.get(key))} → {show(b.get(key))}"
-                 for key in MEASURES if not close(a.get(key), b.get(key), RELATIVE, ABSOLUTE)]
+    for key in MEASURES:
+        if close(a.get(key), b.get(key), RELATIVE, ABSOLUTE):
+            continue
+        change = f"{key} {show(a.get(key))} → {show(b.get(key))}"
+        waiver = next((w for w in waivers if accepts(w, key, a, b)), None)
+        if waiver is None or waived is None:
+            problems.append(change)
+        else:
+            waived.append(f"{change}, waived ({waiver['decision']})")
     if not points_close(a.get("center_of_mass"), b.get("center_of_mass")):
         problems.append(f"center_of_mass {a.get('center_of_mass')} → {b.get('center_of_mass')}")
     box_a, box_b = a.get("bbox") or {}, b.get("bbox") or {}
@@ -134,11 +183,15 @@ def compare_body(a, b):
     return problems
 
 
-def compare(old, new):
+def compare(old, new, waivers=(), waived=None):
     """Differences between two rebuilds of one design, as (failures, notes).
 
     old and new are {"exit": status or "timeout", "report": the CLI's --json-out data or None}.
+    waivers are this design's entries for this pair of releases (waivers_for); a difference one of
+    them accepts is appended to the list waived instead of failing, so waived is required with them.
     """
+    if waivers and waived is None:
+        raise ValueError("compare: waivers need a waived list to report into")
     failures, notes = [], []
     timed_out = [name for name, run in (("old", old), ("new", new)) if run["exit"] == "timeout"]
     if timed_out:
@@ -158,8 +211,12 @@ def compare(old, new):
     for label, body_a, body_b in pair_bodies(a.get("bodies") or [], b.get("bodies") or []):
         if body_a is None or body_b is None:
             differing.append(f'body "{label}" only in the {"old" if body_b is None else "new"} release')
-        elif problems := compare_body(body_a, body_b):
+            continue
+        accepted = []
+        if problems := compare_body(body_a, body_b, waivers, accepted):
             differing.append(f'body "{label}": ' + "; ".join(problems))
+        if waived is not None:
+            waived += [f'body "{label}": {change}' for change in accepted]
     failures += differing[:20]
     if len(differing) > 20:
         failures.append(f"… and {len(differing) - 20} more bodies differ")
@@ -176,14 +233,19 @@ def summary(results, old_version, new_version, skipped=()):
     for r in results:
         bodies = r["bodies"][0] if r["bodies"][0] == r["bodies"][1] else f"{r['bodies'][0]} → {r['bodies'][1]}"
         volume = f"{show(r['volume'][0])} → {show(r['volume'][1])}"
-        verdict = "**different**" if r["failures"] else "identical"
+        verdict = "**different**" if r["failures"] else "identical apart from waived" if r.get("waived") else "identical"
         lines.append(f"| {r['project']} `{r['path']}` | {bodies} | {volume} | {verdict} |")
     lines.append("")
     if different:
         lines.append(f"{len(different)} of {len(results)} designs rebuilt differently:")
         lines += [f"- {r['project']} `{r['path']}`: {failure}" for r in different for failure in r["failures"]]
+    elif any(r.get("waived") for r in results):
+        lines.append(f"All {len(results)} designs rebuilt identically apart from the waived differences below.")
     else:
         lines.append(f"All {len(results)} designs rebuilt identically.")
+    waived = [f"- {r['project']} `{r['path']}`: {item}" for r in results for item in r.get("waived") or []]
+    if waived:
+        lines += ["", "Waived (accepted for this pair of releases):", *waived]
     notes = [f"- {r['project']} `{r['path']}`: {note}" for r in results for note in r["notes"]]
     if notes:
         lines += ["", "Notes (not failures):", *notes[:40]]
@@ -338,10 +400,13 @@ def run_compare(args):
             source = prepare(raw, design, work / "objects", folder)
             started = time.monotonic()
             runs = {name: rebuild(clis[name], source, folder / name, args.timeout) for name in ("old", "new")}
-            failures, notes = compare(runs["old"], runs["new"])
+            waived = []
+            failures, notes = compare(runs["old"], runs["new"],
+                                      waivers_for(old_pin["version"], new_pin["version"], project, path), waived)
             counts = [(r["report"] or {}).get("body_count") for r in runs.values()]
             volumes = [((r["report"] or {}).get("total") or {}).get("volume_mm3") for r in runs.values()]
-            results.append(dict(project=project, path=path, bodies=counts, volume=volumes, failures=failures, notes=notes))
+            results.append(dict(project=project, path=path, bodies=counts, volume=volumes, failures=failures,
+                                notes=notes, waived=waived))
             print(f"{project} {path}: {'different' if failures else 'identical'} ({time.monotonic() - started:.0f} s)", flush=True)
         verify.ensure(results, "None of the published JSON files is a SolidCraft design.")
 
