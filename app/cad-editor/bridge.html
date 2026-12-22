@@ -186,34 +186,59 @@ function cacheEntry(section,source){
   return entry?.section===section ? entry : undefined;
 }
 // This editor's engine: the one .wasm its build.json lists (stage/transfer.mjs serves only that file).
-let engine;
-function runningEngine(){
-  engine??=fetch('/build.json',{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(15000)})
-    .then(r=>r.ok?r.json():Promise.reject(Error('No build info.')))
-    .then(b=>{
-      const wasm=(Array.isArray(b?.files)?b.files:[]).filter(f=>/_bg\.wasm$/.test(f?.file));
-      if(wasm.length!==1 || !/^[0-9a-f]{64}$/.test(wasm[0].sha256))throw Error('No engine digest.');
-      return wasm[0].sha256;
-    }).catch(e=>{engine=undefined;throw e;});
-  return engine;
+// Read for each open, never remembered: a long-lived page may outlive a deploy.
+async function runningEngine(){
+  const r=await fetch('/build.json',{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(5000)});
+  if(!r.ok)throw Error('No build info.');
+  const b=await r.json();
+  const wasm=(Array.isArray(b?.files)?b.files:[]).filter(f=>/_bg\.wasm$/.test(f?.file));
+  if(wasm.length!==1 || !/^[0-9a-f]{64}$/.test(wasm[0].sha256))throw Error('No engine digest.');
+  return wasm[0].sha256;
 }
+// The whole cache attempt (build check, download, SHA-256) gets this long, and gives up as soon as the
+// download's own pace says it won't make it: on a slow link the plain file (a fifth of the bytes) comes
+// next with today's budget, never a cache that was still arriving.
+const CACHE_BUDGET_MS=20000;
 // The verified cached file, or an error: never a file another build wrote or the store changed.
 async function cachedFile(entry){
-  if(!entry || !/^[0-9a-f]{64}$/.test(modelCaches.engine) || await runningEngine()!==modelCaches.engine)
-    throw Error('No model cache for this editor.');
-  const response=await fetch(cacheStore+entry.cache,{credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',
-    signal:AbortSignal.timeout(180000)});
-  if(!response.ok || Number(response.headers.get('Content-Length'))!==entry.bytes)throw Error('Model cache unavailable.');
-  const bytes=await response.arrayBuffer();
-  if(bytes.byteLength!==entry.bytes || hex(await crypto.subtle.digest('SHA-256',bytes))!==entry.cache)
-    throw Error('Wrong model cache.');
-  return new Blob([bytes],{type:'application/octet-stream'});
+  const started=performance.now(), stop=new AbortController();
+  const timer=setTimeout(()=>stop.abort(),CACHE_BUDGET_MS);
+  try{
+    if(!entry || !/^[0-9a-f]{64}$/.test(modelCaches.engine) || await runningEngine()!==modelCaches.engine)
+      throw Error('No model cache for this editor.');
+    const response=await fetch(cacheStore+entry.cache,{credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:stop.signal});
+    if(!response.ok || Number(response.headers.get('Content-Length'))!==entry.bytes || !response.body)
+      throw Error('Model cache unavailable.');
+    const bytes=new Uint8Array(entry.bytes), reader=response.body.getReader();
+    for(let got=0;;){
+      const {done,value}=await reader.read();
+      if(done){ if(got!==entry.bytes)throw Error('Model cache unavailable.'); break; }
+      if(got+value.byteLength>entry.bytes)throw Error('Wrong model cache.');
+      bytes.set(value,got);
+      got+=value.byteLength;
+      const spent=performance.now()-started;
+      if(got<entry.bytes && spent>3000 && spent*entry.bytes/got>CACHE_BUDGET_MS)throw Error('Model cache too slow here.');
+    }
+    if(hex(await crypto.subtle.digest('SHA-256',bytes))!==entry.cache)throw Error('Wrong model cache.');
+    return new Blob([bytes],{type:'application/octet-stream'});
+  }finally{
+    clearTimeout(timer);
+    stop.abort();
+  }
 }
 // How the open airframe came in: 'cache' (its model cache), 'import' (rebuilt as before) or ''.
 let airframeFrom='';
+// When the airframe's file comes through the bridge (a listed cache): settles once SolidCraft has it,
+// so the airframe's own wait starts from there, as it does today when SolidCraft fetches the file itself.
+let airframeArrived;
 async function readyAirframe(app,progress,cached){
   const expected=['01_Frame','06_Mounts_and_guides','07_Landing_gear'];
   progress('Opening editable airframe…');
+  if(airframeArrived){
+    let timer;
+    await Promise.race([airframeArrived,new Promise(resolve=>{timer=setTimeout(resolve,CACHE_BUDGET_MS+200000);})]);
+    clearTimeout(timer);
+  }
   const until=Date.now()+45000;
   do {
     const state=await app.inspect({timeline:'summary',bodies:'names'});
@@ -435,15 +460,20 @@ if (parent !== window && top === parent) {
   // The airframe's model cache when there is one for this engine; on any problem with it, the
   // plain airframe this editor serves, in the same load (stage/transfer.mjs asks for the file).
   const airframeCache=cached ? cacheEntry('airframe',cached) : undefined;
-  if(airframeCache)window.takeArrowFile=()=>{
-    delete window.takeArrowFile;
-    return cachedFile(airframeCache).then(file=>{airframeFrom='cache';return file;},async()=>{
-      const response=await fetch(plain,{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(60000)});
-      if(!response.ok)throw Error('Airframe unavailable.');
-      airframeFrom='import';
-      return response.blob();
-    });
-  };
+  let arrived;
+  if(airframeCache){
+    airframeArrived=new Promise(resolve=>{arrived=resolve;});
+    window.takeArrowFile=()=>{
+      delete window.takeArrowFile;
+      return cachedFile(airframeCache).then(file=>{airframeFrom='cache';return file;},async()=>{
+        // Today's file, with no limit of its own (SolidCraft's fetch had none).
+        const response=await fetch(plain,{credentials:'omit',redirect:'error'});
+        if(!response.ok)throw Error('Airframe unavailable.');
+        airframeFrom='import';
+        return response.blob();
+      }).finally(()=>arrived());
+    };
+  }
   else if(cached)airframeFrom='import';
   const url = airframeCache ? '/Caribou-PT15-Airframe.sc' : cached ? plain
     : packaged ? '/cad-preview/' + draft + '.sc' : '';

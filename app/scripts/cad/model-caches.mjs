@@ -10,7 +10,9 @@
 // JSON (details-*.json src). The host names those hashes, never a URL. No Node imports: the app
 // reads this too.
 
-export const MAX_CACHE_BYTES = 192 * 1024 * 1024; // SolidCraft opens designs up to 256 MiB
+// The public bucket's object limit (sa-cad-pt15-public-v1, 32 MiB once raised for these; SolidCraft
+// itself opens designs up to 256 MiB). A cache over it can't be published, so it isn't listed.
+export const MAX_CACHE_BYTES = 32 * 1024 * 1024;
 const SHA256 = /^[0-9a-f]{64}$/;
 // What a cache can stand for: the three-section airframe or one native section (releases.ts).
 export const CACHE_SECTIONS = ['airframe', 'propulsion', 'power', 'avionics', 'sensors', 'harness', 'fasteners'];

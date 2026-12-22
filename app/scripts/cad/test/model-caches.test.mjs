@@ -49,20 +49,35 @@ test('solidcraft-pin.mjs --check fails when the list or the bridge line is stale
   assert(staleFiles(pin,reader,{...sample,solidcraft:'0.67.1'}).some(s=>s.file==='scripts/cad/model-caches.json'));
 });
 
-// The bridge's own functions, with a list of one airframe cache and fakes for the network.
-function bridgeWith(caches,{wasm=h('e'),object}={}){
-  const code=bridge.slice(bridge.indexOf('const objects ='),bridge.indexOf('let port;'))
-    .replace(/^const modelCaches=\{.*\};$/m,'const modelCaches='+JSON.stringify(caches)+';');
+// The bridge's own code, with a given list and fakes for the network. `store(url, signal)` answers the
+// public store: a Response-like object, a thrown error, or a promise that settles only on abort.
+const response=(bytes,{status=200,length=bytes.byteLength,extra=0}={})=>({
+  ok:status>=200&&status<300,status,headers:{get:k=>/content-length/i.test(k)?String(length):null},
+  body:{getReader(){let sent=false;return {read:async()=>sent?{done:true}:(sent=true,{done:false,value:extra?new Uint8Array(bytes.byteLength+extra):bytes})};}},
+  blob:async()=>new Blob([bytes]),json:async()=>JSON.parse(new TextDecoder().decode(bytes)),
+});
+const hang=(_,signal)=>new Promise((_,fail)=>signal?.addEventListener('abort',()=>fail(Error('aborted'))));
+function bridgeCode(caches,budget=20000){
+  return bridge.slice(bridge.indexOf('const objects ='),bridge.indexOf('let port;'))
+    .replace(/^const modelCaches=\{.*\};$/m,'const modelCaches='+JSON.stringify(caches)+';')
+    .replace('const CACHE_BUDGET_MS=20000;','const CACHE_BUDGET_MS='+budget+';');
+}
+function fakeFetch({wasm=h('e'),store,plain=new Uint8Array([1,2,3])}){
   const urls=[];
-  const fetch=async(url,options)=>{
+  const fetch=async(url,options={})=>{
     urls.push(url);
-    if(url==='/build.json')return {ok:true,json:async()=>({files:[{file:'x.js',sha256:h('1')},{file:'solidcraft-web-1_bg.wasm',sha256:wasm}]})};
+    if(url==='/build.json')return response(new TextEncoder().encode(JSON.stringify({files:[{file:'x.js',sha256:h('1')},{file:'solidcraft-web-1_bg.wasm',sha256:wasm}]})));
+    if(url.startsWith('/airframe/'))return response(plain);
     assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');
-    const bytes=object??new Uint8Array(0);
-    return {ok:true,headers:{get:()=>String(bytes.byteLength)},arrayBuffer:async()=>bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength)};
+    return store(url,options.signal);
   };
-  const scope=runInNewContext(code+';({cacheEntry,cachedFile,runningEngine})',{crypto:webcrypto,fetch,AbortSignal,Blob,TextEncoder,TextDecoder,setTimeout});
-  return {...scope,urls};
+  return {fetch,urls};
+}
+const sandbox=extra=>({crypto:webcrypto,AbortSignal,AbortController,Blob,TextEncoder,TextDecoder,setTimeout,clearTimeout,performance,...extra});
+function bridgeWith(caches,{wasm=h('e'),object,store,budget}={}){
+  const net=fakeFetch({wasm,store:store??(()=>response(object??new Uint8Array(0)))});
+  const scope=runInNewContext(bridgeCode(caches,budget)+';({cacheEntry,cachedFile,runningEngine})',sandbox({fetch:net.fetch}));
+  return {...scope,urls:net.urls};
 }
 test('the bridge opens a cache only from the store, with its size and SHA-256, for its own engine',async()=>{
   const bytes=new Uint8Array(4096).fill(7);
@@ -71,6 +86,9 @@ test('the bridge opens a cache only from the store, with its size and SHA-256, f
   const it=b.cacheEntry('airframe',h('a'));
   assert.equal((await b.cachedFile(it)).size,4096);
   assert.deepEqual(b.urls,['/build.json','https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-public-v1/sha256/'+sha(bytes)]);
+  // The engine is read again for each open (a page can outlive a deploy).
+  await b.cachedFile(it);
+  assert.equal(b.urls.filter(u=>u==='/build.json').length,2);
   assert.equal(b.cacheEntry('power',h('a')),undefined);
   assert.equal(b.cacheEntry('airframe','__proto__'),undefined);
   assert.equal(b.cacheEntry('airframe',{}),undefined);
@@ -78,45 +96,91 @@ test('the bridge opens a cache only from the store, with its size and SHA-256, f
   b=bridgeWith(good,{object:bytes,wasm:h('f')});
   await assert.rejects(b.cachedFile(it),/No model cache/);
   assert.deepEqual(b.urls,['/build.json']);
-  // Changed or short bytes in the store.
-  b=bridgeWith(good,{object:new Uint8Array(4096).fill(8)});
-  await assert.rejects(b.cachedFile(b.cacheEntry('airframe',h('a'))),/Wrong model cache/);
-  b=bridgeWith(good,{object:new Uint8Array(100)});
-  await assert.rejects(b.cachedFile(b.cacheEntry('airframe',h('a'))),/unavailable/);
   // An empty list never opens anything.
   b=bridgeWith({engine:'',caches:{}});
   await assert.rejects(b.cachedFile(undefined),/No model cache/);
 });
 
-// The bridge's first load: which file the editor frame opens for an airframe.
-function firstLoad(caches,release){
-  const code=bridge.slice(bridge.indexOf('const objects ='),bridge.indexOf('let port;'))
-    .replace(/^const modelCaches=\{.*\};$/m,'const modelCaches='+JSON.stringify(caches)+';');
-  const load=bridge.slice(bridge.indexOf('  let cached=!part'),bridge.indexOf('  frame.src = '));
-  const window={};
-  const fetches=[];
-  const fetch=async url=>{fetches.push(url);if(url==='/build.json')throw Error('offline');return {ok:true,blob:async()=>new Blob(['plain'])};};
-  const out=runInNewContext(code+';const part=null,packaged=false,draft="";'+load+';({url,cached,from:()=>airframeFrom})',
-    {crypto:webcrypto,fetch,AbortSignal,Blob,TextEncoder,TextDecoder,window,release});
-  return {...out,window,fetches};
+// What the store can do in production's first state (no object yet: it answers 400), and every other way
+// a cache can fail. Each must leave the airframe to its plain file, in the same load.
+const failures=bytes=>[
+  ['the store answers 400 (no such object)',()=>response(new Uint8Array(0),{status:400})],
+  ['the store answers 404',()=>response(new Uint8Array(0),{status:404})],
+  ['the fetch fails',()=>{throw TypeError('Failed to fetch');}],
+  ['the store never answers (timeout)',hang],
+  ['a wrong length is announced',()=>response(bytes,{length:bytes.byteLength-1})],
+  ['more bytes than announced',()=>response(bytes,{extra:10})],
+  ['the bytes are changed',()=>response(new Uint8Array(bytes.byteLength).fill(9))],
+];
+
+// The bridge's first load, run as the page runs it for ?airframe=<hash>: which file the editor frame
+// opens, and what SolidCraft gets when it fetches it.
+function load(caches,release,options={}){
+  const block=bridge.slice(bridge.indexOf('  const params = new URLSearchParams(location.search);'),bridge.indexOf('  // Until SolidCraft runs'));
+  const window={}, frame={};
+  const net=fakeFetch(options);
+  const run=runInNewContext(bridgeCode(caches,options.budget)+';'+block+';({from:()=>airframeFrom,arrived:()=>airframeArrived})',
+    sandbox({fetch:net.fetch,window,frame,isSecureContext:true,location:{search:'?airframe='+release},encodeURIComponent,URLSearchParams}));
+  return {...run,window,frame,urls:net.urls};
 }
-test('the airframe opens from its cache when listed, else from the plain file, and a failed cache falls back in the same load',async()=>{
-  const release='170429d1f8744f9c8f1b77fab3201a5c2e60aeee2f8f9e554453ec052070e9b5';
-  let r=firstLoad({engine:'',caches:{}},release);
-  assert.equal(r.url,'/airframe/'+release+'/Caribou-PT15-Airframe.sc');
+const release='170429d1f8744f9c8f1b77fab3201a5c2e60aeee2f8f9e554453ec052070e9b5';
+test('?airframe= opens the plain airframe when nothing is listed, exactly as before',()=>{
+  const r=load({engine:'',caches:{}},release);
+  assert.equal(r.frame.src,'/?embed=editor&open='+encodeURIComponent('/airframe/'+release+'/Caribou-PT15-Airframe.sc'));
   assert.equal(r.window.takeArrowFile,undefined);
+  assert.equal(r.arrived(),undefined);
   assert.equal(r.from(),'import');
-  r=firstLoad({engine:h('e'),caches:{[release]:{section:'airframe',cache:h('c'),bytes:4096,bodies:126}}},release);
-  assert.equal(r.url,'/Caribou-PT15-Airframe.sc');
-  // No build info here, so no cache: the plain airframe this editor serves, verified by it.
+  // Not an airframe this editor knows: no file at all.
+  assert.equal(load({engine:h('e'),caches:{[h('9')]:{section:'airframe',cache:h('c'),bytes:4096,bodies:126}}},h('9')).frame.src,'/?embed=editor');
+});
+test('?airframe= with a listed cache: the cache when it checks out, else the plain file in the same load',async()=>{
+  const bytes=new Uint8Array(4096).fill(5);
+  const caches={engine:h('e'),caches:{[release]:{section:'airframe',cache:sha(bytes),bytes:4096,bodies:126}}};
+  let r=load(caches,release,{store:()=>response(bytes)});
+  assert.equal(r.frame.src,'/?embed=editor&open='+encodeURIComponent('/Caribou-PT15-Airframe.sc'));
   const file=await r.window.takeArrowFile();
-  assert.equal(await file.text(),'plain');
-  assert.deepEqual(r.fetches,['/build.json','/airframe/'+release+'/Caribou-PT15-Airframe.sc']);
+  assert.equal(file.size,4096);assert.equal(r.from(),'cache');
+  await r.arrived();
+  assert.equal(r.window.takeArrowFile,undefined,'taken once');
+  for(const [what,store] of failures(bytes)){
+    r=load(caches,release,{store,budget:300});
+    const plain=await r.window.takeArrowFile();
+    assert.deepEqual([...new Uint8Array(await plain.arrayBuffer())],[1,2,3],what);
+    assert.equal(r.from(),'import',what);
+    assert.equal(r.urls.at(-1),'/airframe/'+release+'/Caribou-PT15-Airframe.sc',what);
+    await r.arrived();
+  }
+  // Another build: the plain file, and the store is never asked.
+  r=load(caches,release,{wasm:h('f'),store:()=>assert.fail('the store was asked')});
+  assert.equal((await r.window.takeArrowFile()).size,3);
   assert.equal(r.from(),'import');
-  assert.equal(r.window.takeArrowFile,undefined);
-  // Not an airframe this editor knows: nothing at all.
-  r=firstLoad({engine:h('e'),caches:{[h('9')]:{section:'airframe',cache:h('c'),bytes:4096,bodies:126}}},h('9'));
-  assert.equal(r.url,'');
+});
+test('a slow cache gives way to the plain file early, not at the end of its budget',async()=>{
+  const bytes=new Uint8Array(4096).fill(5);
+  const caches={engine:h('e'),caches:{[release]:{section:'airframe',cache:sha(bytes),bytes:4096,bodies:126}}};
+  // The first 64 bytes arrive at once, then nothing more until aborted.
+  const slow=(_,signal)=>({ok:true,status:200,headers:{get:()=>'4096'},body:{getReader(){let n=0;return {read:()=>n++?
+    new Promise((_,fail)=>signal.addEventListener('abort',()=>fail(Error('aborted')))):Promise.resolve({done:false,value:bytes.subarray(0,64)})};}}});
+  const r=load(caches,release,{store:slow,budget:1500});
+  const started=Date.now();
+  assert.equal((await r.window.takeArrowFile()).size,3);
+  assert.ok(Date.now()-started<2200,'gave up within its budget');
+  assert.equal(r.from(),'import');
+});
+test('the airframe\'s 45 s wait starts once SolidCraft has the file, not when the host asks',async()=>{
+  let inspected=0;
+  const ready=runInNewContext(bridgeCode({engine:'',caches:{}})+';let arrive;airframeArrived=new Promise(r=>{arrive=r;});({readyAirframe,go:()=>arrive()})',
+    {setTimeout,clearTimeout});
+  const timeline=['01_Frame','06_Mounts_and_guides','07_Landing_gear'].map(name=>({name}));
+  const app={inspect:async()=>{inspected++;return {bodies:Array(126),timeline};},
+    execute:async c=>c==='view.fit'?{}:{documents:[{name:'Caribou-PT15-Airframe',document_id:'d',active:true}]},
+    request:async()=>({document_id:'d',revision:1})};
+  const done=ready.readyAirframe(app,()=>{},release);
+  await new Promise(r=>setTimeout(r,50));
+  assert.equal(inspected,0,'nothing is asked before the file arrives');
+  ready.go();
+  const r=await done;
+  assert.equal(r.location,'assembly');assert.ok(inspected>0);
 });
 
 // The 'native' request, run with a fake editor frame and SolidCraft.
@@ -134,12 +198,11 @@ async function native(args,{caches,bodies=20,object,wasm=h('e')}){
   const frame={contentWindow:{},set src(url){opened.push(url);this.contentWindow={solidcraft:solidcraft()};}};
   const window={};
   const fetch=async(url)=>{
-    if(url==='/build.json')return {ok:true,json:async()=>({files:[{file:'a_bg.wasm',sha256:wasm}]})};
-    const bytes=object;
-    return {ok:true,headers:{get:()=>String(bytes.byteLength)},arrayBuffer:async()=>bytes.buffer};
+    if(url==='/build.json')return response(new TextEncoder().encode(JSON.stringify({files:[{file:'a_bg.wasm',sha256:wasm}]})));
+    return response(object);
   };
   const run=runInNewContext(code+`;(async(method,args)=>{let app={},result;switch(method){${body}}return result;})`,
-    {crypto:webcrypto,fetch,AbortSignal,Blob,TextEncoder,TextDecoder,window,frame,setTimeout:(f)=>setTimeout(f,1),
+    {crypto:webcrypto,fetch,AbortSignal,AbortController,Blob,TextEncoder,TextDecoder,window,frame,setTimeout:(f,ms)=>setTimeout(f,ms>=1000?ms:1),clearTimeout,performance,
       context:undefined,sectionList:x=>x,inView:x=>x,aircraftViews:new Map(),projectionOff:async()=>true});
   try { return {result:await run('native',args),opened,window}; }
   catch(e){ e.opened=opened; throw e; }
@@ -214,4 +277,29 @@ test('a cached file holds exactly the plain design and blobs plus SolidCraft\'s 
   assert.notDeepEqual(containerProblems(plain,cached({},{'cache/../x.json':step}),pin.format),[]);
   assert.notDeepEqual(containerProblems(plain,cached({},{'scripts/x.js':step}),pin.format),[]);
   assert.notDeepEqual(containerProblems(plain,zipSync({'document.json':strToU8(JSON.stringify(doc)),['blobs/'+sha(step)+'.step']:step}),pin.format),[]);
+});
+
+test('the app asks for a native section\'s cache only when listed, and sends today\'s file on any refusal',async()=>{
+  const {openNative}=await import('../../../src/modules/cad/modelCaches.ts');
+  const text='{"name":"05_Sensors"}';
+  const source=sha(new TextEncoder().encode(text));
+  const listed={solidcraft:pin.version,image:pin.web.digest,engine:h('e'),caches:{[source]:{section:'sensors',cache:h('c'),bytes:4096,bodies:20}}};
+  const calls=[];
+  const file=new Blob(['plain']);
+  const request=refuse=>async(method,args)=>{calls.push(args);if(args.cached&&refuse)throw Error(refuse);return {location:'section',from:args.cached?'cache':undefined};};
+  // Listed: the cache first, then (refused, or an older bridge's error) today's file.
+  for(const refusal of ['No model cache.','Invalid aircraft file.']){
+    calls.length=0;
+    const r=await openNative(request(refusal),'sensors',text,async()=>file,undefined,listed);
+    assert.deepEqual(calls.map(c=>Object.keys(c).sort().join()),['cached,section','file,section']);
+    assert.equal(calls[1].file,file);assert.equal(r.from,undefined);
+  }
+  calls.length=0;
+  assert.equal((await openNative(request(''),'sensors',text,async()=>assert.fail('no file needed'),undefined,listed)).from,'cache');
+  // Not listed (another text, another section, or this checkout's list): straight to today's file.
+  for(const [section,body,list] of [['sensors','{"other":1}',listed],['power',text,listed],['sensors',text,undefined]]){
+    calls.length=0;
+    await openNative(request('No model cache.'),section,body,async()=>file,undefined,list);
+    assert.deepEqual(calls.map(c=>Object.keys(c).sort().join()),['file,section']);
+  }
 });

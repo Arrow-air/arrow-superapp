@@ -128,7 +128,6 @@ test('sync: Editor.Dockerfile and the editor bridge match the pin', () => {
 });
 
 test('sync: a new pin marks both files stale; rewriting changes only their pinned line', () => {
-  // A new pin: the two pinned lines, and the model caches (made for another build) are stale.
   // A new pin: the two pinned lines, and the model caches (made for another build) are stale; so is
   // bridge.html's copy of the list when it has any (the new pin starts with none).
   const stale = staleFiles(next, readApp);

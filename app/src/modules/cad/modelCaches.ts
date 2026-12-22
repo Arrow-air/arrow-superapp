@@ -4,7 +4,7 @@
 // anything else) when it can't, before anything changes. Then the section opens as it always has,
 // from the file this app makes.
 import list from '../../../scripts/cad/model-caches.json' with { type: 'json' };
-import { cacheFor } from '../../../scripts/cad/model-caches.mjs';
+import { cacheFor, type ModelCacheList } from '../../../scripts/cad/model-caches.mjs';
 import type { Request } from './editorEngine';
 
 async function sha256(text: string) {
@@ -13,16 +13,16 @@ async function sha256(text: string) {
 }
 
 /** The source hash to name when this exact section text has a cache, else ''. */
-export async function cachedSource(section: string, text: string): Promise<string> {
-  if (!globalThis.crypto?.subtle || !Object.keys(list.caches).length) return '';
+export async function cachedSource(section: string, text: string, caches: ModelCacheList = list): Promise<string> {
+  if (!globalThis.crypto?.subtle || !Object.keys(caches.caches).length) return '';
   const source = await sha256(text);
-  return cacheFor(list, section, source) ? source : '';
+  return cacheFor(caches, section, source) ? source : '';
 }
 
 /** Open a native section: from its cache if the editor can, otherwise from `file()` as before. */
 export async function openNative(request: Request, section: string, text: string, file: () => Promise<Blob>,
-  onLoading?: (text: string) => void) {
-  const cached = await cachedSource(section, text);
+  onLoading?: (text: string) => void, caches: ModelCacheList = list) {
+  const cached = await cachedSource(section, text, caches);
   if (cached) {
     try { return await request('native', { section, cached }, onLoading); }
     catch { /* No usable cache in this editor: the plain file below. */ }

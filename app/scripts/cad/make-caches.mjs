@@ -15,7 +15,7 @@
 //            runs solidcraft-pin.mjs --write (bridge.html's copy).
 //
 // For each source (the airframe, when Caribou's three airframe sections are a release's; each native
-// section whose record is in a listed release) it builds the plain file exactly as the editor gets it
+// section; aircraftPackage refuses one whose record is in no listed release, as the editor would) it builds the plain file exactly as the editor gets it
 // today, opens it in headless Chrome with this web build and lets it rebuild (the import path), opens it
 // again and saves it with its model cache, and then opens that cached file in a fresh profile. The cache
 // is kept only if the cached open adopted the model (no rebuild) and every body matches the import
@@ -201,7 +201,7 @@ function serve(runtime, files, uploads) {
     const path = decodeURIComponent(req.url.split('?')[0]);
     if (req.method === 'PUT' && /^\/upload\/[A-Za-z0-9-]+$/.test(path)) {
       const chunks = []; let size = 0;
-      req.on('data', c => { size += c.length; if (size > MAX_CACHE_BYTES) req.destroy(); else chunks.push(c); });
+      req.on('data', c => { size += c.length; if (size > 256 << 20) req.destroy(); else chunks.push(c); });
       req.on('end', () => { uploads.set(path.slice(8), Buffer.concat(chunks)); res.writeHead(204); res.end(); });
       return;
     }
@@ -267,14 +267,15 @@ async function open(chrome, origin, file, bodies, mode) {
 async function make(chrome, origin, item, uploads) {
   const run = await open(chrome, origin, item.name, item.bodies, 'app');
   try {
-    const saved = await run.page.evaluate(async name => {
+    const saved = await Promise.race([new Promise((_, fail) => setTimeout(() => fail(Error('saving with the cache took too long')), OPEN_MS).unref()),
+      run.page.evaluate(async name => {
       const s = window.solidcraft;
       const result = await s.execute('file.save_as', { path: '/opfs/' + name + '.sc' });
       const root = await navigator.storage.getDirectory();
       const file = await (await root.getFileHandle(name + '.sc')).getFile();
       const put = await fetch('/upload/' + name, { method: 'PUT', body: file });
       return { result, bytes: file.size, ok: put.ok };
-    }, item.name);
+    }, item.name)]);
     if (!saved.ok || !uploads.has(item.name)) throw Error('could not read the saved file back');
     return { ms: run.ms, bytes: uploads.get(item.name) };
   } finally { await run.context.close(); }
@@ -292,7 +293,7 @@ async function main() {
   const server = await serve(o.runtime, files, uploads);
   const origin = `http://127.0.0.1:${server.address().port}`;
   const pw = createRequire(new URL('package.json', APP))('playwright-core');
-  const chrome = await pw.chromium.launch({ channel: 'chrome', headless: true });
+  let chrome;
   const report = { solidcraft: runtime.version, image: o.image, engine: runtime.engine, caribou: commit, results: [] };
   const caches = {};
   try {
@@ -300,6 +301,9 @@ async function main() {
       const row = { section: item.section, source: item.source };
       report.results.push(row);
       try {
+        // A fresh browser for each source: one that crashes or hangs takes nothing else with it.
+        await chrome?.close().catch(() => {});
+        chrome = await pw.chromium.launch({ channel: 'chrome', headless: true });
         const plain = await item.plain();
         row.plainBytes = plain.length;
         files.set(item.name, plain);
@@ -331,10 +335,11 @@ async function main() {
         // also shows SolidCraft adopted it (it rebuilds silently on any key mismatch, correct but no
         // faster). A design that already opens in seconds (the native sections, from their records)
         // gains a few seconds for twice the download, so it stays as it is.
-        if (after.ms > before.ms / 2 || before.ms - after.ms < WORTH_MS) {
+        if (after.ms > before.ms / 2 || before.ms - after.ms < WORTH_MS || made.bytes.length > MAX_CACHE_BYTES) {
           row.listed = false;
           row.ok = true;
-          row.note = `not listed: opens in ${(after.ms / 1000).toFixed(1)} s cached against ${(before.ms / 1000).toFixed(1)} s, for ${(made.bytes.length / plain.length).toFixed(1)}× the bytes`;
+          row.note = made.bytes.length > MAX_CACHE_BYTES ? `not listed: ${made.bytes.length} bytes, over the public store's ${MAX_CACHE_BYTES} per object`
+            : `not listed: opens in ${(after.ms / 1000).toFixed(1)} s cached against ${(before.ms / 1000).toFixed(1)} s, for ${(made.bytes.length / plain.length).toFixed(1)}× the bytes`;
           log(item.section, row.note);
           continue;
         }
@@ -349,7 +354,7 @@ async function main() {
         log(item.section, 'FAILED', row.error);
       } finally { files.delete(item.name); files.delete(item.name + '-cached'); uploads.clear(); }
     }
-  } finally { await chrome.close(); server.close(); }
+  } finally { await chrome?.close().catch(() => {}); server.close(); }
   const manifest = { solidcraft: pin.version, image: pin.web.digest, engine: Object.keys(caches).length ? runtime.engine : '', caches };
   const problems = cacheProblems(manifest, pin);
   if (problems.length) throw Error('new list: ' + problems.join('; '));
