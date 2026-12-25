@@ -34,3 +34,4 @@ One file per idea, using the template in the root README. Status is the first li
 | `github-and-the-spec.md` | exploring | Thomas, Hex |
 | `shell-contract.md` | exploring | Gavin, Thomas, Hex |
 | `contributor-registry.md` | seed | Thomas; builds on Gavin's onboarding and map |
+| `cad-pdm.md` | exploring | KBM |
