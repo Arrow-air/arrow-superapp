@@ -17,8 +17,8 @@ The two rebuilds must agree on: exit status; which timeline features fail or rol
 number of bodies; and per body, matched by name (then by order among equal names): closed, faces,
 edges, vertices, face types, volume, area and mass (relative 1e-7 plus absolute 1e-6), centre of
 mass and bounding box (1e-5 mm). Changed warning text is reported but does not fail the gate.
-A one-release waiver (WAIVERS) lets a difference Thomas accepted for one upgrade through: one
-measure of the bodies it names in one design, for one pair of releases, at the values observed.
+A one-release waiver lets only differences accepted for a specific pair of releases through:
+the original single-measure WAIVERS or the complete, exact body deltas in waiver_075.
 Waived differences are listed under "Waived" in the summary, never dropped silently.
 Standard library only, like verify.py.
 """
@@ -41,6 +41,7 @@ import zipfile
 # python3 -I leaves this script's folder off sys.path; verify.py lives next to it.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import verify  # noqa: E402
+import waiver_075  # noqa: E402
 
 # Published designs: JSON files in these folders on each repository's default branch. The same
 # projects and folders as lib.mjs GITHUB_REPOS and CAD_FOLDERS (scripts/cad/test/folders.test.mjs).
@@ -149,27 +150,58 @@ def pair_bodies(old, new):
 
 
 def waivers_for(old_version, new_version, project, path):
-    """The WAIVERS for one design and one pair of releases: all four must match exactly."""
+    """Waivers for one design and one pair of releases: all four must match exactly."""
+    if (old_version, new_version, project) == waiver_075.RELEASE and path in waiver_075.SECTIONS:
+        deltas = {name: fields for fields, names in waiver_075.SECTIONS[path] for name in names}
+        return [{"decision": waiver_075.DECISION, "deltas": deltas}]
     return [w for w in WAIVERS if (w["old"], w["new"], w["project"], w["path"]) == (old_version, new_version, project, path)]
 
 
 def accepts(waiver, key, a, b):
     """Whether a waiver covers this change of one measure: its measure, one of its bodies, and old and
     new values that are each the one it observed, within the gate's own tolerance."""
+    if "measure" not in waiver:
+        return False
     old_value, new_value = waiver["values"]
     return (key == waiver["measure"] and a.get("name") == b.get("name") and a.get("name") in waiver["bodies"]
             and is_number(a.get(key)) and is_number(b.get(key))
             and close(a[key], old_value, RELATIVE, ABSOLUTE) and close(b[key], new_value, RELATIVE, ABSOLUTE))
 
 
+def matches_delta(actual, expected):
+    """All changed fields together, in the approved direction. No relative tolerance on endpoints."""
+    if not expected or actual.keys() != expected.keys():
+        return False
+    for key, pair in actual.items():
+        for value, target in zip(pair, expected[key]):
+            if key == "area_mm2":
+                if not is_number(value) or not math.isfinite(value) or round(value, 6) != target:
+                    return False
+            elif key == "face_types":
+                if value != target or not all(type(n) is int for n in value.values()):
+                    return False
+            elif key not in ("faces", "edges", "vertices") or type(value) is not int or value != target:
+                return False
+    return True
+
+
 def compare_body(a, b, waivers=(), waived=None):
     """A body's differences. A change that one of waivers accepts goes to waived instead; without a
     waived list to report it in, it stays a difference."""
-    problems = [f"{key} {show(a.get(key))} → {show(b.get(key))}" for key in EXACT if a.get(key) != b.get(key)]
-    for key in MEASURES:
-        if close(a.get(key), b.get(key), RELATIVE, ABSOLUTE):
-            continue
-        change = f"{key} {show(a.get(key))} → {show(b.get(key))}"
+    changed = {key: (a.get(key), b.get(key)) for key in EXACT if a.get(key) != b.get(key)}
+    changed.update({key: (a.get(key), b.get(key)) for key in MEASURES
+                    if not close(a.get(key), b.get(key), RELATIVE, ABSOLUTE)})
+    problems = []
+    name = a.get("name")
+    if changed and waived is not None and isinstance(name, str) and name == b.get("name"):
+        for w in waivers:
+            if matches_delta(changed, w.get("deltas", {}).get(name)):
+                detail = "; ".join(f"{k} {show(x)} → {show(y)}" for k, (x, y) in changed.items())
+                waived.append(f"{detail}, waived ({w['decision']})")
+                changed.clear()
+                break
+    for key, (x, y) in changed.items():
+        change = f"{key} {show(x)} → {show(y)}"
         waiver = next((w for w in waivers if accepts(w, key, a, b)), None)
         if waiver is None or waived is None:
             problems.append(change)
@@ -209,6 +241,8 @@ def compare(old, new, waivers=(), waived=None):
     if a.get("body_count") != b.get("body_count"):
         failures.append(f"body count {a.get('body_count')} → {b.get('body_count')}")
     differing = []
+    # A partial match is not the reviewed set, even if a named body vanished from both reports.
+    unmatched = {name for w in waivers for name in w.get("deltas", {})}
     # A waiver covers each body it names once: a name that occurs twice in either release gets none.
     counts = [Counter(str(body.get("name")) for body in report.get("bodies") or []) for report in (a, b)]
     for label, body_a, body_b in pair_bodies(a.get("bodies") or [], b.get("bodies") or []):
@@ -220,11 +254,15 @@ def compare(old, new, waivers=(), waived=None):
         once = counts[0][name] == 1 and counts[1][name] == 1
         if problems := compare_body(body_a, body_b, waivers if once else (), accepted):
             differing.append(f'body "{label}": ' + "; ".join(problems))
+        if accepted:
+            unmatched.discard(name)
         if waived is not None:
             waived += [f'body "{label}": {change}' for change in accepted]
     failures += differing[:20]
     if len(differing) > 20:
         failures.append(f"… and {len(differing) - 20} more bodies differ")
+    if unmatched:
+        failures.append(f"Expected delta not matched for {len(unmatched)} bodies, first: {min(unmatched)}")
     return failures, notes
 
 
@@ -386,6 +424,15 @@ def rebuild(cli, source, folder, timeout):
     return {"exit": process.returncode, "report": report if isinstance(report, dict) else None}
 
 
+def check_sections(results, old_version, new_version):
+    """Don't apply a subset of the approved deltas if a whole section goes missing."""
+    old, new, project = waiver_075.RELEASE
+    if (old_version, new_version) == (old, new):
+        found = {r["path"] for r in results if r["project"] == project}
+        missing = waiver_075.SECTIONS.keys() - found
+        verify.ensure(not missing, f"Missing waiver sections: {', '.join(sorted(missing))}")
+
+
 def run_compare(args):
     old_pin, new_pin = verify.load_pin(Path(args.old_pin)), verify.load_pin(Path(args.new_pin))
     with tempfile.TemporaryDirectory(prefix="solidcraft-gate-") as scratch:
@@ -426,6 +473,7 @@ def run_compare(args):
             state = "different" if failures else f"identical, {len(waived)} waived" if waived else "identical"
             print(f"{project} {path}: {state} ({time.monotonic() - started:.0f} s)", flush=True)
         verify.ensure(results, "None of the published JSON files is a SolidCraft design.")
+        check_sections(results, old_pin["version"], new_pin["version"])
 
     text = summary(results, old_pin["version"], new_pin["version"], skipped)
     line, status = verdict(results)

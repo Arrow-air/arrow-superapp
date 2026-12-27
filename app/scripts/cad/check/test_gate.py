@@ -3,6 +3,7 @@
     python3 -I app/scripts/cad/check/test_gate.py
 """
 import copy
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -295,6 +296,135 @@ class WaiverTest(unittest.TestCase):
             self.assertNotEqual(waiver["old"], waiver["new"])
         self.assertEqual(len(SEATS), 6)
         self.assertEqual(len({name.split(" (")[0] for name in SEATS}), 1)
+
+
+class Dec27WaiverTest(unittest.TestCase):
+    release = ("0.68.0", "0.75.0", "caribou")
+    counts = {"avionics": 9, "frame": 5, "landing-gear": 6, "power": 30, "propulsion": 12}
+
+    @staticmethod
+    def path(section):
+        return f"pt1.5/cad/solidcraft/{section}.json"
+
+    def reports(self, section):
+        waiver, = gate.waivers_for(*self.release, self.path(section))
+        bodies = [[], []]
+        for name, fields in waiver["deltas"].items():
+            for i in (0, 1):
+                bodies[i].append(body(name, **{k: copy.deepcopy(v[i]) for k, v in fields.items()}))
+        return rebuild(bodies[0]), rebuild(bodies[1])
+
+    def compare(self, section, old, new):
+        waived = []
+        failures, _ = gate.compare(old, new, gate.waivers_for(*self.release, self.path(section)), waived)
+        return failures, waived
+
+    def test_full_pregate_manifest_and_reporting(self):
+        # Snapshot from the original old/new CLI reports, including the ten Power rows
+        # omitted from the Markdown. Only area endpoints are rendered to six places.
+        observed = {}
+        self.assertEqual(set(gate.waiver_075.SECTIONS), {self.path(s) for s in self.counts})
+        for section, count in self.counts.items():
+            path = self.path(section)
+            waiver, = gate.waivers_for(*self.release, path)
+            observed[path] = waiver["deltas"]
+            self.assertEqual(len(observed[path]), count)
+            self.assertEqual(sum(len(names) for _, names in gate.waiver_075.SECTIONS[path]), count)
+            old, new = self.reports(section)
+            self.assertTrue(gate.compare(old, new)[0])
+            failures, waived = self.compare(section, old, new)
+            self.assertEqual(failures, [])
+            self.assertEqual(len(waived), count)
+            for name, line in zip(observed[path], waived):
+                self.assertIn(f'body "{name}": ', line)
+                self.assertIn("waived (d-d0b42)", line)
+                for key in observed[path][name]:
+                    self.assertIn(f"{key} ", line)
+        self.assertEqual(hashlib.sha256(json.dumps(observed, sort_keys=True).encode()).hexdigest(),
+                         "8bcf9f939e5eafcb4788cbf555667a8f047878656220ec2f96993fa17fe0f593")
+
+    def test_only_this_release_pair_project_and_path(self):
+        for section in self.counts:
+            path = self.path(section)
+            for scope in [("0.68.0", "0.74.0", "caribou"), ("0.68.0", "0.75.1", "caribou"),
+                          ("0.67.1", "0.75.0", "caribou"), ("0.75.0", "0.68.0", "caribou"),
+                          ("0.68.0", "0.75.0", "quiver")]:
+                self.assertEqual(gate.waivers_for(*scope, path), [])
+            self.assertEqual(gate.waivers_for(*self.release, path + ".bak"), [])
+            old, new = self.reports(section)
+            self.assertTrue(self.compare(section, new, old)[0])
+            self.assertTrue(self.compare("sensors", old, new)[0])
+
+    def test_both_endpoints_of_every_field_on_every_body(self):
+        for section in self.counts:
+            waivers = gate.waivers_for(*self.release, self.path(section))
+            old, new = self.reports(section)
+            for a, b in zip(old["report"]["bodies"], new["report"]["bodies"]):
+                self.assertTrue(gate.compare_body(a, b, waivers))  # cannot waive silently
+                for field in waivers[0]["deltas"][a["name"]]:
+                    for side in (0, 1):
+                        with self.subTest(name=a["name"], field=field, side=side):
+                            pair = copy.deepcopy([a, b])
+                            row = pair[side]
+                            if field == "face_types":
+                                # Same number of faces, different histogram.
+                                row[field]["plane"] -= 1
+                                row[field]["cylinder"] += 1
+                            else:
+                                row[field] += 0.000001 if field == "area_mm2" else 1
+                            waived = []
+                            self.assertTrue(gate.compare_body(*pair, waivers, waived))
+                            self.assertEqual(waived, [])
+
+    def test_wrong_body_same_totals_duplicate_missing_or_partial_delta(self):
+        for case in ("swap", "rename", "duplicate", "missing", "partial", "extra", "unchanged"):
+            old, new = self.reports("avionics")
+            a, b = old["report"]["bodies"], new["report"]["bodies"]
+            if case == "swap":
+                for rows in (a, b):
+                    rows[0]["name"], rows[1]["name"] = rows[1]["name"], rows[0]["name"]
+            elif case == "rename":
+                a[0]["name"] = b[0]["name"] = "part-23-10"
+            elif case == "duplicate":
+                a.append(a[0])
+                b.append(b[0])
+            elif case == "missing":
+                a.pop()
+                b.pop()
+            elif case == "partial":
+                b[0]["vertices"] = a[0]["vertices"]
+            elif case == "extra":
+                a.append(dict(a[0], name="another"))
+                b.append(dict(b[0], name="another"))
+            else:
+                b[0] = a[0]
+            self.assertTrue(self.compare("avionics", recount(old), recount(new))[0], case)
+
+    def test_area_at_documented_precision_only(self):
+        old, new = landing_gear(SEAT_OLD), landing_gear(20485.10132830439)
+        self.assertEqual(self.compare("landing-gear", old, new)[0], [])
+        for bad in [20485.101329, 20485.1013, True, None, "20485.101328", float("nan"), float("inf")]:
+            self.assertTrue(self.compare("landing-gear", old, landing_gear(bad))[0], bad)
+
+    def test_all_other_checks_still_apply(self):
+        for section in ("landing-gear", "power"):
+            for change in [dict(closed=False), dict(volume_mm3=999), dict(mass_g=2),
+                           dict(center_of_mass=[1, 2, 3]), dict(bbox={"max": [10, 10, 11]}),
+                           dict(area_mm2=601), dict(faces=7)]:
+                old, new = self.reports(section)
+                new["report"]["bodies"][0].update(change)
+                self.assertTrue(self.compare(section, old, new)[0], change)
+            old, new = self.reports(section)
+            new["report"]["timeline"][0]["rolled_back"] = True
+            self.assertTrue(self.compare(section, old, new)[0])
+
+    def test_missing_whole_section(self):
+        results = [dict(project="caribou", path=self.path(s)) for s in self.counts]
+        gate.check_sections(results, "0.68.0", "0.75.0")
+        results[-1]["project"] = "quiver"
+        with self.assertRaisesRegex(ValueError, "propulsion"):
+            gate.check_sections(results, "0.68.0", "0.75.0")
+        gate.check_sections(results, "0.68.0", "0.75.1")
 
 
 class FormatPolicyTest(unittest.TestCase):
