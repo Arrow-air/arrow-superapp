@@ -300,6 +300,8 @@ class WaiverTest(unittest.TestCase):
 
 class Dec27WaiverTest(unittest.TestCase):
     release = ("0.68.0", "0.75.0", "caribou")
+    decision = "d-d0b42"
+    next_patch = "0.75.1"
     counts = {"avionics": 9, "frame": 5, "landing-gear": 6, "power": 30, "propulsion": 12}
 
     @staticmethod
@@ -323,13 +325,13 @@ class Dec27WaiverTest(unittest.TestCase):
         # Snapshot from the original old/new CLI reports, including the ten Power rows
         # omitted from the Markdown. Only area endpoints are rendered to six places.
         observed = {}
-        self.assertEqual(set(gate.waiver_075.SECTIONS), {self.path(s) for s in self.counts})
+        self.assertEqual(set(gate.caribou_deltas.SECTIONS), {self.path(s) for s in self.counts})
         for section, count in self.counts.items():
             path = self.path(section)
             waiver, = gate.waivers_for(*self.release, path)
             observed[path] = waiver["deltas"]
             self.assertEqual(len(observed[path]), count)
-            self.assertEqual(sum(len(names) for _, names in gate.waiver_075.SECTIONS[path]), count)
+            self.assertEqual(sum(len(names) for _, names in gate.caribou_deltas.SECTIONS[path]), count)
             old, new = self.reports(section)
             self.assertTrue(gate.compare(old, new)[0])
             failures, waived = self.compare(section, old, new)
@@ -337,18 +339,20 @@ class Dec27WaiverTest(unittest.TestCase):
             self.assertEqual(len(waived), count)
             for name, line in zip(observed[path], waived):
                 self.assertIn(f'body "{name}": ', line)
-                self.assertIn("waived (d-d0b42)", line)
+                self.assertIn(f"waived ({self.decision})", line)
                 for key in observed[path][name]:
                     self.assertIn(f"{key} ", line)
         self.assertEqual(hashlib.sha256(json.dumps(observed, sort_keys=True).encode()).hexdigest(),
                          "8bcf9f939e5eafcb4788cbf555667a8f047878656220ec2f96993fa17fe0f593")
 
     def test_only_this_release_pair_project_and_path(self):
+        old_version, new_version, project = self.release
         for section in self.counts:
             path = self.path(section)
-            for scope in [("0.68.0", "0.74.0", "caribou"), ("0.68.0", "0.75.1", "caribou"),
-                          ("0.67.1", "0.75.0", "caribou"), ("0.75.0", "0.68.0", "caribou"),
-                          ("0.68.0", "0.75.0", "quiver")]:
+            for scope in [(old_version, "0.74.0", project), (old_version, self.next_patch, project),
+                          ("0.67.1", new_version, project), (new_version, old_version, project),
+                          (old_version, new_version, "quiver"), (old_version, new_version, "longshot"),
+                          (old_version, "0.77.0", project)]:
                 self.assertEqual(gate.waivers_for(*scope, path), [])
             self.assertEqual(gate.waivers_for(*self.release, path + ".bak"), [])
             old, new = self.reports(section)
@@ -420,11 +424,25 @@ class Dec27WaiverTest(unittest.TestCase):
 
     def test_missing_whole_section(self):
         results = [dict(project="caribou", path=self.path(s)) for s in self.counts]
-        gate.check_sections(results, "0.68.0", "0.75.0")
+        gate.check_sections(results, *self.release[:2])
         results[-1]["project"] = "quiver"
         with self.assertRaisesRegex(ValueError, "propulsion"):
-            gate.check_sections(results, "0.68.0", "0.75.0")
-        gate.check_sections(results, "0.68.0", "0.75.1")
+            gate.check_sections(results, *self.release[:2])
+        gate.check_sections(results, self.release[0], self.next_patch)
+
+
+class Dec28WaiverTest(Dec27WaiverTest):
+    # Replay the full mutation suite and the frozen manifest digest against the
+    # new pair. Only the scope and decision change, not the expected endpoints.
+    release = ("0.68.0", "0.76.0", "caribou")
+    decision = "d-a7e97"
+    next_patch = "0.76.1"
+
+    def test_no_chained_upgrade_or_inferred_decision(self):
+        for section in self.counts:
+            path = self.path(section)
+            self.assertEqual(gate.waivers_for("0.75.0", "0.76.0", "caribou", path), [])
+            self.assertEqual(gate.waivers_for("0.68.0", "0.76", "caribou", path), [])
 
 
 class FormatPolicyTest(unittest.TestCase):

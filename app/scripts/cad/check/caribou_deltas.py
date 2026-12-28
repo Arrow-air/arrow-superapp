@@ -1,12 +1,10 @@
-"""d-d0b42: the complete Caribou deltas in the 2026-12-27 pregate (project-caribou eb6e4db).
+"""Exact Caribou deltas, project-caribou eb6e4db.
 
-Data only. The gate matches every full name once, in its own section, with exactly these
-changed fields and (old, new) values. Grouping only avoids repeating identical deltas.
-The RJX areas are the six decimal places in the decision. Remove after the upgrade.
+The Dec 27 and Dec 28 pregates produced the same manifest, including the six RJX
+areas at the documented six decimals. Data only: gate.CARIBOU_DECISIONS lists
+the independently approved release pairs. Grouping avoids repeating values.
 """
 
-RELEASE = ("0.68.0", "0.75.0", "caribou")
-DECISION = "d-d0b42"
 SECTIONS = {
     "pt1.5/cad/solidcraft/avionics.json": (
         ({
