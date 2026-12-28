@@ -18,7 +18,7 @@ number of bodies; and per body, matched by name (then by order among equal names
 edges, vertices, face types, volume, area and mass (relative 1e-7 plus absolute 1e-6), centre of
 mass and bounding box (1e-5 mm). Changed warning text is reported but does not fail the gate.
 A one-release waiver lets only differences accepted for a specific pair of releases through:
-the original single-measure WAIVERS or the complete, exact body deltas in waiver_075.
+the original single-measure WAIVERS or the complete, exact body deltas in caribou_deltas.
 Waived differences are listed under "Waived" in the summary, never dropped silently.
 Standard library only, like verify.py.
 """
@@ -41,7 +41,7 @@ import zipfile
 # python3 -I leaves this script's folder off sys.path; verify.py lives next to it.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import verify  # noqa: E402
-import waiver_075  # noqa: E402
+import caribou_deltas  # noqa: E402
 
 # Published designs: JSON files in these folders on each repository's default branch. The same
 # projects and folders as lib.mjs GITHUB_REPOS and CAD_FOLDERS (scripts/cad/test/folders.test.mjs).
@@ -84,6 +84,13 @@ WAIVERS = (
             for place in ("LG_Seat_Mid_R", "LG_Seat_Corner_RB", "LG_Seat_Corner_LF", "LG_Seat_Mid_L", "LG_Seat_Corner_LB")]),
     },
 )
+
+
+# Same observed data, separate approvals. Never infer eligibility from matching data.
+CARIBOU_DECISIONS = {
+    ("0.68.0", "0.75.0", "caribou"): "d-d0b42",  # Dec 27
+    ("0.68.0", "0.76.0", "caribou"): "d-a7e97",  # Dec 28
+}
 
 
 # ---- comparing two reports (pure functions; test_gate.py) ----
@@ -151,9 +158,10 @@ def pair_bodies(old, new):
 
 def waivers_for(old_version, new_version, project, path):
     """Waivers for one design and one pair of releases: all four must match exactly."""
-    if (old_version, new_version, project) == waiver_075.RELEASE and path in waiver_075.SECTIONS:
-        deltas = {name: fields for fields, names in waiver_075.SECTIONS[path] for name in names}
-        return [{"decision": waiver_075.DECISION, "deltas": deltas}]
+    decision = CARIBOU_DECISIONS.get((old_version, new_version, project))
+    if decision and path in caribou_deltas.SECTIONS:
+        deltas = {name: fields for fields, names in caribou_deltas.SECTIONS[path] for name in names}
+        return [{"decision": decision, "deltas": deltas}]
     return [w for w in WAIVERS if (w["old"], w["new"], w["project"], w["path"]) == (old_version, new_version, project, path)]
 
 
@@ -426,10 +434,11 @@ def rebuild(cli, source, folder, timeout):
 
 def check_sections(results, old_version, new_version):
     """Don't apply a subset of the approved deltas if a whole section goes missing."""
-    old, new, project = waiver_075.RELEASE
-    if (old_version, new_version) == (old, new):
+    for old, new, project in CARIBOU_DECISIONS:
+        if (old_version, new_version) != (old, new):
+            continue
         found = {r["path"] for r in results if r["project"] == project}
-        missing = waiver_075.SECTIONS.keys() - found
+        missing = caribou_deltas.SECTIONS.keys() - found
         verify.ensure(not missing, f"Missing waiver sections: {', '.join(sorted(missing))}")
 
 
