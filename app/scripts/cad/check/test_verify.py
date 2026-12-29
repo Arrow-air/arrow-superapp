@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 import verify
 
@@ -34,6 +35,67 @@ def inverse(m):
 def cpu():
     used = resource.getrusage(resource.RUSAGE_CHILDREN)
     return used.ru_utime + used.ru_stime
+
+
+class CheckerIsolationTest(unittest.TestCase):
+    def test_native_cache_settings_are_child_only(self):
+        env = {"HOME": "/tmp/isolated", "RAYON_NUM_THREADS": "2"}
+        with mock.patch.object(subprocess, "Popen") as launch, mock.patch.object(verify.threading, "Timer"):
+            verify.Headless("cli", "cwd", verify.DEFAULT, env)
+        self.assertEqual(launch.call_args.kwargs["env"],
+                         {**env, "MALLOC_ARENA_MAX": "2", "SOLIDCRAFT_NO_MODEL_CACHE": "1"})
+        self.assertEqual(env, {"HOME": "/tmp/isolated", "RAYON_NUM_THREADS": "2"})
+
+    def test_warm_saved_import(self):
+        blob = b"reviewed geometry"
+        digest = verify.sha(blob)
+        name = "01_Frame.step"
+        raw = json.dumps({"format": "solidcraft/92", "features": [
+            {"type": "import", "file": name, "step_blob": "blobs/" + digest + ".step"}
+        ]}).encode()
+
+        def evaluate(cmd, *, cwd, env, **kwargs):
+            self.assertEqual(cmd[1:4], ["eval", "--in", "part.sc"])
+            self.assertNotIn("SOLIDCRAFT_NO_MODEL_CACHE", env)
+            self.assertEqual(kwargs["timeout"], verify.WARM.wall)
+            with zipfile.ZipFile(Path(cwd) / "part.sc") as z:
+                self.assertEqual(z.read("document.json"), raw)
+                self.assertEqual(z.read("blobs/" + digest + ".step"), blob)
+            where = Path(env["HOME"]) / verify.IMPORT_CACHE[verify.platform.system()]
+            self.assertFalse(where.is_symlink())
+            where.mkdir(parents=True, exist_ok=True)
+            (where / "opened-designs").mkdir()
+            (where / "opened-designs" / "draft").write_bytes(b"model")
+            (where / "key.step-import").write_bytes(b"converted")
+            return subprocess.CompletedProcess(cmd, 0)
+
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(verify, "IMPORT_NAMES", {"frame": name}), \
+                mock.patch.object(verify, "SECTIONS", {"frame": {digest: len(blob)}}), \
+                mock.patch.object(verify, "IMPORT_BASELINES", {"frame": verify.sha(raw)}, create=True), \
+                mock.patch.object(verify.urllib.request, "urlopen") as get, \
+                mock.patch.object(subprocess, "run", side_effect=evaluate) as run:
+            root = Path(td)
+            get.return_value.__enter__.return_value.read.return_value = raw + b" "
+            (root / digest).write_bytes(blob)
+            with self.assertRaisesRegex(ValueError, "baseline checksum"):
+                verify.warm(root)
+            get.return_value.__enter__.return_value.read.return_value = raw
+            (root / digest).write_bytes(b"X" + blob[1:])
+            with self.assertRaisesRegex(ValueError, "STEP checksum"):
+                verify.warm(root)
+            run.assert_not_called()
+            (root / digest).write_bytes(blob)
+            self.assertEqual(set(verify.warm(root)), {digest})
+            run.assert_called_once()
+            cache = root / "imports"
+            try:
+                self.assertEqual([f.name for f in cache.iterdir()], ["key.step-import"])
+                self.assertEqual((cache / "key.step-import").read_bytes(), b"converted")
+                for f in (cache, cache / "key.step-import"):
+                    self.assertEqual(f.stat().st_mode & 0o222, 0)
+            finally:
+                cache.chmod(0o700)
 
 
 class RebuildTest(unittest.TestCase):
