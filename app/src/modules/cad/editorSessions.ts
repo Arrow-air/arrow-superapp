@@ -5,12 +5,13 @@ import { nativeFile } from './DesktopTransfer';
 import { isDetail } from './assembly';
 import { sections, type AssemblyContext } from './assembly';
 import { sessionKey, type OpenSpec } from './editorEngine';
+import { openNative } from './modelCaches';
 
 export async function sectionSession(context: AssemblyContext, text: string, onLoading?: (text: string) => void): Promise<OpenSpec> {
   const { name, sha, read } = context;
   if(isDetail(name))return {
     key:await sessionKey('assembly',name,sha,text),reusable:false,
-    open:async request=>request('native',{section:name,file:await nativeFile({name,text})},onLoading),
+    open:async request=>openNative(request,name,text,()=>nativeFile({name,text}),onLoading),
   };
   return {
     key: await sessionKey('assembly', name, sha, text),

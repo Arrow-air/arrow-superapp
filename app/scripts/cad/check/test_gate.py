@@ -3,6 +3,7 @@
     python3 -I app/scripts/cad/check/test_gate.py
 """
 import copy
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -130,6 +131,318 @@ class CompareTest(unittest.TestCase):
             {"type": "import", "step_blob": "blobs/../../etc/passwd.step"},
         ]}
         self.assertEqual(gate.blob_refs(design), [(step, "step"), (records, "records")])
+
+
+# The one waiver in gate.WAIVERS (d-c2ea6): Caribou's RJX seat, area, 0.68.0 → 0.69.1.
+SEAT_OLD, SEAT_NEW = 20485.127219217622, 20485.101328304398
+SEATS = sorted(gate.WAIVERS[0]["bodies"])
+LANDING_GEAR = ("0.68.0", "0.69.1", "caribou", "pt1.5/cad/solidcraft/landing-gear.json")
+SEVENTH_SEAT = SEATS[0].split(" (")[0] + (" (07_Landing_gear:1/ST-LG-011-RJX_Seat_40_20deg (x6)/"
+                                         "ST-LG-011-RJX_Seat_40_20deg [LG_Seat_Corner_RF])")
+
+
+def recount(run):
+    run["report"]["body_count"] = len(run["report"]["bodies"])
+    return run
+
+
+def landing_gear(seat_area, **seat_changes):
+    seats = [body(name, volume=30855.35131, area_mm2=seat_area, **seat_changes) for name in SEATS]
+    return rebuild([body("ST-LG-001 Strut", volume=4000.0), *seats])
+
+
+class WaiverTest(unittest.TestCase):
+    def compare(self, old, new, pair=LANDING_GEAR):
+        waived = []
+        failures, _ = gate.compare(old, new, gate.waivers_for(*pair), waived)
+        return failures, waived
+
+    def test_the_accepted_seat_change_passes_and_is_listed(self):
+        failures, waived = self.compare(landing_gear(SEAT_OLD), landing_gear(SEAT_NEW))
+        self.assertEqual(failures, [])
+        self.assertEqual(len(waived), 6)
+        for line, name in zip(waived, SEATS):
+            self.assertEqual(line, f'body "{name}": area_mm2 20,485.127219 → 20,485.101328, waived (d-c2ea6)')
+
+    def test_without_the_waiver_the_change_fails(self):
+        failures, _ = gate.compare(landing_gear(SEAT_OLD), landing_gear(SEAT_NEW))
+        self.assertEqual(len(failures), 6)
+        self.assertTrue(all("area_mm2 20,485.127219 → 20,485.101328" in f for f in failures))
+
+    def test_only_that_pair_of_releases_and_that_design(self):
+        old_version, new_version, project, path = LANDING_GEAR
+        for pair in [("0.68.0", "0.69.2", project, path), ("0.69.1", "0.69.2", project, path),
+                     ("0.67.1", "0.69.1", project, path), ("0.69.1", "0.68.0", project, path),
+                     (old_version, new_version, "quiver", path), (old_version, new_version, "longshot", path),
+                     (old_version, new_version, project, "pt1.5/cad/solidcraft/frame.json"),
+                     (old_version, new_version, project, "pt1.5/cad/solidcraft/landing-gear-v2.json")]:
+            self.assertEqual(gate.waivers_for(*pair), [], pair)
+            failures, waived = self.compare(landing_gear(SEAT_OLD), landing_gear(SEAT_NEW), pair)
+            self.assertEqual((len(failures), waived), (6, []), pair)
+
+    def test_only_the_six_named_bodies(self):
+        old, new = landing_gear(SEAT_OLD), landing_gear(SEAT_NEW)
+        old["report"]["bodies"].append(body(SEVENTH_SEAT, area_mm2=SEAT_OLD))
+        new["report"]["bodies"].append(body(SEVENTH_SEAT, area_mm2=SEAT_NEW))
+        old["report"]["bodies"][0]["area_mm2"], new["report"]["bodies"][0]["area_mm2"] = SEAT_OLD, SEAT_NEW
+        failures, waived = self.compare(old, new)
+        self.assertEqual(len(waived), 6)
+        self.assertEqual([f.split('": ')[0] for f in failures], ['body "ST-LG-001 Strut', f'body "{SEVENTH_SEAT}'])
+
+    def test_only_the_area(self):
+        for change in (dict(volume_mm3=30855.35131 * 1.0001), dict(mass_g=1.30), dict(faces=7),
+                       dict(face_types={"plane": 5, "cylinder": 1}), dict(center_of_mass=[5.0, 5.0, 5.1]),
+                       dict(bbox={"min": [0.0, 0.0, 0.0], "max": [10.0, 10.0, 10.1]})):
+            new = landing_gear(SEAT_NEW)
+            new["report"]["bodies"][3].update(change)
+            failures, waived = self.compare(landing_gear(SEAT_OLD), new)
+            self.assertEqual(len(failures), 1, change)
+            self.assertNotIn("area_mm2", failures[0], change)
+            self.assertEqual(len(waived), 6, change)
+
+    def test_only_the_observed_values(self):
+        for old_area, new_area in ((SEAT_OLD, 20485.09), (SEAT_OLD, 20485.11), (SEAT_OLD, SEAT_NEW + 0.003),
+                                   (SEAT_OLD, SEAT_NEW - 0.003), (20485.2, SEAT_NEW), (SEAT_OLD + 0.003, SEAT_NEW),
+                                   (SEAT_NEW, SEAT_OLD)):
+            failures, waived = self.compare(landing_gear(old_area), landing_gear(new_area))
+            self.assertEqual((len(failures), waived), (6, []), (old_area, new_area))
+
+    def test_values_match_within_the_gate_tolerance(self):
+        # Another machine's last digits (CI rebuilds on Linux): the gate's own tolerance, about 0.002 mm² here.
+        failures, waived = self.compare(landing_gear(SEAT_OLD + 1e-9), landing_gear(SEAT_NEW - 0.0015))
+        self.assertEqual((failures, len(waived)), ([], 6))
+
+    def test_other_differences_in_the_design_still_fail(self):
+        new = landing_gear(SEAT_NEW)
+        new["report"]["bodies"][0]["volume_mm3"] *= 1.0001
+        failures, waived = self.compare(landing_gear(SEAT_OLD), new)
+        self.assertEqual(len(failures), 1)
+        self.assertIn('body "ST-LG-001 Strut": volume_mm3', failures[0])
+        self.assertEqual(len(waived), 6)
+
+    def test_a_waived_difference_is_never_silent(self):
+        with self.assertRaises(ValueError):
+            gate.compare(landing_gear(SEAT_OLD), landing_gear(SEAT_NEW), gate.waivers_for(*LANDING_GEAR))
+        # compare_body on its own, without a list to report into, keeps the change as a difference.
+        a, b = landing_gear(SEAT_OLD)["report"]["bodies"][1], landing_gear(SEAT_NEW)["report"]["bodies"][1]
+        self.assertEqual(len(gate.compare_body(a, b, gate.waivers_for(*LANDING_GEAR))), 1)
+
+    def test_a_name_that_occurs_twice_is_not_waived(self):
+        # A seventh copy under one of the six names: neither copy of that name is waived.
+        old, new = landing_gear(SEAT_OLD), landing_gear(SEAT_NEW)
+        old["report"]["bodies"].append(body(SEATS[0], volume=30855.35131, area_mm2=SEAT_OLD))
+        new["report"]["bodies"].append(body(SEATS[0], volume=30855.35131, area_mm2=SEAT_NEW))
+        failures, waived = self.compare(recount(old), recount(new))
+        self.assertEqual(len(waived), 5)
+        self.assertEqual([f.split('": ')[0] for f in failures], [f'body "{SEATS[0]} #1', f'body "{SEATS[0]} #2'])
+        # Twice in the new release only: the pair isn't waived either, and the extra copy differs.
+        new = landing_gear(SEAT_NEW)
+        new["report"]["bodies"].append(body(SEATS[0], volume=30855.35131, area_mm2=SEAT_NEW))
+        failures, waived = self.compare(landing_gear(SEAT_OLD), recount(new))
+        self.assertEqual(len(waived), 5)
+        self.assertEqual(failures, ["body count 7 → 8", f'body "{SEATS[0]} #1": area_mm2 20,485.127219 → 20,485.101328',
+                                    f'body "{SEATS[0]} #2" only in the new release'])
+
+    def test_odd_values_never_match(self):
+        for odd in (float("nan"), float("inf"), None, "20485.101328", True):
+            new = landing_gear(SEAT_NEW)
+            new["report"]["bodies"][2]["area_mm2"] = odd
+            failures, waived = self.compare(landing_gear(SEAT_OLD), new)
+            self.assertEqual((len(failures), len(waived)), (1, 5), odd)
+            self.assertIn(f'body "{SEATS[1]}": area_mm2', failures[0], odd)
+        # No area at all in the new report: a plain difference, not a crash.
+        new = landing_gear(SEAT_NEW)
+        del new["report"]["bodies"][2]["area_mm2"]
+        failures, waived = self.compare(landing_gear(SEAT_OLD), new)
+        self.assertEqual((len(failures), len(waived)), (1, 5))
+
+    def test_a_seat_in_only_one_release_fails(self):
+        new = landing_gear(SEAT_NEW)
+        del new["report"]["bodies"][4]
+        failures, waived = self.compare(landing_gear(SEAT_OLD), recount(new))
+        self.assertEqual(len(waived), 5)
+        self.assertEqual(failures, ["body count 7 → 6", f'body "{SEATS[3]}" only in the old release'])
+
+    def test_verdict_line_and_exit_status(self):
+        same = dict(project="caribou", path="pt1.5/cad/solidcraft/frame.json", failures=[], notes=[], waived=[])
+        accepted = dict(same, path="pt1.5/cad/solidcraft/landing-gear.json", waived=["a", "b", "c", "d", "e", "f"])
+        broken = dict(same, path="pt1.5/cad/solidcraft/power.json", failures=["body count 1 → 2"])
+        self.assertEqual(gate.verdict([same, same]), ("PASS: all 2 designs rebuilt identically", 0))
+        self.assertEqual(gate.verdict([same, accepted]),
+                         ("PASS: all 2 designs match, 6 accepted differences waived (see Waived)", 0))
+        self.assertEqual(gate.verdict([accepted, broken]), ("FAIL: 1 of 2 designs rebuilt differently", 1))
+
+    def test_summary_lists_what_was_waived(self):
+        line = f'body "{SEATS[0]}": area_mm2 20,485.127219 → 20,485.101328, waived (d-c2ea6)'
+        results = [dict(project="caribou", path="pt1.5/cad/solidcraft/landing-gear.json", bodies=[43, 43],
+                        volume=[14805939.850701, 14805939.850428], failures=[], notes=[], waived=[line]),
+                   dict(project="caribou", path="pt1.5/cad/solidcraft/frame.json", bodies=[63, 63],
+                        volume=[20293680.430732, 20293680.430732], failures=[], notes=[], waived=[])]
+        text = gate.summary(results, "0.68.0", "0.69.1")
+        self.assertIn("| caribou `pt1.5/cad/solidcraft/landing-gear.json` | 43 | 14,805,939.850701 → 14,805,939.850428 "
+                      "| identical apart from waived |", text)
+        self.assertIn("| caribou `pt1.5/cad/solidcraft/frame.json` | 63 | 20,293,680.430732 → 20,293,680.430732 | identical |", text)
+        self.assertIn("All 2 designs rebuilt identically apart from the waived differences below.", text)
+        self.assertIn(f"Waived (accepted for this pair of releases):\n- caribou `pt1.5/cad/solidcraft/landing-gear.json`: {line}\n", text)
+
+    def test_the_waiver_table(self):
+        self.assertEqual(len(gate.WAIVERS), 1)
+        for waiver in gate.WAIVERS:
+            old_value, new_value = waiver["values"]
+            self.assertIn(waiver["measure"], gate.MEASURES)
+            self.assertIn(waiver["project"], gate.PROJECTS)
+            self.assertRegex(waiver["decision"], r"^d-[0-9a-f]{5}$")
+            self.assertFalse(gate.close(old_value, new_value, gate.RELATIVE, gate.ABSOLUTE))
+            self.assertNotEqual(waiver["old"], waiver["new"])
+        self.assertEqual(len(SEATS), 6)
+        self.assertEqual(len({name.split(" (")[0] for name in SEATS}), 1)
+
+
+class Dec27WaiverTest(unittest.TestCase):
+    release = ("0.68.0", "0.75.0", "caribou")
+    decision = "d-d0b42"
+    next_patch = "0.75.1"
+    counts = {"avionics": 9, "frame": 5, "landing-gear": 6, "power": 30, "propulsion": 12}
+
+    @staticmethod
+    def path(section):
+        return f"pt1.5/cad/solidcraft/{section}.json"
+
+    def reports(self, section):
+        waiver, = gate.waivers_for(*self.release, self.path(section))
+        bodies = [[], []]
+        for name, fields in waiver["deltas"].items():
+            for i in (0, 1):
+                bodies[i].append(body(name, **{k: copy.deepcopy(v[i]) for k, v in fields.items()}))
+        return rebuild(bodies[0]), rebuild(bodies[1])
+
+    def compare(self, section, old, new):
+        waived = []
+        failures, _ = gate.compare(old, new, gate.waivers_for(*self.release, self.path(section)), waived)
+        return failures, waived
+
+    def test_full_pregate_manifest_and_reporting(self):
+        # Snapshot from the original old/new CLI reports, including the ten Power rows
+        # omitted from the Markdown. Only area endpoints are rendered to six places.
+        observed = {}
+        self.assertEqual(set(gate.caribou_deltas.SECTIONS), {self.path(s) for s in self.counts})
+        for section, count in self.counts.items():
+            path = self.path(section)
+            waiver, = gate.waivers_for(*self.release, path)
+            observed[path] = waiver["deltas"]
+            self.assertEqual(len(observed[path]), count)
+            self.assertEqual(sum(len(names) for _, names in gate.caribou_deltas.SECTIONS[path]), count)
+            old, new = self.reports(section)
+            self.assertTrue(gate.compare(old, new)[0])
+            failures, waived = self.compare(section, old, new)
+            self.assertEqual(failures, [])
+            self.assertEqual(len(waived), count)
+            for name, line in zip(observed[path], waived):
+                self.assertIn(f'body "{name}": ', line)
+                self.assertIn(f"waived ({self.decision})", line)
+                for key in observed[path][name]:
+                    self.assertIn(f"{key} ", line)
+        self.assertEqual(hashlib.sha256(json.dumps(observed, sort_keys=True).encode()).hexdigest(),
+                         "8bcf9f939e5eafcb4788cbf555667a8f047878656220ec2f96993fa17fe0f593")
+
+    def test_only_this_release_pair_project_and_path(self):
+        old_version, new_version, project = self.release
+        for section in self.counts:
+            path = self.path(section)
+            for scope in [(old_version, "0.74.0", project), (old_version, self.next_patch, project),
+                          ("0.67.1", new_version, project), (new_version, old_version, project),
+                          (old_version, new_version, "quiver"), (old_version, new_version, "longshot"),
+                          (old_version, "0.77.0", project)]:
+                self.assertEqual(gate.waivers_for(*scope, path), [])
+            self.assertEqual(gate.waivers_for(*self.release, path + ".bak"), [])
+            old, new = self.reports(section)
+            self.assertTrue(self.compare(section, new, old)[0])
+            self.assertTrue(self.compare("sensors", old, new)[0])
+
+    def test_both_endpoints_of_every_field_on_every_body(self):
+        for section in self.counts:
+            waivers = gate.waivers_for(*self.release, self.path(section))
+            old, new = self.reports(section)
+            for a, b in zip(old["report"]["bodies"], new["report"]["bodies"]):
+                self.assertTrue(gate.compare_body(a, b, waivers))  # cannot waive silently
+                for field in waivers[0]["deltas"][a["name"]]:
+                    for side in (0, 1):
+                        with self.subTest(name=a["name"], field=field, side=side):
+                            pair = copy.deepcopy([a, b])
+                            row = pair[side]
+                            if field == "face_types":
+                                # Same number of faces, different histogram.
+                                row[field]["plane"] -= 1
+                                row[field]["cylinder"] += 1
+                            else:
+                                row[field] += 0.000001 if field == "area_mm2" else 1
+                            waived = []
+                            self.assertTrue(gate.compare_body(*pair, waivers, waived))
+                            self.assertEqual(waived, [])
+
+    def test_wrong_body_same_totals_duplicate_missing_or_partial_delta(self):
+        for case in ("swap", "rename", "duplicate", "missing", "partial", "extra", "unchanged"):
+            old, new = self.reports("avionics")
+            a, b = old["report"]["bodies"], new["report"]["bodies"]
+            if case == "swap":
+                for rows in (a, b):
+                    rows[0]["name"], rows[1]["name"] = rows[1]["name"], rows[0]["name"]
+            elif case == "rename":
+                a[0]["name"] = b[0]["name"] = "part-23-10"
+            elif case == "duplicate":
+                a.append(a[0])
+                b.append(b[0])
+            elif case == "missing":
+                a.pop()
+                b.pop()
+            elif case == "partial":
+                b[0]["vertices"] = a[0]["vertices"]
+            elif case == "extra":
+                a.append(dict(a[0], name="another"))
+                b.append(dict(b[0], name="another"))
+            else:
+                b[0] = a[0]
+            self.assertTrue(self.compare("avionics", recount(old), recount(new))[0], case)
+
+    def test_area_at_documented_precision_only(self):
+        old, new = landing_gear(SEAT_OLD), landing_gear(20485.10132830439)
+        self.assertEqual(self.compare("landing-gear", old, new)[0], [])
+        for bad in [20485.101329, 20485.1013, True, None, "20485.101328", float("nan"), float("inf")]:
+            self.assertTrue(self.compare("landing-gear", old, landing_gear(bad))[0], bad)
+
+    def test_all_other_checks_still_apply(self):
+        for section in ("landing-gear", "power"):
+            for change in [dict(closed=False), dict(volume_mm3=999), dict(mass_g=2),
+                           dict(center_of_mass=[1, 2, 3]), dict(bbox={"max": [10, 10, 11]}),
+                           dict(area_mm2=601), dict(faces=7)]:
+                old, new = self.reports(section)
+                new["report"]["bodies"][0].update(change)
+                self.assertTrue(self.compare(section, old, new)[0], change)
+            old, new = self.reports(section)
+            new["report"]["timeline"][0]["rolled_back"] = True
+            self.assertTrue(self.compare(section, old, new)[0])
+
+    def test_missing_whole_section(self):
+        results = [dict(project="caribou", path=self.path(s)) for s in self.counts]
+        gate.check_sections(results, *self.release[:2])
+        results[-1]["project"] = "quiver"
+        with self.assertRaisesRegex(ValueError, "propulsion"):
+            gate.check_sections(results, *self.release[:2])
+        gate.check_sections(results, self.release[0], self.next_patch)
+
+
+class Dec28WaiverTest(Dec27WaiverTest):
+    # Replay the full mutation suite and the frozen manifest digest against the
+    # new pair. Only the scope and decision change, not the expected endpoints.
+    release = ("0.68.0", "0.76.0", "caribou")
+    decision = "d-a7e97"
+    next_patch = "0.76.1"
+
+    def test_no_chained_upgrade_or_inferred_decision(self):
+        for section in self.counts:
+            path = self.path(section)
+            self.assertEqual(gate.waivers_for("0.75.0", "0.76.0", "caribou", path), [])
+            self.assertEqual(gate.waivers_for("0.68.0", "0.76", "caribou", path), [])
 
 
 class FormatPolicyTest(unittest.TestCase):

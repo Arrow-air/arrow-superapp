@@ -45,6 +45,7 @@ const PART_EXTRAS = ['identification_color', 'metadata', 'properties']; // Set C
 const PLACEMENT_KEYS = ['component', 'grounded', 'id', 'name', 'parent', 'transform'];
 const COPY_KEYS = ['bodies', 'body_names', 'component', 'copy', 'copy_frames', 'id', 'name', 'param_names', 'suppressed', 'translate', 'type'];
 const TRANSFER_KEYS = ['bodies', 'component', 'from', 'id', 'name', 'suppressed', 'to', 'transform', 'type'];
+const CORRECTION_KEYS = ['angle', 'bodies', 'component', 'id', 'name', 'origin', 'param_names', 'rotate_axis', 'suppressed', 'translate', 'type'];
 const REFERENCE_KEYS = new Set(['file', 'step', 'records', 'link_faces', 'links', 'link', 'linked']);
 
 // JSON equality: key order is irrelevant and -0 equals 0, as with Python's == on parsed JSON.
@@ -131,6 +132,69 @@ function nesting(occurrences) {
   for (const component of parents.keys()) level(component, new Set());
 }
 
+// solid.move saves a matrix as local axis/angle, origin and translation. In a transformed
+// parent the mm values are constant linear combinations, e.g. "-1 * (780 mm) + 5 mm".
+// Read only that bounded syntax, never parameters or arbitrary SolidCraft expressions.
+function millimetres(value) {
+  if (typeof value !== 'string' || value.length > 512) return NaN;
+  const terms = value.replaceAll(' - ', ' + -').split(' + ');
+  if (terms.length > 4) return NaN;
+  let sum = 0;
+  for (const term of terms) {
+    const m = /^(?:(-?\d+(?:\.\d+)?) mm|(?:(-?\d+(?:\.\d+)?) \* )?\((-?\d+(?:\.\d+)?) mm\))$/.exec(term);
+    if (!m) return NaN;
+    sum += m[1] === undefined ? Number(m[2] ?? 1) * Number(m[3]) : Number(m[1]);
+  }
+  return sum;
+}
+
+// For transfer T and STEP offset O the bridge's old world-space fix is W O W^-1.
+// SolidCraft stores the move M in the new part's coordinates (the parent cancels):
+// M T must equal T O. Only this axis-angle reconstruction needs floating-point tolerance;
+// copy frames and transfers are always compared exactly.
+function restoresOffset(f, t, offset) {
+  if (!isObject(f) || f.type !== 'move' || f.copy === true || f.suppressed !== false ||
+      !equal(f.component, t.to) || !equal(f.bodies, t.bodies) ||
+      ![f.translate, f.origin, f.rotate_axis].every(v => Array.isArray(v) && v.length === 3) ||
+      !f.rotate_axis.every(number) || typeof f.angle !== 'string' || !/^-?\d+(?:\.\d+)? rad$/.test(f.angle)) return false;
+  const origin = f.origin.map(millimetres), delta = f.translate.map(millimetres);
+  const [x, y, z] = f.rotate_axis, angle = Number(f.angle.slice(0, -4));
+  if (Math.abs(x*x + y*y + z*z - 1) > 1e-9 || Math.abs(angle) > Math.PI) return false;
+  const c = Math.cos(angle), s = Math.sin(angle), d = 1 - c;
+  const rotation = [[c+x*x*d, x*y*d-z*s, x*z*d+y*s],
+    [y*x*d+z*s, c+y*y*d, y*z*d-x*s], [z*x*d-y*s, z*y*d+x*s, c+z*z*d]];
+  return t.transform.every((col, i) => rotation.every((row, j) => {
+    const actual = row.reduce((v, a, k) => v + a * (col[k] - col[3] * origin[k]), 0) + col[3] * (origin[j] + delta[j]);
+    const expected = offset[i].reduce((v, a, k) => v + a * t.transform[k][j], 0);
+    return Math.abs(actual - expected) <= 1e-9;
+  }));
+}
+
+function copyFrames(base, doc, c, t, fresh) {
+  const offsets = base.body_offsets ?? {};
+  check(isObject(offsets) && rigid(t.transform));
+  // Pair by the copy's source order, NOT the sorted coverage list or the new names.
+  const frames = c.bodies.map(name => Object.hasOwn(offsets, name) ? offsets[name] : IDENTITY);
+  check(frames.every(rigid));
+  const at = doc.features.indexOf(t);
+  check(doc.features.indexOf(c) + 1 === at);
+  const native = equal(c.copy_frames, frames);
+  const shared = frames.every(m => equal(m, frames[0]));
+  if (!shared || equal(frames[0], IDENTITY)) return check(native);
+
+  // A resaved old file still has identity frames and a separate, common correction.
+  // Recognize the generated sequence, not its names or the release that last saved it.
+  const fix = doc.features[at + 1];
+  if (!native) {
+    check(c.copy_frames.every(m => equal(m, IDENTITY)));
+    // Pre-0.68 (format 95) also allowed a bare pair as the final layout operation.
+    if (doc.format === 'solidcraft/95' && at + 1 === doc.features.length) return;
+    check(fresh.includes(fix) && keys(fix, CORRECTION_KEYS) && restoresOffset(fix, t, frames[0]));
+  }
+  // Do not apply the same correction twice. Later edits and placement moves are free.
+  check(!restoresOffset(native ? fix : doc.features[at + 2], t, frames[0]));
+}
+
 // [[removed occurrence, new component, its placement]] for each placement made independent; throws
 // otherwise. Each removed placement of a shared definition became a definition of its own, the way
 // the editor's Make this one independent makes it: in the same parent, placed once, holding a copy
@@ -172,8 +236,8 @@ function independent(base, doc, removed, created, added) {
       Array.isArray(c.bodies) && c.bodies.every(x => typeof x === 'string') && equal([...c.bodies].sort(), bodies) &&
       c.body_names.length === bodies.length && new Set(c.body_names).size === bodies.length &&
       c.body_names.every(name => typeof name === 'string' && !Object.hasOwn(owners, name)) &&
-      Array.isArray(c.copy_frames) && c.copy_frames.length === bodies.length && c.copy_frames.every(m => equal(m, IDENTITY)) &&
-      equal(c.translate, ['0', '0', '0']) && doc.features.indexOf(c) < doc.features.indexOf(t));
+      Array.isArray(c.copy_frames) && c.copy_frames.length === bodies.length && equal(c.translate, ['0', '0', '0']));
+    copyFrames(base, doc, c, t, fresh);
     out.push([r.id, own, n.id]);
   }
   return out;

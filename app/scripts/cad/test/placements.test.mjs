@@ -53,6 +53,19 @@ for (const c of cases) test('layout: ' + c.name, () => {
   else assert.deepEqual(compare(text), Object.fromEntries(KINDS.map(k => [k, c.expect[k] ?? []])));
 });
 
+// Exercise the layout rule directly across save versions, even before a CLI pin accepts
+// that version. The ordinary comparison and publishing tests still enforce the format gate.
+const copies = JSON.parse(fixture('copy-cases.json'));
+for (const c of copies.cases) test('copy: ' + c.name, () => {
+  const apply = (name, ops) => patch(JSON.parse(fixture(name)),
+    structuredClone(ops.flatMap(op => typeof op === 'string' ? copies.patches[op] : [op])));
+  const before = apply('mounts-and-guides.json', c.both ?? []);
+  const draft = apply('mounts-independent.json', [...copies.start, ...(c.both ?? []), ...c.draft]);
+  if (c.reject) assert.throws(() => layoutChanges(before, draft), e => e.message.startsWith(c.reject));
+  else assert.deepEqual(layoutChanges(before, draft),
+    { independent: [[26, 40]], parts: [], placements: [], moved: c.moved ?? [], unlocked: [], joints: [] });
+});
+
 test('JSON equality ignores key order and the sign of zero, like Python', () => {
   assert(equal({ a: [0, { b: 1 }] }, { a: [-0, { b: 1.0 }] }));
   assert(equal({ a: 1, b: 2 }, { b: 2, a: 1 }));

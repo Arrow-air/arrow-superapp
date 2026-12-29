@@ -1,0 +1,83 @@
+{
+  "about": "Run in check/test_linked.py and test/placements.test.mjs. Start from mounts-independent.json. The unscaled 0.68.0 and 0.76.0 CLI saves, the resave and double correction below reproduce the document.json values from the LB_P operation in test_verify.py. As in layout-cases.json, paths accept {id}. 'both' changes the source fixture and draft together for synthetic cases. A string in a patch list expands one named patch.",
+  "start": [
+    ["set", ["components", {"id":40}, "name"], "Independent guide"],
+    ["set", ["occurrences", {"id":41}, "name"], "Independent guide:1"],
+    ["set", ["name"], "out"], ["del", ["features", {"id":45}]]
+  ],
+  "patches": {
+    "legacy": [["set", ["format"], "solidcraft/96"], ["set", ["next_id"], 45]],
+    "resaved": [["set", ["format"], "solidcraft/105"], ["set", ["next_id"], 45]],
+    "noFix": [["del", ["features", {"id":44}]], ["set", ["next_id"], 44]],
+    "frame": [["set", ["features", 1, "copy_frames", 0, 3, 1], 780]],
+    "native": [["set", ["format"], "solidcraft/105"], ["set", ["next_id"], 44],
+      ["del", ["features", {"id":44}]], ["set", ["features", 1, "copy_frames", 0, 3, 1], 780]],
+    "scale": [["push", ["features"], {"about":{"type":"centre"}, "bodies":["ST-MOUNT-004-BatGuide_v4_B [ST-MOUNT-004-BatGuide_v4_B] (2)"], "component":40, "factor":"1.01", "id":45, "name":"Scale1", "origin":[0,0,0], "param_names":["d8"], "suppressed":false, "type":"scale"}], ["set", ["next_id"], 46]],
+    "second": [["set", ["body_components", "A second body"], 22]],
+    "copyBoth": [
+      ["push", ["features", 1, "bodies"], "A second body"],
+      ["push", ["features", 1, "body_names"], "A second body (2)"],
+      ["push", ["features", 2, "bodies"], "A second body (2)"]
+    ],
+    "secondOffset": [["set", ["body_offsets", "A second body"], [[0,1,0,0],[-1,0,0,0],[0,0,1,0],[7,23,0,1]]]],
+    "secondFrame": [["push", ["features", 1, "copy_frames"], [[0,1,0,0],[-1,0,0,0],[0,0,1,0],[7,23,0,1]]]],
+    "secondIdentity": [["push", ["features", 1, "copy_frames"], [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]]]],
+    "equalOffsets": [["set", ["body_offsets", "A second body"], [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,780,0,1]]]],
+    "noOffset": [["del", ["body_offsets", "ST-MOUNT-004-BatGuide_v4_B [ST-MOUNT-004-BatGuide_v4_B]"]]],
+    "rotated": [
+      ["set", ["body_offsets", "ST-MOUNT-004-BatGuide_v4_B [ST-MOUNT-004-BatGuide_v4_B]"], [[0,1,0,0],[-1,0,0,0],[0,0,1,0],[20,40,0,1]]],
+      ["set", ["occurrences", {"id":21}, "transform", 3], [0,10,15,1]]
+    ],
+    "turn": [
+      ["set", ["features", 3, "angle"], "1.5707963267948966 rad"],
+      ["set", ["features", 3, "origin"], ["(0 mm)", "(0 mm) - 10 mm", "(0 mm) - 15 mm"]],
+      ["set", ["features", 3, "translate"], ["(-790 mm)", "(-810 mm)", "(0 mm)"]]
+    ]
+  },
+  "cases": [
+    {"name": "0.68.0 corrected", "draft": ["legacy"]},
+    {"name": "0.76.0 native", "draft": ["native"]},
+    {"name": "0.68.0 reopened and saved on 0.76.0", "draft": ["resaved"]},
+    {"name": "0.76.0 native plus old correction", "draft": ["resaved", "frame"], "reject":"An independent placement"},
+    {"name": "renamed old correction", "draft": ["resaved", ["set", ["features", 3, "name"], "Move2"]]},
+    {"name": "renaming does not hide a double", "draft": ["resaved", "frame", ["set", ["features", 3, "name"], "Move2"], "scale"], "reject":"An independent placement"},
+    {"name": "native then scale and change placement", "draft": ["native", "scale", ["set", ["occurrences", {"id":41}, "transform", 3, 0], 5]], "moved":[41]},
+    {"name": "native then intentional body move, regardless of label", "draft": ["resaved", "frame", ["set", ["features", 3, "translate", 1], "5 mm"]]},
+    {"name": "native then scale then intentional old-distance move", "draft": ["resaved", "frame", "scale", ["swap", ["features", 3], ["features", 4]]]},
+    {"name": "already edited body, then native copy", "draft": ["native", "scale", ["set", ["features", 3, "component"], 22],
+      ["set", ["features", 3, "bodies", 0], "ST-MOUNT-004-BatGuide_v4_B [ST-MOUNT-004-BatGuide_v4_B]"],
+      ["swap", ["features", 3], ["features", 2]], ["swap", ["features", 2], ["features", 1]]]},
+    {"name": "stripped native", "draft": ["resaved", "noFix"], "reject":"An independent placement"},
+    {"name": "stripped then scaled", "draft": ["resaved", "noFix", "scale"], "reject":"An independent placement"},
+    {"name": "legacy correction missing", "draft": ["legacy", "noFix"], "reject":"An independent placement"},
+    {"name": "legacy wrong sign", "draft": ["legacy", ["set", ["features", 3, "translate", 1], "780 mm"]], "reject":"An independent placement"},
+    {"name": "legacy wrong body", "draft": ["legacy", ["set", ["features", 3, "bodies", 0], "another"]], "reject":"An independent placement"},
+    {"name": "legacy suppressed correction", "draft": ["legacy", ["set", ["features", 3, "suppressed"], true]], "reject":"An independent placement"},
+    {"name": "legacy correction has parameter", "draft": ["legacy", ["set", ["features", 3, "translate", 1], "d1 - 780 mm"]], "reject":"An independent placement"},
+    {"name": "legacy correction in another part", "draft": ["resaved", ["set", ["features", 3, "component"], 22]], "reject":"An independent placement"},
+    {"name": "intervening edit between copy and transfer", "draft": ["native", "scale", ["swap", ["features", 2], ["features", 3]]], "reject":"An independent placement"},
+    {"name": "reversed offset", "draft": ["native", ["set", ["features", 1, "copy_frames", 0, 3, 1], -780]], "reject":"An independent placement"},
+    {"name": "tiny offset drift", "draft": ["native", ["set", ["features", 1, "copy_frames", 0, 3, 1], 780.0000000001]], "reject":"An independent placement"},
+    {"name": "wrong transfer", "draft": ["native", ["set", ["features", 2, "transform", 3, 1], -779]], "reject":"An independent placement"},
+    {"name": "boolean is not one", "draft": ["native", ["set", ["features", 1, "copy_frames", 0, 0, 0], true]], "reject":"An independent placement"},
+    {"name": "missing frame", "draft": ["native", ["del", ["features", 1, "copy_frames", 0]]], "reject":"An independent placement"},
+    {"name": "offset and frame altered together", "draft": ["native", ["set", ["body_offsets", "ST-MOUNT-004-BatGuide_v4_B [ST-MOUNT-004-BatGuide_v4_B]", 3, 1], 1], ["set", ["features", 1, "copy_frames", 0, 3, 1], 1]], "reject":"Imported bodies"},
+    {"name": "offset-free body", "both":["noOffset"], "draft":["resaved", "noFix"]},
+    {"name": "offset map absent", "both":[["del", ["body_offsets"]]], "draft":["resaved", "noFix"]},
+    {"name": "missing offset cannot mean arbitrary frame", "both":["noOffset"], "draft":["native"], "reject":"An independent placement"},
+    {"name": "nonrigid source and frame", "both":[["set", ["body_offsets", "ST-MOUNT-004-BatGuide_v4_B [ST-MOUNT-004-BatGuide_v4_B]", 0, 0], 2]],
+      "draft":["native", ["set", ["features", 1, "copy_frames", 0, 0, 0], 2]], "reject":"An independent placement"},
+    {"name": "distinct native offsets in unsorted source order", "both":["second","secondOffset"], "draft":["native","copyBoth","secondFrame"]},
+    {"name": "swapped frames", "both":["second","secondOffset"], "draft":["native","copyBoth","secondFrame",["swap", ["features", 1, "copy_frames", 0], ["features", 1, "copy_frames", 1]]], "reject":"An independent placement"},
+    {"name": "mixed old and new frames", "both":["second","secondOffset"], "draft":["native","copyBoth","secondIdentity"], "reject":"An independent placement"},
+    {"name": "one offset and one offset-free body", "both":["second"], "draft":["native","copyBoth","secondIdentity"]},
+    {"name": "legacy common correction", "both":["second","equalOffsets"], "draft":["legacy","copyBoth","secondIdentity",["push", ["features", 3, "bodies"], "A second body (2)"]]},
+    {"name": "no common correction for different offsets", "both":["second","secondOffset"], "draft":["legacy","copyBoth","secondIdentity",["push", ["features", 3, "bodies"], "A second body (2)"]], "reject":"An independent placement"},
+    {"name": "native quarter turn", "both":["rotated"], "draft":["native",["set", ["features", 1, "copy_frames", 0], [[0,1,0,0],[-1,0,0,0],[0,0,1,0],[20,40,0,1]]]]},
+    {"name": "legacy quarter turn, translated parent", "both":["rotated"], "draft":["resaved","turn"]},
+    {"name": "legacy quarter turn about wrong axis", "both":["rotated"], "draft":["resaved","turn",["set", ["features", 3, "rotate_axis"], [1,0,0]]], "reject":"An independent placement"},
+    {"name": "legacy rotated parent", "both":[["set", ["occurrences", {"id":21}, "transform"], [[0,1,0,0],[-1,0,0,0],[0,0,1,0],[150,0,5,1]]]],
+      "draft":["legacy", ["set", ["features", 3, "origin"], ["(0 mm)", "-1 * (0 mm) + 150 mm", "(0 mm) - 5 mm"]],
+        ["set", ["features", 3, "translate"], ["(0 mm)", "-1 * (780 mm)", "(0 mm)"]]]}
+  ]
+}
