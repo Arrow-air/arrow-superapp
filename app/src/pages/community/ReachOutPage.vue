@@ -68,7 +68,7 @@ const pick = async (id: string) => {
 const current = computed<Person | null>(() => sel.value ?? list.value[0]?.p ?? null);
 const excerpt = (p: Person) => {
   if (p.profile?.story) return p.profile.story;
-  if (p.profile?.wants_to_build) return `Goal: ${p.profile.wants_to_build}`;
+  if (p.profile?.wants_to_build) return `Bio: ${p.profile.wants_to_build}`;
   return teamAdded(p) ? `Added by ${teamName(p.added_by) || 'the team'}: ${p.source ?? ''}` : '';
 };
 const since = (p: Person) => {
@@ -259,7 +259,7 @@ const afterOpen = computed(() => !!who.value && (showAfter.value || status.value
               :data-q="r.p.id" :data-score="stage === 'queue' ? r.score : undefined" @click="pick(r.p.id)"
             >
               <span class="qrow">
-                <PersonAvatar :name="r.p.name" :size="22" />
+                <PersonAvatar :name="r.p.name" :look="r.p.profile?.look" :size="22" />
                 <b class="nm">{{ r.p.name }}</b>
                 <span v-if="teamAdded(r.p)" class="acct">no account</span>
                 <span class="faint small when">{{ since(r.p) }}</span>

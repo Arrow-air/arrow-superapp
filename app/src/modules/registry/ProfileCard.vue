@@ -2,16 +2,16 @@
 import { computed } from 'vue';
 import Icon from '../../frame/Icon.vue';
 import DisciplineChip from './DisciplineChip.vue';
-import { initialsOf, localTime } from './taxonomy';
+import PersonAvatar from './PersonAvatar.vue';
+import { localTime } from './taxonomy';
+import type { Look } from '../../lib/look';
 import type { Card } from '../../lib/registry';
 
 // A person's public card: what the contributor map shows, at the precision
 // they chose (the card's city is null at country precision). The wizard
 // previews it live; Your Arrow and the registry show it as saved.
-const props = defineProps<{ card: Pick<Card, 'name' | 'city' | 'country' | 'tz' | 'disciplines' | 'blurb' | 'discord' | 'github' | 'joined'> }>();
+const props = defineProps<{ card: Pick<Card, 'name' | 'city' | 'country' | 'tz' | 'disciplines' | 'blurb' | 'discord' | 'github' | 'joined'>; look?: Look | null }>();
 
-const HUES = ['indigo', 'jade', 'plum', 'amber', 'sky', 'red'];
-const hue = computed(() => HUES[[...props.card.name].reduce((a, c) => a + c.charCodeAt(0), 0) % HUES.length]);
 const place = computed(() => [props.card.city, props.card.country].filter(Boolean).join(', '));
 const time = computed(() => localTime(props.card.tz));
 const since = computed(() => {
@@ -24,7 +24,7 @@ const since = computed(() => {
 <template>
   <div class="pcard">
     <div class="top">
-      <span class="av" :style="{ background: `var(--${hue}-9)` }" aria-hidden="true">{{ initialsOf(card.name) }}</span>
+      <PersonAvatar :name="card.name" :look="look" :size="36" />
       <div class="who">
         <div class="nm">{{ card.name }}</div>
         <div v-if="place || time" class="where">{{ place }}<template v-if="place && time"> · </template><template v-if="time">{{ time }} local</template></div>
@@ -45,7 +45,6 @@ const since = computed(() => {
 <style scoped>
 .pcard { padding: 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-raised, var(--slate-2)); }
 .top { display: flex; align-items: center; gap: 10px; }
-.av { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 50%; color: #fff; font-size: 12px; font-weight: 600; }
 .who { min-width: 0; }
 .nm { color: var(--fg); font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
 .where { color: var(--fg-faint); font-size: var(--text-sm); }

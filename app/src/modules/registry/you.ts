@@ -30,8 +30,8 @@ export function helloDraft(me: Person): string {
   const lines = [`Hi all, I'm ${first || 'new here'}${first && where ? ` from ${where}` : ''}.`];
   const goal = pr?.wants_to_build?.trim();
   if (goal) lines.push(sentence(isSentence(goal) ? goal : `What I'd like to work on: ${lower(goal)}`));
-  const can = (pr?.can ?? []).slice(0, 3).map(lower);
-  const learn = (pr?.learn ?? []).slice(0, 2).map(lower);
+  const can = (pr?.can ?? []).slice(0, 3);
+  const learn = (pr?.learn ?? []).slice(0, 2);
   if (can.length && learn.length) lines.push(`I do ${listing(can)}, and I'm learning ${listing(learn)}.`);
   else if (can.length) lines.push(`I do ${listing(can)}.`);
   else if (learn.length) lines.push(`I'm learning ${listing(learn)}.`);

@@ -1,7 +1,8 @@
 // Walks the registry's newcomer side against a built demo dist (no Supabase
-// env): the join wizard's four questions from a ref link to done, with their
-// validation and a reload in the middle, the optional sections after it, "just
-// following" skipping the skills, editing a finished profile; Your Arrow with the saved answers and matches; the
+// env): joining from a ref link to the member card (a name and a look, then one
+// sentence to fill in), with its validation and a reload in the middle, the
+// quiet top bar and its way out, the optional sections on the dashboard after
+// it, "just following" skipping the skills, editing a finished profile; Your Arrow with the saved answers and matches; the
 // Contributor Dashboard button; phone width and the light theme; no console
 // errors. Screenshots of every step at 390 and 1440 px to /tmp/registry-shots.
 // npm run build && node e2e/registry.cjs
@@ -47,6 +48,10 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
   const fits = (p) => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
   const tabs = async (p) => (await p.locator('.steps button').allInnerTexts()).join(' ');
   const tab = (p, s) => p.locator(`[data-goto="${s}"]`).click().then(() => p.waitForSelector(`section[data-step="${s}"]`));
+  // Joining: its parts, the main button (one beside the sentence, one in a phone's panel), the open choices.
+  const parts = async (p) => (await p.locator('[data-part]').evaluateAll((x) => x.map((e) => e.lastChild.textContent.trim()))).join(' ');
+  const lead = (p) => p.locator('[data-lead]').click().then(() => p.waitForTimeout(250));
+  const menu = (p, id) => p.waitForSelector(`[data-menu="${id}"]`);
   // A skill, found by the search: can do, or want to learn.
   const skill = async (p, name, kind = 'can do') => {
     await p.locator('[data-skill-search]').fill(name);
@@ -63,110 +68,142 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
     if (desk) {
       check(!(await p.getByRole('button', { name: /Discord/ }).count()) && (await p.locator('section[data-step="signin"]').innerText()).includes('Discord sign-in is coming soon'), 'sign in with GitHub or email; Discord is coming soon');
       check(!(await p.locator('.steps').count()) && !(await p.locator('.sidebar').isVisible()), 'the sign-in step has no progress bar, and the wizard no sidebar');
+      check(!(await p.locator('[data-dashboard-button], .appsel, .search').count()) && (await p.locator('[data-leave]').innerText()) === 'Exit', 'joining, the top bar has no navigation, just a way out');
+      const guide = await p.request.get(new URL(await p.locator('[data-agent-guide]').getAttribute('href'), p.url()).href);
+      const text = await guide.text();
+      check(guide.ok() && text.startsWith('# Joining Arrow'), 'the sign-in step links the guide for AI agents');
+      // The guide lists every choice by name: it has to keep up with the app.
+      const src = require('esbuild').buildSync({ stdin: { contents: "export { TAXONOMY, LANES } from './src/lib/registry';", resolveDir: `${__dirname}/..`, loader: 'ts' }, bundle: true, write: false, format: 'cjs', platform: 'node', define: { 'import.meta.env': '{}' }, logLevel: 'silent' }).outputFiles[0].text;
+      const mod = { exports: {} };
+      new Function('module', 'exports', 'require', 'localStorage', src)(mod, mod.exports, require, { getItem: () => null, setItem() {}, removeItem() {} });
+      const { TAXONOMY, LANES } = mod.exports;
+      const missing = [...TAXONOMY.map(([g, , , tags]) => `- ${g}: ${tags.join(', ')}`), ...Object.values(LANES).map((l) => `- ${l}: `)].filter((l) => !text.includes(l) && !text.includes(l.replace(/: $/, '\n')));
+      check(!missing.length, `the guide lists every interest and skill as the app does${missing.length ? `: ${missing.join(' | ')}` : ''}`);
     } else check(await fits(p), `${w}: sign-in fits the screen`);
     await p.getByRole('button', { name: 'Continue with GitHub' }).click();
-    await p.waitForSelector('section[data-step="interests"]');
-    check(p.url().includes('step=interests'), `${w}: GitHub (demo) goes on to "What brings you to Arrow?"`);
+    await p.waitForSelector('#js-first');
+    check(true, `${w}: GitHub (demo) goes on to their name`);
+
+    // Their name, colour and icon.
     if (desk) {
-      check((await tabs(p)) === 'Interests Projects Goal Skills', 'joining is four questions');
-      await next(p);
-      check(await step(p) === 'interests' && (await p.locator('.err').innerText()).includes('Pick at least one'), 'an interest is required');
+      check((await parts(p)) === 'You Contribute Interests Skills', 'joining has four parts');
+      await p.locator('#js-first').fill('');
+      await p.locator('[data-named]').click();
+      check(await p.locator('#js-first').getAttribute('aria-invalid') === 'true' && await p.locator('.say').count() === 0, 'a name is required');
+      check(await p.locator('[data-look-icon]').count() === 27 && await p.locator('[data-look-color]').count() === 10, 'ten colors and 27 icons to pick from');
+    }
+    await p.locator('#js-first').fill('Maya Okafor');
+    if (desk) {
+      await p.locator('[data-named]').click();
+      check(await p.locator('.say').count() === 0 && await p.locator('.first .err').count() >= 1, 'and so are a color and an icon');
+      await p.locator('#js-discord').fill('m'.repeat(41));
+    }
+    await p.locator('[data-look-color="teal"]').click();
+    await p.locator('[data-look-icon="lotus"]').click();
+    if (desk) {
+      await p.locator('[data-named]').click();
+      check(await p.locator('#js-discord').getAttribute('aria-invalid') === 'true' && await p.locator('.say').count() === 0, 'a Discord username is 40 characters at most');
+    }
+    await p.locator('#js-discord').fill('maya.builds');
+    await shoot(p, `${tag}-02-name`);
+    if (!desk) check(await fits(p), `${w}: the name fits`);
+    await p.locator('[data-named]').click();
+    await p.waitForSelector('.say');
+
+    // The sentence: beside its choices at the desk, over them on a phone.
+    if (!desk) await p.locator('[data-blank="lanes"]').click();
+    await menu(p, 'lanes');
+    if (desk) {
+      await lead(p);
+      check(await p.locator('[data-menu="lanes"] .err').count() === 1, 'at least one way to contribute is required');
     }
     await p.locator('[data-lane="hardware"]').click();
     await p.locator('[data-lane="engineer"]').click();
-    check((await p.locator('.wiznav').innerText()).includes('2 selected'), `${w}: counts the interests`);
-    await shoot(p, `${tag}-02-interests`);
-    if (!desk) check(await fits(p), `${w}: interests fit`);
-    await next(p);
-
-    check(await step(p) === 'projects', `${w}: on to projects`);
+    const said = async () => (await p.locator('.say').innerText()).replace(/\s+/g, ' ').replace(/ ([.,])/g, '$1');
+    check((await said()).includes('contribute to building hardware and design and engineering'), `${w}: the sentence says what they ticked`);
+    await shoot(p, `${tag}-03-contribute`);
+    if (!desk) check(await fits(p), `${w}: contribute fits`);
+    await lead(p);
+    await menu(p, 'projects');
     if (desk) {
       const on = () => p.locator('[data-follow][aria-checked="true"]').count();
-      await p.locator('[data-follow-all]').click();
-      check(await on() === await p.locator('[data-follow]').count(), 'Follow everything picks every project');
-      await p.locator('[data-follow-all]').click();
-      check(await on() === 0, 'and then clears them');
-      await p.locator('[data-follow="quiver"]').click();
+      const all = p.getByRole('button', { name: 'Follow everything' });
+      await all.click();
+      check(await on() === await p.locator('[data-follow]').count() && (await said()).includes('interested in all of it'), 'Follow everything picks every project');
+      for (const x of await p.locator('[data-follow]').all()) await x.click();
+      check(await on() === 0, 'each one clears again');
+      await lead(p);
+      check(await p.locator('[data-menu="projects"] .err').count() === 1, 'at least one project is required');
     }
-    await shoot(p, `${tag}-02b-projects`);
-    if (!desk) check(await fits(p), `${w}: projects fit`);
-    await next(p);
-
-    check(await step(p) === 'goal', `${w}: on to the goal`);
-    if (desk) {
-      await p.locator('#name').fill('');
-      await next(p);
-      check(await step(p) === 'goal' && (await p.locator('#wtb-err').count()) === 1 && (await p.locator('#name').getAttribute('aria-invalid')) === 'true', 'a goal and a name are required, each with its message');
-      const goal = () => p.locator('#wtb').inputValue();
-      await p.locator('[data-idea="projects"]').click();
-      check((await goal()) === 'I\'d like to learn more about Quiver.' && !(await p.locator('#wtb-err').count()), 'a starting point fills the goal and clears the error');
-      await tab(p, 'projects');
-      await p.locator('[data-follow="longshot"]').click();
-      await next(p);
-      check((await goal()) === 'I\'d like to learn more about Quiver and Longshot.', 'an untouched starting point follows a changed answer');
-      await p.locator('[data-idea="hardware"]').click();
-      check((await goal()) === 'I\'d like to make or assemble parts near me.', 'another starting point replaces it');
-      await p.locator('#wtb').fill('My own words.');
-      await p.locator('[data-idea="engineer"]').click();
-      check((await goal()) === 'My own words. I\'d like to design aircraft parts in CAD.', 'but their own words stay');
-    }
-    await p.locator('#wtb').fill('A Longshot pack for my own Quiver first, then packs for other people\'s');
-    await p.locator('#name').fill('Maya Okafor');
+    for (const id of ['quiver', 'longshot']) { const x = p.locator(`[data-follow="${id}"]`); if (await x.getAttribute('aria-checked') !== 'true') await x.click(); }
+    check((await said()).includes('interested in Quiver and Longshot'), `${w}: and what they're interested in`);
+    await shoot(p, `${tag}-04-interests`);
+    if (!desk) check(await fits(p), `${w}: interests fit`);
     if (desk) {
       await p.waitForTimeout(150);
       await p.reload();
-      await p.waitForSelector('section[data-step="goal"]');
-      check((await p.locator('#wtb').inputValue()).startsWith('A Longshot pack'), 'a reload in the middle comes back to the same step with the answer');
-      await p.goto(`${BASE}/quiver/overview/summary`);
+      await p.waitForSelector('.say');
+      check((await p.locator('#js-name').inputValue()) === 'Maya Okafor' && (await said()).includes('contribute to building hardware and design and engineering') && (await said()).includes('Quiver and Longshot'), 'a reload in the middle keeps the answers');
+      await p.locator('[data-leave]').click();
+      await p.waitForSelector('[data-dashboard-button]');
+      check(!p.url().includes('/join') && !(await p.locator('[data-leave]').count()), 'Save and exit leaves, and the whole top bar is back');
       await p.goto(`${BASE}/join`);
-      await p.waitForSelector('section[data-step="goal"]');
-      check(true, 'leaving and opening /join again resumes where they stopped');
-      await p.goBack();
-      await p.goForward();
-      await p.waitForSelector('section[data-step="goal"]');
+      await p.waitForSelector('.say');
+      check((await said()).includes('Quiver and Longshot'), 'and Join picks up where they were');
+      await p.locator('[data-blank="projects"]').click();
+      if (!(await p.locator('[data-menu="projects"]').count())) await p.locator('[data-blank="projects"]').click();
+      await menu(p, 'projects');
+      await p.locator('[data-back]').click();
+      await menu(p, 'lanes');
+      check(true, 'Back goes to the choices before');
+      check((await p.locator('[data-lead]').innerText()) === 'Next: skills', 'and Next goes on to the first part with no answer');
+      await p.locator('[data-part="projects"]').click();
+      await menu(p, 'projects');
     }
-    await shoot(p, `${tag}-03-goal`);
-    if (!desk) check(await fits(p), `${w}: goal fits`);
-    await next(p);
-
-    check(await step(p) === 'skills', `${w}: on to skills`);
+    await lead(p);
+    await menu(p, 'skills');
     if (desk) {
-      const sug = p.locator('[data-skill-rows="suggested"] li');
-      check(await sug.count() === 8 && await p.locator('[data-skill="Machining"]').count() === 1 && await p.locator('[data-skill="CAD"]').count() === 1, 'suggests 8 skills, some for each interest');
-      check(await p.locator('[data-skill-group]').count() === 9, 'and lists all nine groups');
+      check(await p.locator('[data-skill]').count() === 43 && !(await p.getByRole('button', { name: /want to learn/ }).count()), 'all 43 skills, asking only what they can do');
+      await lead(p);
+      check(await p.locator('[data-menu="skills"] .err').count() === 1, 'at least one skill is required');
       await p.locator('[data-skill-search]').fill('zzz');
-      check((await p.locator('.skills').innerText()).includes('matches “zzz”'), 'a search with no match says so');
+      check(!(await p.locator('[data-skill]').count()), 'a search with no match lists none');
+      await p.locator('[data-skill-search]').fill('tokenom');
+      check(await p.locator('[data-skill="Tokenomics"]').count() === 1 && await p.locator('[data-skill]').count() === 1, 'the search finds a skill');
       await p.locator('[data-skill-search]').fill('');
     }
-    for (const t of ['Electrical', 'Power', 'Assembly']) await skill(p, t);
-    await skill(p, 'Firmware', 'want to learn');
-    if (desk) {
-      check((await p.locator('[data-counts]').innerText()) === '3 can do · 1 to learn', 'counts what they can do and want to learn');
-      await skill(p, 'Mechanical');
-      await skill(p, 'Mechanical', 'want to learn');
-      check((await p.locator('[data-counts]').innerText()) === '3 can do · 2 to learn', 'a skill is one or the other');
-      await skill(p, 'Mechanical', 'want to learn');
-      check((await p.locator('[data-counts]').innerText()) === '3 can do · 1 to learn', 'the same one again clears it');
-      check((await p.locator('[data-who-sees-short]').innerText()).includes('Anyone signed in to Arrow'), 'who sees the profile is said beside Finish');
-    }
-    await shoot(p, `${tag}-04-skills`);
-    if (!desk) check(await fits(p), `${w}: skills fit`);
-    check((await p.locator('[data-next]').innerText()) === 'Finish', `${w}: the fourth question finishes`);
+    for (const t of ['Electrical', 'Power', 'Assembly']) await p.locator(`[data-skill="${t}"]`).click();
+    check((await said()).includes('I can do Electrical, Power and Assembly'), `${w}: and what they can do`);
+    await shoot(p, `${tag}-05-skills`);
+    if (!desk) { check(await fits(p), `${w}: skills fit`); await lead(p); }
+
+    // A bio, if they like.
+    await p.locator('[data-blank="goal"]').click();
+    await p.locator('#js-goal').fill('A Longshot pack for my own Quiver first, then packs for other people\'s');
+    await shoot(p, `${tag}-06-bio`);
+    if (!desk) { check(await fits(p), `${w}: the bio fits`); await lead(p); }
+    check((await p.locator('.js').innerText()).includes('Anyone signed in to Arrow'), `${w}: who sees the profile is said beside the last button`);
+    check((await p.locator('[data-next]').innerText()) === 'Join Arrow', `${w}: the last button is Join Arrow`);
     await p.locator('[data-next]').click();
     await p.waitForSelector('section[data-step="done"]');
     check((await p.locator('section[data-step="done"] h1').innerText()) === 'You\'re in, Maya', `${w}: done: "You're in, Maya"`);
-    await p.waitForTimeout(300);
+    const mine = (await p.locator('[data-member-card]').innerText()).replace(/\s+/g, ' ');
+    check(mine.includes('Maya Okafor') && mine.includes('building hardware') && mine.includes('Quiver and Longshot') && mine.includes('Electrical, Power and Assembly'), `${w}: with their member card`);
     if (desk) {
-      check((await p.locator('.next3 .it').count()) === 3, 'done shows three next steps');
-      check((await p.locator('[data-extra]').count()) === 5, 'and five optional sections');
+      check(await p.locator('[data-dashboard-button]').count() === 1, 'and the whole top bar is back');
+      check((await p.locator('[data-done-projects] [data-project]').evaluateAll((x) => x.map((e) => e.dataset.project))).join() === 'quiver,longshot', 'and the projects they picked');
+      check((await p.locator('[data-hello] textarea').inputValue()).startsWith('Hi all, I\'m Maya') && (await p.locator('[data-copy-open]').getAttribute('href')) === 'https://discord.com/invite/arrow', 'and a hello to copy and post on Discord');
     }
-    await shoot(p, `${tag}-05-done`);
+    await shoot(p, `${tag}-07-done`);
     if (!desk) check(await fits(p), `${w}: done fits`);
 
-    // The optional sections: tabs of the finished profile, saved together.
+    // The optional sections wait on the dashboard: tabs of the finished profile, saved together.
+    await p.locator('[data-dashboard]').click();
+    await p.waitForSelector('[data-extras]');
+    if (desk) check(await p.locator('[data-extra]').count() === 5, 'the dashboard offers five optional sections');
     await p.locator('[data-extra="story"]').click();
     await p.waitForSelector('section[data-step="story"]');
-    check((await tabs(p)) === 'Interests Projects Goal Skills Story Place Time Links Privacy', `${w}: an optional section opens the profile to edit`);
+    check((await tabs(p)) === 'Interests Projects Bio Skills Story Place Time Links Privacy', `${w}: an optional section opens the profile to edit`);
     await p.getByLabel('Something you\'ve built, and what went wrong').fill('I built a 48 V, 14S5P e-bike pack from salvaged laptop cells. A sense lead chafed through on the frame and took the BMS with it.');
     if (desk) {
       await p.waitForTimeout(150);
@@ -175,6 +212,18 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
       check((await p.getByLabel('Something you\'ve built, and what went wrong').inputValue()).includes('sense lead chafed'), 'a reload while editing keeps the unsaved answer');
     }
     await shoot(p, `${tag}-06-story`);
+    // Editing, the skills have Want to learn too, and the full list is open.
+    await tab(p, 'skills');
+    await skill(p, 'Firmware', 'want to learn');
+    if (desk) {
+      check(await p.locator('[data-skill-group]').count() === 9 && !(await p.locator('[data-browse-skills]').count()), 'editing, the full list is open');
+      check((await p.locator('[data-counts]').innerText()) === '3 can do · 1 to learn', 'counts what they can do and want to learn');
+      await skill(p, 'Mechanical');
+      await skill(p, 'Mechanical', 'want to learn');
+      check((await p.locator('[data-counts]').innerText()) === '3 can do · 2 to learn', 'a skill is one or the other');
+      await skill(p, 'Mechanical', 'want to learn');
+      check((await p.locator('[data-counts]').innerText()) === '3 can do · 1 to learn', 'and again clears it');
+    }
     await tab(p, 'place');
     await p.locator('#city').fill('Houston');
     await p.locator('#country').fill('United States');
@@ -193,6 +242,7 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
     await shoot(p, `${tag}-08-time`);
     await tab(p, 'links');
     if (desk) check((await p.getByRole('radio', { name: 'X', exact: true }).getAttribute('aria-checked')) === 'true' && (await p.locator('section[data-step="links"]').innerText()).includes('Filled in from your link (x-longshot-teardown)'), 'how they heard is filled in from the ref');
+    if (desk) check((await p.locator('#discord').inputValue()) === 'maya.builds', 'the Discord username they joined with is here');
     await p.locator('#discord').fill('maya.builds');
     await p.locator('#x').fill('@mayabuilds');
     if (desk) {
@@ -241,9 +291,9 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
   await walk(p, 1440, true);
   const you = await p.locator('main').innerText();
   check(/^Good (morning|afternoon|evening), Maya$/.test(await p.locator('h1.title').innerText()), 'Your Arrow greets them by first name and time of day');
-  check(you.includes('Your goal: A Longshot pack for my own Quiver first'), 'what they want to build is the line under it');
+  check(you.includes('Your bio: A Longshot pack for my own Quiver first'), 'what they want to build is the line under it');
   const hello = await p.locator('#hello').inputValue();
-  check(hello.startsWith('Hi all, I\'m Maya from Houston.') && hello.includes('What I\'d like to work on: a Longshot pack') && hello.includes('electrical, power and assembly'), 'a hello for #introductions drafted from their answers');
+  check(hello.startsWith('Hi all, I\'m Maya from Houston.') && hello.includes('What I\'d like to work on: a Longshot pack') && hello.includes('Electrical, Power and Assembly'), 'a hello for #introductions drafted from their answers');
   check((await p.getByRole('link', { name: /Open Arrow's Discord/ }).getAttribute('href')) === 'https://discord.com/invite/arrow', 'a link to Arrow\'s Discord');
   check(!(await p.locator('[data-check="call"]').count()), 'no welcome call item while WELCOME_CALL is unset');
   const matches = await p.locator('[data-match]').evaluateAll((els) => els.map((e) => e.getAttribute('data-match') + ' | ' + e.innerText.replace(/\s+/g, ' ')));
@@ -304,8 +354,18 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
   check((await p.locator('#wtb').inputValue()).startsWith('A Longshot pack') && (await p.locator('#name').inputValue()) === 'Maya Okafor', 'the goal and name come back');
   await p.locator('#wtb').fill('Never saved');
   await p.locator('[data-cancel]').click();
+  await p.waitForSelector('[data-discard-ask]');
+  await p.locator('[data-keep]').click();
+  check((await p.locator('#wtb').inputValue()) === 'Never saved', 'Cancel asks before it loses a change; Keep editing keeps it');
+  await p.locator('[data-cancel]').click();
+  await p.locator('[data-discard]').click();
   await p.waitForSelector('[data-wtb]');
-  check(!(await p.locator('[data-wtb]').innerText()).includes('Never saved'), 'Cancel leaves the profile as it was');
+  check(!(await p.locator('[data-wtb]').innerText()).includes('Never saved'), 'Discard leaves the profile as it was');
+  await edit();
+  await tab(p, 'time');
+  await p.locator('[data-cancel]').click();
+  await p.waitForSelector('[data-wtb]');
+  check(true, 'with nothing changed, Cancel just leaves');
   await edit();
   await tab(p, 'goal');
   await p.locator('#wtb').fill('');
@@ -344,23 +404,22 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
   await f.getByRole('link', { name: 'Fill in your profile' }).click();
   await f.waitForSelector('section[data-step="signin"]');
   await f.getByRole('button', { name: 'Continue with email' }).click();
-  await f.waitForSelector('section[data-step="interests"]');
+  await f.locator('#js-first').fill('Sam Watcher');
+  await f.locator('[data-look-color="gold"]').click();
+  await f.locator('[data-look-icon="sailboat"]').click();
+  await f.locator('[data-named]').click();
+  await menu(f, 'lanes');
   await f.locator('[data-lane="engineer"]').click();
   await f.locator('[data-lane="follow"]').click();
   check((await f.locator('[data-lane="engineer"]').getAttribute('aria-checked')) === 'false', '"Just following along" stands on its own');
-  check((await tabs(f)) === 'Interests Projects Goal', 'following: three questions, no skills');
-  await next(f);
-  await next(f);
-  check(await step(f) === 'goal' && (await f.locator('[data-next]').innerText()) === 'Finish', 'the goal is their last question');
-  await f.locator('[data-idea="projects"]').click();
-  check((await f.locator('#wtb').inputValue()) === 'I\'d like to keep up with Quiver.', 'with a starting point for someone following');
-  await f.locator('#name').fill('Sam Watcher');
-  await f.goto(`${BASE}/join?step=skills`);
-  await f.waitForSelector('section[data-step]');
-  check(await step(f) === 'goal', 'a follower can\'t be sent to the skills');
-  await next(f);
+  check((await parts(f)) === 'You Contribute Interests' && !(await f.locator('[data-blank="skills"]').count()), 'following: no skills asked');
+  await lead(f);
+  await menu(f, 'projects');
+  for (const x of await f.locator('[data-follow]').all()) if ((await x.getAttribute('aria-checked') === 'true') !== (await x.getAttribute('data-follow') === 'quiver')) await x.click();
+  await f.locator('[data-next]').click();
   await f.waitForSelector('section[data-step="done"]');
   const savedTz = () => f.evaluate(() => JSON.parse(localStorage.getItem('superapp:registry.v3')).people.find((x) => x.display_name === 'Sam Watcher')?.tz);
+  await f.locator('[data-dashboard]').click();
   await f.locator('[data-extra="links"]').click();
   await f.waitForSelector('section[data-step="links"]');
   await next(f);

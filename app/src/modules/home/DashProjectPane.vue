@@ -19,13 +19,11 @@ const props = defineProps<{ project: Project }>();
 const p = computed(() => props.project);
 const d = computed(() => projectDash(p.value.id));
 const work = computed(() => (d.value.tasks.length ? d.value.tasks.map((x) => x.t) : d.value.bounties).slice(0, 3));
+// What kind of project it is, then only what there is to say: no zeros (Gavin, Dec 29).
 const summary = computed(() => {
-  const x = d.value;
-  return [
-    `${x.open.length} open ${x.open.length === 1 ? 'thread' : 'threads'}`,
-    `${x.unanswered.length} waiting for a reply`,
-    `${x.prsOpen.length} open pull ${x.prsOpen.length === 1 ? 'request' : 'requests'}`,
-  ].join(' · ');
+  const x = d.value, say = (n: number, one: string, many: string) => (n ? [`${n} ${n === 1 ? one : many}`] : []);
+  const now = [...say(x.open.length, 'open thread', 'open threads'), ...say(x.unanswered.length, 'waiting for a reply', 'waiting for a reply'), ...say(x.prsOpen.length, 'open pull request', 'open pull requests')];
+  return [p.value.kind, ...(now.length ? now : ['nothing waiting'])].join(' · ');
 });
 </script>
 
@@ -33,9 +31,8 @@ const summary = computed(() => {
   <div class="pane ppane" :style="{ '--a9': `var(--${p.accent}-9)`, '--a11': `var(--${p.accent}-11)` }" :data-my-project="p.id" :aria-labelledby="`mp-${p.id}`">
     <header class="ph">
       <div class="pt">
-        <span class="pglass" :data-light="p.accent === 'amber' || undefined"><AppIcon :app="p.id" :icon="p.icon" active :size="20" /></span>
+        <span class="pglass" :data-light="p.accent === 'amber' || undefined"><AppIcon :app="p.id" :icon="p.icon" active :size="22" /></span>
         <div>
-          <span class="kick">You follow · {{ p.kind }}</span>
           <h2 :id="`mp-${p.id}`">{{ d.name }}</h2>
           <p>{{ summary }}</p>
         </div>
@@ -75,14 +72,16 @@ const summary = computed(() => {
   --pane: color-mix(in oklab, var(--slot-bg) 92%, var(--a9));
   background: linear-gradient(180deg, color-mix(in oklab, var(--slot-bg) 84%, var(--a9)), color-mix(in oklab, var(--slot-bg) 93%, var(--a9)) 75%);
 }
-.pt { display: flex; align-items: center; gap: 14px; }
+.pt { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.pt h2 { line-height: 1.1; }
+.pt p { margin-top: 4px; }
 .pglass {
-  display: grid; place-items: center; width: 46px; height: 46px; flex: none; border-radius: 13px; color: #fff;
+  display: grid; place-items: center; width: 50px; height: 50px; flex: none; border-radius: 14px; color: #fff;
   background: linear-gradient(165deg, color-mix(in oklab, var(--a9) 82%, white), var(--a9) 50%, color-mix(in oklab, var(--a9) 78%, black));
   box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--a9) 55%, black), inset 0 2px 0 -1px rgba(255, 255, 255, 0.5);
 }
 .pglass[data-light] { color: rgba(48, 30, 0, 0.88); }
-.kick { color: var(--a11); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
+.ppane .ph { align-items: center; }
 .trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
 .lrow, .trow { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 10px; color: inherit; text-decoration: none; }
 .lrow { padding: 4px; }

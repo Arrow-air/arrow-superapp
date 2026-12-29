@@ -4,6 +4,7 @@ import Avatar from '../threads/Avatar.vue';
 import { person } from '../threads/store';
 import { remote } from '../../lib/backend';
 import { DEMO_AVATAR } from '../../frame/account';
+import { myLook } from '../../frame/me';
 import { claim, claimOf, mine, release, timeLeft, type ClaimKind } from './claims';
 
 // "I'll take this" on one piece of shared upkeep (modules/home/claims.ts).
@@ -34,7 +35,7 @@ import { entryFor, loadWork, canPost } from '../growth/work';
     <span v-else>Logged</span>
   </span>
   <span v-else-if="isMine" class="clm on mine" :data-claim="`${kind}:${refId}`" data-claim-state="mine">
-    <img v-if="!remote" class="pic" :src="DEMO_AVATAR" alt="" /><Avatar v-else id="me" :size="16" />
+    <img v-if="!remote && !myLook" class="pic" :src="DEMO_AVATAR" alt="" /><Avatar v-else id="me" :size="16" />
     <span>You're on it<template v-if="!compact"> · {{ timeLeft(c!) }}</template></span>
     <RouterLink v-if="!compact && canPost" class="let" :to="logTo" data-claim-log>Log it</RouterLink>
     <button v-if="!compact" type="button" class="let" @click="release(kind, refId)">Let go</button>

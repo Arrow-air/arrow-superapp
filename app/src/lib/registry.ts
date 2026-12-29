@@ -7,6 +7,7 @@
 import { DEMO_NAME } from '../frame/account';
 import { reactive } from 'vue';
 import { remote, sb } from './backend';
+import type { Look } from './look';
 import { SAMPLE_NOTES, SAMPLE_PEOPLE, SAMPLE_SKILLS, SAMPLE_TEAM } from '../data/registry-sample';
 
 // Vocabularies --------------------------------------------------------------
@@ -39,8 +40,8 @@ export const TOOLS: Record<Tool, string> = {
   spot: 'Spot welder', scope: 'Scope and bench supply', composite: 'Composite layup', weld: 'Welder', field: 'A field to fly', aircraft: 'Own drone, 25 kg class',
 };
 export const LANES: Record<Lane, string> = {
-  engineer: 'Design and engineer', hardware: 'Build hardware locally', fly: 'Fly and test', code: 'Write software',
-  story: 'Create and share', dao: 'Govern and fund', follow: 'Just following along',
+  engineer: 'Design and engineering', hardware: 'Building hardware', fly: 'Flying and testing', code: 'Writing software',
+  story: 'Creating and sharing', dao: 'Governance and funding', follow: 'Just following along',
 };
 export const BUILD_OPTIONS: Record<BuildOption, string> = {
   own: 'Build my own Quiver or pack', parts: 'Make parts for the project', day: 'Help at a build day', host: 'Host a build day', fly: 'Fly and test',
@@ -100,6 +101,8 @@ export interface Profile {
   map_disciplines: string[];
   /** The projects they follow (project ids from frame/nav), one dashboard pane each. */
   projects?: string[];
+  /** Their colour, and their icon or photo. */
+  look?: Look | null;
   agent_drafted: boolean;
   updated_at: string;
   finished_at: string | null;
@@ -202,7 +205,7 @@ export type ProfileFields = Partial<{
   tz: string | null; map: MapPrecision; wants_to_build: string; lanes: Lane[]; can: string[]; learn: string[]; experience: string;
   story: string; tools: Tool[]; build: BuildOption[]; travel: string; hours: string; availability: string; wants: Want[]; never: string;
   links: Link[]; heard_from: string; blurb: string; map_disciplines: string[]; call_ok: boolean; call_windows: string; agent_drafted: boolean;
-  projects: string[];
+  projects: string[]; look: Look;
 }>;
 
 export interface NewPerson {
@@ -302,7 +305,8 @@ export async function saveProfile(fields: ProfileFields, finish = false): Promis
   if (!remote) return demoSave(fields, finish);
   const ref = joinRef();
   // Projects have their own function (20261214100000), after the profile exists.
-  const { projects, ...rest } = fields;
+  // Their look has no column yet: it stays in this browser (lib/look.ts), which JoinPage sees to.
+  const { projects, look: _look, ...rest } = fields;
   const r = await rpc<Person>('sa_save_profile', { p_profile: ref && !rest.ref ? { ...rest, ref } : rest, p_finish: finish });
   forgetJoinRef();
   if (projects !== undefined && r.profile) r.profile.projects = await rpc<string[]>('sa_set_projects', { p_projects: projects });

@@ -9,6 +9,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import Icon from '../frame/Icon.vue';
 import ProfileCard from '../modules/registry/ProfileCard.vue';
+import { myLook } from '../frame/me';
 import WalletsCard from '../modules/wallet/WalletsCard.vue';
 import { matchedFrom, matchesFor } from '../modules/registry/matching';
 import { DISCORD_INVITE, WELCOME_CALL, firstName, greeting, refreshHello, useTick } from '../modules/registry/you';
@@ -115,7 +116,7 @@ const steps = computed(() => [true, posted.value, ...(WELCOME_CALL ? [false] : [
 const doneCount = computed(() => steps.value.filter(Boolean).length);
 
 // Matched for you ----------------------------------------------------------------------
-const interests = computed(() => ({ can: pr.value?.can ?? [], learn: pr.value?.learn ?? [], tools: pr.value?.tools ?? [], lanes: pr.value?.lanes ?? [], build: pr.value?.build ?? [] }));
+const interests = computed(() => ({ can: pr.value?.can ?? [], learn: pr.value?.learn ?? [], tools: pr.value?.tools ?? [], lanes: pr.value?.lanes ?? [], build: pr.value?.build ?? [], projects: pr.value?.projects ?? [] }));
 const following = computed(() => interests.value.lanes.length === 1 && interests.value.lanes[0] === 'follow');
 const matches = computed(() => matchesFor(interests.value, threadState.threads, longshotGuide.steps, (q) => answers.list.some((a) => a.question === q)));
 
@@ -183,7 +184,7 @@ const card = computed<Card | null>(() => {
     <div v-else class="you">
       <div class="col">
         <h1 class="title">{{ hello }}</h1>
-        <p class="lede" data-wtb>Your goal: <span class="wtb">{{ wtb }}</span> Here's where to start.</p>
+        <p class="lede" data-wtb>Your bio: <span class="wtb">{{ wtb }}</span> Here's where to start.</p>
 
         <section class="sec" aria-labelledby="gs-h">
           <h2 id="gs-h">Getting started <span class="n">{{ doneCount }} of {{ steps.length }}</span></h2>
@@ -240,11 +241,11 @@ const card = computed<Card | null>(() => {
       </div>
 
       <aside class="col side">
-        <div class="callout indigo"><Icon name="people" :size="16" /><div><b>What happens next</b><br />A person on the core team reads every profile. If there's a fit, Thomas or a project lead will get in touch, usually within a week.</div></div>
+        <div class="callout indigo"><Icon name="people" :size="16" /><div><b>What happens next</b><br />Someone on the core team will read your profile and say hello.</div></div>
 
         <section class="sec" aria-labelledby="c-h">
           <h2 id="c-h">Your card</h2>
-          <ProfileCard v-if="card" :card="card" />
+          <ProfileCard v-if="card" :card="card" :look="myLook" />
           <p class="why" data-card-why>{{ me!.map === 'off'
             ? 'Not on the map. Anyone signed in to Arrow sees your profile: what you want to build, the story, what you can do, links, tools and time, but not where you are.'
             : `Public, on the map. Anyone signed in to Arrow also sees your story, what you can do, links, tools and time, and your ${me!.map === 'city' ? 'city' : 'country'} as on the map.` }}</p>

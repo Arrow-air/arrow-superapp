@@ -5,6 +5,7 @@ import {
   activity, contributor, formatMoney, quote, quoteValue, shortAddress, type Quote, DEMO_AVATAR } from './account';
 import { etherscan, myArrow, myLinks, powerFor, wallets } from '../modules/wallet/wallet';
 import Avatar from '../modules/threads/Avatar.vue';
+import { myLook } from './me';
 import { remote } from '../lib/backend';
 import { session, signOut } from '../lib/session';
 import { arrowLine, arrowRate, ethLine, ethRate, usePrices } from '../lib/prices';
@@ -74,7 +75,7 @@ async function copyAddress() {
 <template>
   <Drawer v-model:open="open" title="Wallet" :description="remote ? 'Your ARROW and the wallets you linked.' : 'Your balance and recent activity.'">
     <div class="identity">
-      <Avatar v-if="remote" id="me" :size="40" class="avatar-live" />
+      <Avatar v-if="remote || myLook" id="me" :size="40" class="avatar-live" />
       <span v-else class="avatar" aria-hidden="true"><img :src="DEMO_AVATAR" alt="" /></span>
       <div class="who">
         <span class="name" data-drawer-name>{{ name }}</span>

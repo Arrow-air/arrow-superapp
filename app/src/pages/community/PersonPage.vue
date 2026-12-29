@@ -194,7 +194,7 @@ const earned = computed<Entry[]>(() => {
     <div v-else-if="p" class="person" :class="{ withteam: showTeam }">
       <div class="main">
         <header class="phead">
-          <PersonAvatar :name="p.name" :size="56" />
+          <PersonAvatar :name="p.name" :look="p.profile?.look" :size="56" />
           <div class="grow">
             <div class="titlerow">
               <h1 data-name>{{ p.name }}</h1>
@@ -212,7 +212,7 @@ const earned = computed<Entry[]>(() => {
               <span v-if="clock"><Icon name="clock" :size="13" />{{ clock }}</span>
               <span v-if="came"><Icon name="flag" :size="13" />{{ came }}</span>
             </div>
-            <p v-if="wtb" class="wtb" data-wtb><span class="faint">Goal</span> “{{ wtb }}”</p>
+            <p v-if="wtb" class="wtb" data-wtb><span class="faint">Bio</span> “{{ wtb }}”</p>
           </div>
         </header>
 

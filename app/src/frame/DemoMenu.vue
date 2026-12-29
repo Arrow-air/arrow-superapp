@@ -4,7 +4,8 @@ import type { Role } from '../modules/threads/weights';
 import { resetDemo, state, touched } from '../modules/threads/store';
 import { resetDemoWallets, wallets } from '../modules/wallet/wallet';
 import { resetDemoGovernance } from '../modules/governance/governance';
-import { registryDemo, resetRegistryDemo, setDemoSignedOut } from '../lib/registry';
+import { DEMO_ME, registryDemo, resetRegistryDemo, setDemoSignedOut } from '../lib/registry';
+import { forgetLook } from '../lib/look';
 import { forgetDraft } from '../modules/registry/join';
 import { loadCommunity } from '../modules/registry/community';
 
@@ -34,6 +35,7 @@ function reset() {
     resetDemoGovernance();
     // The registry's sample people, and the visitor's own profile and join answers.
     resetRegistryDemo();
+    forgetLook(DEMO_ME);
     void loadCommunity(true);
     forgetDraft();
     open.value = false;

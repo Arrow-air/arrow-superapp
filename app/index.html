@@ -5,6 +5,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Arrow</title>
+    <link rel="help" type="text/plain" href="./join.txt" title="How an AI agent joins Arrow for someone" />
     <script>
       // Apply the saved theme before first paint so there's no flash.
       try { document.documentElement.dataset.theme = localStorage.getItem('arrow.theme') || 'system'; }
@@ -13,6 +14,7 @@
   </head>
   <body>
     <div id="app"></div>
+    <noscript>This app needs JavaScript. If you're an AI agent joining Arrow for someone, your guide is at <a href="./join.txt">join.txt</a>.</noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

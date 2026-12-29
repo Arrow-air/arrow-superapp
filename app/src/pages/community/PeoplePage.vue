@@ -154,7 +154,7 @@ const clock = (tz: string | null) => [localTime(tz), fromYou(tz)].filter(Boolean
           <tr v-for="p in rows" :key="p.id" :data-person="p.id" :class="{ on: p.id === opened }" :aria-current="p.id === opened ? 'true' : undefined" @click="open(p.id)">
             <td class="who">
               <div class="pcell">
-                <PersonAvatar :name="p.name" :size="28" />
+                <PersonAvatar :name="p.name" :look="p.profile?.look" :size="28" />
                 <div class="grow">
                   <RouterLink class="nm" :to="personTo(p.id)" @click.stop>{{ p.name }}</RouterLink>
                   <div v-if="p.profile?.wants_to_build" class="wtb">“{{ p.profile.wants_to_build }}”</div>

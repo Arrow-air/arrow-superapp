@@ -16,6 +16,9 @@ import { greeting, firstName } from '../registry/you';
 import { DEMO_AVATAR, DEMO_COLOR, DEMO_NAME } from '../../frame/account';
 import { session } from '../../lib/session';
 import { usePictureColor } from '../../lib/avatarColor';
+import { myLook } from '../../frame/me';
+import LookAvatar from '../registry/LookAvatar.vue';
+import ProfileExtras from '../registry/ProfileExtras.vue';
 import { remote } from '../../lib/backend';
 import { shortDate } from '../../data/quiver';
 import { tally, until } from '../governance/governance';
@@ -41,7 +44,8 @@ const hello = computed(() => `${greeting()}${helloName.value ? `, ${helloName.va
 // picture when signed in, Sleety's stand-in in the demo.
 const picture = computed(() => (remote ? session.member?.avatar_url ?? null : DEMO_AVATAR));
 const sampled = usePictureColor(picture);
-const me = computed(() => (remote ? sampled.value : DEMO_COLOR));
+// The colour they picked when they joined wins (Gavin, Dec 29).
+const me = computed(() => myLook.value?.color ?? (remote ? sampled.value : DEMO_COLOR));
 const ink = (accent: string) => (accent === 'amber' ? 'rgba(48, 30, 0, 0.88)' : 'rgba(255, 255, 255, 0.96)');
 const glass = (accent: string) => ({ '--a9': `var(--${accent}-9)`, '--ink': ink(accent) });
 
@@ -98,7 +102,8 @@ const latestCall = computed(() => meetings.value[0]);
   <div class="ov" data-home-overview>
     <div class="pane mine" :class="{ tinted: !!me }" :style="me ? { '--me': me } : undefined" :data-me-color="me ?? undefined">
       <header class="hero">
-        <img v-if="picture" class="me-pic" :src="picture" alt="" />
+        <LookAvatar v-if="myLook" :look="myLook" :size="56" flip />
+        <img v-else-if="picture" class="me-pic" :src="picture" alt="" />
         <div class="hi">
           <h1 class="title" data-home-hello>{{ hello }}</h1>
           <p class="sum">{{ summary }}</p>
@@ -118,6 +123,7 @@ const latestCall = computed(() => meetings.value[0]);
           <span class="fcta">{{ f.cta }} <Icon name="chevron-right" :size="12" /></span>
         </FrameCard>
       </section>
+      <ProfileExtras :me="profile" />
     </div>
 
     <DashProjectPane v-for="mp in myProjects" :key="mp.id" :project="mp" />

@@ -1,34 +1,38 @@
 <script setup lang="ts">
-// #/join: the join wizard, after Gavin's mockup (Dec 18). Sign in, then four
-// questions, one a screen: interests, projects to follow, a goal, skills. That
-// finishes the profile. The rest (story, place, time, links, privacy) is
-// optional: offered on the last screen, and sections of their own when someone
-// edits a finished profile here. Answers stay in this browser until saved
-// (modules/registry/join.ts); each step is saved once they're signed in.
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
+// #/join: sign in, then one sentence to fill in (JoinSentence.vue; Gavin, Dec
+// 29): a name, interests, projects to follow, skills. That finishes the
+// profile. The rest (story, place, time, links, privacy) is optional, offered
+// on their dashboard (ProfileExtras.vue). Someone editing a finished profile here gets every
+// section as a tab instead. Answers stay in this browser until saved
+// (modules/registry/join.ts); they're saved once they're signed in.
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import Icon from '../frame/Icon.vue';
 import ProfileCard from '../modules/registry/ProfileCard.vue';
 import SkillRows from '../modules/registry/SkillRows.vue';
+import JoinSentence from '../modules/registry/JoinSentence.vue';
 import {
-  CALL_WINDOWS, EXPERIENCE, EXTRA_STEPS, HEARD, HOURS, STEPS as STEP_ORDER, STEP_LABEL, TRAVEL, WHEN,
-  blankDraft, cardOf, draftFrom, fieldOfError, fieldsUpTo, following, forgetDraft, forgetPendingJoin, goalIdeas, heardFromRef,
-  loadDraft, mapDisciplines, mapOf, problemsOf, questionSteps, rememberPendingJoin, resumeStep, stepsFor, storeDraft,
+  CALL_WINDOWS, EXPERIENCE, HEARD, HOURS, STEPS as STEP_ORDER, STEP_LABEL, TRAVEL, WHEN,
+  blankDraft, cardOf, changedFrom, draftFrom, fieldOfError, fieldsUpTo, following, forgetDraft, forgetPendingJoin, goalIdeas, goalOf, heardFromRef,
+  loadDraft, mapDisciplines, mapOf, problemsOf, questionSteps, readGoal, rememberPendingJoin, stepsFor, storeDraft, toggleGoal,
   type JoinDraft, type Problems, type StepId,
 } from '../modules/registry/join';
-import { matchesFor, type MatchItem } from '../modules/registry/matching';
-import { DISCORD_INVITE, WELCOME_CALL, firstName } from '../modules/registry/you';
+import JoinDone from '../modules/registry/JoinDone.vue';
 import { BLURB_MAX, BUILD_OPTIONS, DEMO_ME, LANES, TOOLS, WANTS, myProfile, rememberJoinRef, saveProfile, type BuildOption, type Lane, type Person, type Tool, type Want } from '../lib/registry';
 import { remote } from '../lib/backend';
 import AppIcon from '../frame/AppIcon.vue';
 import { projects } from '../frame/nav';
+import { joining } from '../frame/quiet';
 import { DEMO_NAME } from '../frame/account';
+import LookPicker from '../modules/registry/LookPicker.vue';
+import { keepLook, lookFor } from '../lib/look';
 import { say, session, signInWithGitHub } from '../lib/session';
-import { state as threadState } from '../modules/threads/store';
-import { answers, loadAnswers } from '../modules/guide/store';
-import { longshotGuide } from '../projects/longshot/guide';
 import type { IconName } from '../frame/icons';
 import '../modules/registry/registry.css';
+
+// Every question, choice and limit in plain text, for someone's own agent
+// (public/join.txt: keep it in step with the questions here).
+const AGENT_GUIDE = `${import.meta.env.BASE_URL}join.txt`;
 
 const route = useRoute();
 const router = useRouter();
@@ -48,7 +52,6 @@ const me = ref<Person | null>(null);
 const phase = ref<'loading' | 'ready' | 'error'>('loading');
 const loadError = ref('');
 const busy = ref(false);
-const saveNote = ref('');
 const saveError = ref('');
 const problems = ref<Problems>({});
 const root = ref<HTMLElement>();
@@ -59,19 +62,17 @@ const qIndex = computed(() => questions.value.indexOf(d.step));
 const isFinished = computed(() => !!me.value?.profile?.finished_at);
 const hasAnswers = (x: JoinDraft) => !!(x.wants_to_build.trim() || x.lanes.length || x.can.length || x.learn.length || x.story.trim());
 
+// Joining, it's one sentence with menus; the sections are for editing.
+const asSentence = computed(() => signedIn.value && !d.edit && d.step !== 'signin' && d.step !== 'done');
+
 // Steps ------------------------------------------------------------------------
 const last = computed(() => questions.value[questions.value.length - 1]);
-/** The step someone may be on: sign-in first, and nothing past a question
- * that needs an answer until it has one. */
+/** The step someone may be on: sign-in first; joining, just the sentence. */
 function allowed(s: StepId): StepId {
   if (!signedIn.value) return 'signin';
-  if (s === 'done') return finishedNow.value || isFinished.value ? 'done' : last.value;
-  const target = s === 'signin' ? 'interests' : steps.value.includes(s) ? s : last.value;
-  if (d.edit) return target;
-  const at = STEP_ORDER.indexOf(target);
-  if (!d.lanes.length) return 'interests';
-  if (!d.wants_to_build.trim() && at > STEP_ORDER.indexOf('goal')) return 'goal';
-  return target;
+  if (s === 'done') return finishedNow.value || isFinished.value ? 'done' : 'interests';
+  if (!d.edit) return 'interests';
+  return s === 'signin' ? 'interests' : steps.value.includes(s) ? s : last.value;
 }
 function go(s: StepId, how: 'push' | 'replace' = 'push') {
   // Back from the last screen to add something: now they're editing.
@@ -79,6 +80,7 @@ function go(s: StepId, how: 'push' | 'replace' = 'push') {
   const t = allowed(s);
   problems.value = {};
   saveError.value = '';
+  discarding.value = false;
   d.step = t;
   if (route.query.step !== t) void router[how]({ path: '/join', query: { step: t } });
   void nextTick(() => {
@@ -110,6 +112,7 @@ async function start() {
   phase.value = 'loading';
   try {
     me.value = await myProfile();
+    if (me.value?.profile) me.value.profile.look ??= lookFor(userKey.value);
   } catch (e) {
     loadError.value = (e as Error).message;
     phase.value = 'error';
@@ -123,8 +126,9 @@ async function start() {
   if (!useLocal && me.value) {
     const heard = d.heard_from;
     Object.assign(d, draftFrom(me.value, blankDraft()));
-    if (!d.heard_from) d.heard_from = heard;
-    d.step = d.edit ? 'interests' : resumeStep(d);
+    // Not answered yet: read from the link they joined by, for them to check under Links.
+    if (me.value.profile?.heard_from == null) d.heard_from = heard || heardFromRef(me.value.ref);
+    d.step = 'interests';
   }
   d.userId = userKey.value;
   if (!d.name.trim()) d.name = (me.value && me.value.name !== 'You' ? me.value.name : remote ? session.member?.display_name : DEMO_NAME) ?? '';
@@ -162,25 +166,23 @@ function signIn(how: 'github' | 'email') {
 
 // Saving -------------------------------------------------------------------------
 const OFFLINE = /failed to fetch|networkerror|load failed|network request failed|fetch failed/i;
-async function save(step: StepId, finish: boolean): Promise<boolean> {
+async function save(): Promise<boolean> {
   if (remote && !session.member) {
     saveError.value = 'You\'re signed in, but not in the workspace yet, so nothing was saved. Reload the page and try again; your answers are kept in this browser.';
     return false;
   }
   try {
-    me.value = await saveProfile(fieldsUpTo(step, d, steps.value), finish);
-    saveNote.value = '';
+    me.value = await saveProfile(fieldsUpTo(last.value, d, steps.value), true);
+    keepLook(userKey.value, d.look);
     return true;
   } catch (e) {
     const msg = (e as Error).message ?? String(e);
-    if (OFFLINE.test(msg)) {
-      if (finish) { saveError.value = 'Couldn\'t reach Arrow, so your profile isn\'t saved yet. Your answers are kept in this browser; check your connection and press Finish again.'; return false; }
-      saveNote.value = 'Not saved yet: couldn\'t reach Arrow. Your answers are kept in this browser and go with the next step.';
-      return true;
-    }
+    if (OFFLINE.test(msg)) { saveError.value = 'Couldn\'t reach Arrow, so your profile isn\'t saved yet. Your answers are kept in this browser; check your connection and try again.'; return false; }
     const f = fieldOfError(msg);
+    // Joining, Discord is asked with their name; there's no Links step yet.
+    if (f?.field === 'discord' && !d.edit) f.step = 'goal';
     if (f && steps.value.includes(f.step)) {
-      if (f.step !== d.step) go(f.step);
+      if (d.edit && f.step !== d.step) go(f.step);
       problems.value = { [f.field]: msg };
       // Not every field has a place for a message; then it goes by the buttons.
       void nextTick(() => { if (!root.value?.querySelector('section[data-step] .err')) saveError.value = msg; });
@@ -194,43 +196,53 @@ function showProblems(p: Problems) {
 }
 async function next() {
   if (busy.value) return;
-  // Editing saves every section at once; joining, the steps so far.
-  for (const s of d.edit ? questions.value : [d.step]) {
+  // Everything goes at once.
+  for (const s of questions.value) {
     const p = problemsOf(s, d);
     if (!Object.keys(p).length) continue;
-    if (s !== d.step) go(s);
+    if (d.edit && s !== d.step) go(s);
     showProblems(p);
     return;
   }
-  const finish = d.edit || d.step === last.value;
   busy.value = true;
-  const ok = await save(d.edit ? last.value : d.step, finish);
+  const ok = await save();
   busy.value = false;
   if (!ok) return;
-  if (!finish) { go(steps.value[steps.value.indexOf(d.step) + 1]); return; }
   const editing = d.edit;
   forgetDraft();
   finishedNow.value = true;
   if (editing) { say('Profile saved.'); void router.push('/you'); return; }
   go('done');
 }
-/** Leaves the edit without saving it. */
-function cancel() { finishedNow.value = true; forgetDraft(); void router.push('/you'); }
-function back() {
-  const list = steps.value;
-  const i = list.indexOf(d.step);
-  if (i > 0 && list[i - 1] !== 'signin') go(list[i - 1]);
+/** Leaves the edit without saving it, asking first if that loses anything. */
+const discarding = ref(false);
+function cancel() {
+  if (me.value && changedFrom(me.value, d)) {
+    discarding.value = true;
+    void nextTick(() => root.value?.querySelector<HTMLElement>('[data-keep]')?.focus());
+    return;
+  }
+  discard();
 }
-const canBack = computed(() => { const i = steps.value.indexOf(d.step); return i > 0 && steps.value[i - 1] !== 'signin'; });
+function keepEditing() {
+  discarding.value = false;
+  void nextTick(() => root.value?.querySelector<HTMLElement>('[data-cancel]')?.focus());
+}
+function discard() { finishedNow.value = true; forgetDraft(); void router.push('/you'); }
 
 // Answers ------------------------------------------------------------------------
 const LANE_ICON: Record<Lane, IconName> = { engineer: 'ruler', hardware: 'wrench', fly: 'plane', code: 'chip', story: 'megaphone', dao: 'vote', follow: 'eye' };
 const LANE_HINT: Record<Lane, string> = {
-  engineer: 'CAD, electronics and aerodynamics', hardware: 'Print, machine, solder or assemble parts', fly: 'Fly missions, review logs and maintain aircraft',
-  code: 'Firmware, QuiverHub and developer tools', story: 'Make videos, write guides or grow the community', dao: 'Proposals, funding and token economics',
-  follow: 'Get updates and vote. Skips the work questions.',
+  engineer: 'CAD, electronics and aircraft design', hardware: 'Print and assemble', fly: 'Missions and flight logs',
+  code: 'Apps, firmware, docs and tools', story: 'Videos, guides and social media', dao: 'Proposals, tokens and funding',
+  follow: 'Updates and votes, no work questions',
 };
-const lanes = Object.keys(LANES) as Lane[];
+// In small groups, so a step reads as a few short lists rather than a wall.
+const LANE_SETS: { label: string; lanes: Lane[] }[] = [
+  { label: 'Build and fly', lanes: ['engineer', 'hardware', 'code', 'fly'] },
+  { label: 'Share and run', lanes: ['story', 'dao'] },
+  { label: 'Not looking to work on anything?', lanes: ['follow'] },
+];
 function toggleLane(l: Lane) {
   if (d.lanes.includes(l)) d.lanes = d.lanes.filter((x) => x !== l);
   // Just following is on its own: it skips the work questions.
@@ -239,28 +251,28 @@ function toggleLane(l: Lane) {
 // The projects they follow (Gavin, Dec 14): one pane each on their dashboard.
 const PROJECT_HINT: Record<string, string> = {
   quiver: 'Quadcopter', spearhead: 'Fixed-wing aircraft', caribou: 'Heavy-lift aircraft', longshot: 'Battery pack',
-  community: 'Meet other members', dao: 'Vote on proposals', growth: 'Help run and grow Arrow',
+  community: 'Meet other members', dao: 'Vote on proposals', growth: 'Help run Arrow',
 };
-const projectOpts = projects.map((p) => ({ id: p.id, name: p.short ?? p.label.replace('Arrow ', ''), hint: PROJECT_HINT[p.id] ?? p.kind, icon: p.icon }));
+const projectOpts = projects.map((p) => ({ id: p.id, name: p.short ?? p.label.replace('Arrow ', ''), hint: PROJECT_HINT[p.id] ?? p.kind, icon: p.icon, accent: p.accent as string }));
+// Anything new in the nav lands with the rest of Arrow.
+const HARDWARE = ['quiver', 'spearhead', 'caribou', 'longshot'];
+const PROJECT_SETS = [
+  { label: 'Aircraft and hardware', items: projectOpts.filter((o) => HARDWARE.includes(o.id)) },
+  { label: 'Across Arrow', items: projectOpts.filter((o) => !HARDWARE.includes(o.id)) },
+];
 const followsAll = computed(() => projectOpts.every((o) => d.projects.includes(o.id)));
 const followAll = () => { d.projects = followsAll.value ? [] : projectOpts.map((o) => o.id); };
-// Goals to start from. One picked as it stands follows its answer: change the
-// projects and the sentence changes too. Their own words are never replaced.
+// Goals to start from, as many as fit, joined into one sentence. Picked as they
+// stand they follow their answers: change the projects and the sentence changes
+// too. Their own words are never replaced.
 const ideas = computed(() => goalIdeas(d, projectOpts.filter((o) => d.projects.includes(o.id)).map((o) => o.name)));
 watch(ideas, (now, was) => {
-  const old = was.find((i) => i.text === d.wants_to_build.trim());
-  if (old) d.wants_to_build = now.find((i) => i.id === old.id)?.text ?? '';
+  if (!d.edit) return; // the sentence writes its own
+  const { lead, rest } = readGoal(d.wants_to_build, was);
+  if (lead.length) d.wants_to_build = (goalOf(now.filter((i) => lead.includes(i.id))) + rest).trim();
 });
-function useIdea(text: string) {
-  const mine = d.wants_to_build.trim();
-  if (mine.includes(text)) d.wants_to_build = mine.replace(text, '').replace(/ {2,}/g, ' ').trim();
-  else d.wants_to_build = !mine || ideas.value.some((i) => i.text === mine) ? text : `${mine} ${text}`;
-}
-const EXTRA: Partial<Record<StepId, { label: string; hint: string }>> = {
-  story: { label: 'Something you\'ve built', hint: 'The part the team reads closest' }, links: { label: 'Links and Discord', hint: 'So we can see your work and reach you' },
-  place: { label: 'Place and tools', hint: 'Finds builds near you' }, time: { label: 'Time', hint: 'So we only suggest work that fits' },
-  visibility: { label: 'Map and privacy', hint: 'You\'re off the map until you turn it on' },
-};
+const pickedIdeas = computed(() => readGoal(d.wants_to_build, ideas.value).picked);
+const useIdea = (id: string) => { d.wants_to_build = toggleGoal(d.wants_to_build, ideas.value, id); };
 const toggleProject = (id: string) => { d.projects = d.projects.includes(id) ? d.projects.filter((x) => x !== id) : [...d.projects, id]; };
 const toggleIn = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 const tools = Object.entries(TOOLS) as [Tool, string][];
@@ -298,44 +310,55 @@ watch(d, () => {
   problems.value = Object.fromEntries(Object.entries(problems.value).filter(([k, v]) => v && now[k]));
 }, { deep: true });
 
-// Done ----------------------------------------------------------------------------
-const doneMatches = ref<MatchItem[]>([]);
-watch(() => d.step, async (s) => {
-  if (s !== 'done') return;
-  await loadAnswers(longshotGuide.project, longshotGuide.id);
-  const pr = me.value?.profile;
-  if (!pr) return;
-  // The guide first, as somewhere to do one real thing, then a thread.
-  const all = matchesFor(pr, threadState.threads, longshotGuide.steps, (q) => answers.list.some((a) => a.question === q));
-  const first = all.find((m) => m.kind === 'guide') ?? all[0];
-  doneMatches.value = [first, all.find((m) => m !== first && m.kind !== first?.kind) ?? all.find((m) => m !== first)].filter((m): m is MatchItem => !!m);
-});
-const doneName = computed(() => firstName(me.value?.name ?? d.name));
+const nextLabel = computed(() => (d.edit ? 'Save profile' : 'Join Arrow'));
+
+// The quiet frame while they're joining, and a way out that keeps their answers.
+const quiet = computed(() => !d.edit && d.step !== 'done');
+watch(quiet, (v) => { joining.value = v; }, { immediate: true, flush: 'sync' });
+onUnmounted(() => { joining.value = true; });
+async function leave() {
+  if (busy.value) return;
+  // What's answered is in this browser; signed in, it goes to their profile too
+  // when it can, and leaving doesn't wait on it being right.
+  const at = d.lanes.length ? last.value : 'interests';
+  if (signedIn.value && d.step !== 'signin' && !Object.keys(problemsOf(at, d)).length) {
+    busy.value = true;
+    try { await saveProfile(fieldsUpTo(at, d, steps.value), false); } catch { /* kept in this browser */ }
+    busy.value = false;
+  }
+  void router.push('/');
+}
 </script>
 
 <template>
   <div ref="root" class="rg join">
-    <div class="wizcard">
+    <Teleport v-if="quiet" defer to="#join-actions">
+      <button type="button" class="leave" :disabled="busy" data-leave @click="leave">{{ d.step === 'signin' ? 'Exit' : 'Save and exit' }}</button>
+    </Teleport>
+    <div class="wizcard" :class="{ wide: asSentence || d.step === 'done' }">
       <p v-if="phase === 'loading'" class="wizsub" role="status">Loading your profile…</p>
       <div v-else-if="phase === 'error'" class="loaderr">
         <p class="wizq" tabindex="-1">Couldn't load your profile</p>
         <p class="wizsub">{{ loadError }}. Your answers in this browser are safe.</p>
         <div class="center"><button class="btn primary" type="button" @click="start">Try again</button></div>
       </div>
+      <JoinSentence v-else-if="asSentence" :draft="d" :problems="problems" :busy="busy" :error="saveError" :submit-label="nextLabel" :hardware="PROJECT_SETS[0].items" :across="PROJECT_SETS[1].items" :lane-icon="LANE_ICON" :lane-hint="LANE_HINT" :account-photo="session.member?.avatar_url" @lane="toggleLane" @submit="next" />
       <template v-else>
-        <nav v-if="qIndex >= 0" class="steps" :class="{ all: d.edit }" :aria-label="d.edit ? 'Your profile' : 'Steps'">
-          <button v-for="(q, i) in questions" :key="q" type="button" :class="{ on: d.edit ? q === d.step : i <= qIndex }" :aria-current="q === d.step ? 'step' : undefined" :disabled="!d.edit && i > qIndex" :data-goto="q" @click="go(q)">{{ STEP_LABEL[q] }}</button>
+        <nav v-if="qIndex >= 0" class="steps" aria-label="Your profile">
+          <button v-for="q in questions" :key="q" type="button" :class="{ on: q === d.step }" :aria-current="q === d.step ? 'step' : undefined" :data-goto="q" @click="go(q)">{{ STEP_LABEL[q] }}</button>
         </nav>
-        <div v-else class="spacer"></div>
+        <div v-else-if="d.step !== 'done'" class="spacer"></div>
 
         <!-- Sign in -->
         <section v-if="d.step === 'signin'" data-step="signin">
           <h1 class="wizq" tabindex="-1">Join Arrow</h1>
-          <p class="wizsub">Four quick questions, about a minute. A person on the core team reads every profile.</p>
+          <p class="wizsub">Arrow is a community that designs, builds and flies its own aircraft, from the Quiver quadcopter to the Longshot battery pack.</p>
           <div class="signin">
             <button class="btn lg primary" type="button" :disabled="busy" @click="signIn('github')"><Icon name="github" :size="16" /> Continue with GitHub</button>
             <button class="btn lg" type="button" :disabled="busy" @click="signIn('email')"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg> Continue with email</button>
+            <p class="why center">Your name and one sentence to fill in, about a minute. A person on the core team reads every profile.</p>
             <p class="why center">One Arrow account for this app, flights.arrowair.com and the forum. Discord sign-in is coming soon.</p>
+            <p class="why center">Is an AI agent filling this in for you? <a :href="AGENT_GUIDE" target="_blank" rel="noopener" data-agent-guide>Here's its guide</a>.</p>
             <p v-if="!remote" class="why center">Demo: there are no accounts here, so either button carries on as the demo visitor and your answers stay in this browser.</p>
             <p v-if="saveError" class="err center" role="alert">{{ saveError }}</p>
           </div>
@@ -345,8 +368,9 @@ const doneName = computed(() => firstName(me.value?.name ?? d.name));
         <section v-else-if="d.step === 'interests'" data-step="interests">
           <h1 class="wizq" tabindex="-1">What brings you to Arrow?</h1>
           <p class="wizsub">Choose any that interest you. Beginners are welcome.</p>
-          <div class="opts" role="group" aria-label="What interests you">
-            <button v-for="l in lanes" :key="l" type="button" class="opt" role="checkbox" :aria-checked="d.lanes.includes(l)" :data-lane="l" @click="toggleLane(l)">
+          <div v-for="(set, i) in LANE_SETS" :key="set.label" class="optset" role="group" :aria-labelledby="`lanes-${i}`">
+            <h2 :id="`lanes-${i}`">{{ set.label }}</h2>
+            <button v-for="l in set.lanes" :key="l" type="button" class="opt" role="checkbox" :aria-checked="d.lanes.includes(l)" :data-lane="l" @click="toggleLane(l)">
               <Icon :name="LANE_ICON[l]" :size="18" class="ic" />
               <span class="otext"><b>{{ LANES[l] }}</b><span>{{ LANE_HINT[l] }}</span></span>
               <span class="box"><svg v-if="d.lanes.includes(l)" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg></span>
@@ -359,8 +383,9 @@ const doneName = computed(() => firstName(me.value?.name ?? d.name));
         <section v-else-if="d.step === 'projects'" data-step="projects">
           <h1 class="wizq" tabindex="-1">What would you like to follow?</h1>
           <p class="wizsub">Pick any for your dashboard. You can change these later.</p>
-          <div class="opts" role="group" aria-label="Projects you follow">
-            <button v-for="o in projectOpts" :key="o.id" type="button" class="opt" role="checkbox" :aria-checked="d.projects.includes(o.id)" :data-follow="o.id" @click="toggleProject(o.id)">
+          <div v-for="(set, i) in PROJECT_SETS" :key="set.label" class="optset" role="group" :aria-labelledby="`projects-${i}`">
+            <h2 :id="`projects-${i}`">{{ set.label }}</h2>
+            <button v-for="o in set.items" :key="o.id" type="button" class="opt" role="checkbox" :aria-checked="d.projects.includes(o.id)" :data-follow="o.id" @click="toggleProject(o.id)">
               <span class="ic"><AppIcon :app="o.id" :icon="o.icon" active :size="18" /></span>
               <span class="otext"><b>{{ o.name }}</b><span>{{ o.hint }}</span></span>
               <span class="box"><svg v-if="d.projects.includes(o.id)" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg></span>
@@ -371,21 +396,24 @@ const doneName = computed(() => firstName(me.value?.name ?? d.name));
 
         <!-- Goal, and the name it goes under -->
         <section v-else-if="d.step === 'goal'" data-step="goal">
-          <h1 class="wizq" tabindex="-1">{{ following(d) ? 'What would you like to keep up with?' : 'What would you like to work on?' }}</h1>
-          <p class="wizsub">Choose a starting point and edit it, or write your own.</p>
+          <h1 class="wizq" tabindex="-1">Your bio</h1>
+          <p class="wizsub">Who you are, what you've done and what you'd like to work on. It goes on your profile, and the core team reads it.{{ ideas.length ? ' Tap any that fit to start it off.' : '' }}</p>
           <div v-if="ideas.length" class="picks ideas" role="group" aria-label="Starting points">
-            <button v-for="i in ideas" :key="i.id" type="button" class="pick" :aria-pressed="d.wants_to_build.includes(i.text)" :data-idea="i.id" @click="useIdea(i.text)">{{ i.text }}</button>
+            <button v-for="i in ideas" :key="i.id" type="button" class="pick" :aria-pressed="pickedIdeas.includes(i.id)" :data-idea="i.id" @click="useIdea(i.id)">{{ i.text }}</button>
           </div>
           <div class="field">
-            <label class="label strong" for="wtb">Your goal</label>
-            <textarea id="wtb" v-model="d.wants_to_build" class="input big" rows="4" maxlength="600" placeholder="A Longshot pack for my own Quiver, flight logs that make sense…" :aria-invalid="!!problems.wants_to_build" aria-describedby="wtb-err"></textarea>
+            <label class="label strong" for="wtb">In your own words</label>
+            <textarea id="wtb" v-model="d.wants_to_build" class="input big" rows="4" maxlength="600" placeholder="I'm a mechanical engineer and I fly FPV at weekends. I'd like to help design payload mounts for Quiver." :aria-invalid="!!problems.wants_to_build" aria-describedby="wtb-err"></textarea>
             <p v-if="problems.wants_to_build" id="wtb-err" class="err" role="alert">{{ problems.wants_to_build }}</p>
           </div>
-          <div class="field half">
-            <label class="label strong" for="name">Your name</label>
-            <input id="name" v-model="d.name" class="input big" autocomplete="name" maxlength="90" placeholder="As people will see it" :aria-invalid="!!problems.name" />
-            <p v-if="problems.name" class="err" role="alert">{{ problems.name }}</p>
+          <div class="formgrid who">
+            <div>
+              <label class="label strong" for="name">Your name</label>
+              <input id="name" v-model="d.name" class="input big" autocomplete="name" maxlength="90" placeholder="As people will see it" :aria-invalid="!!problems.name" />
+              <p v-if="problems.name" class="err" role="alert">{{ problems.name }}</p>
+            </div>
           </div>
+          <div class="field"><LookPicker v-model="d.look" :account="session.member?.avatar_url" /></div>
         </section>
 
         <!-- Skills -->
@@ -394,7 +422,7 @@ const doneName = computed(() => firstName(me.value?.name ?? d.name));
           <p class="wizsub">Choose what you can do or want to learn. Tap a selection again to clear it.</p>
           <SkillRows v-model:can="d.can" v-model:learn="d.learn" :lanes="d.lanes" />
           <p v-if="problems.can" class="err" role="alert">{{ problems.can }}</p>
-          <div v-if="d.edit" class="field">
+          <div class="field">
             <span id="exp-l" class="label">How much experience, across the ones you can do?</span>
             <div class="seg" role="radiogroup" aria-labelledby="exp-l">
               <button v-for="x in EXPERIENCE" :key="x" type="button" role="radio" :aria-checked="d.experience === x" @click="d.experience = d.experience === x ? '' : x">{{ x }}</button>
@@ -535,7 +563,7 @@ const doneName = computed(() => firstName(me.value?.name ?? d.name));
           <div class="grid2">
             <div>
               <span class="label">Your public card, on the map</span>
-              <ProfileCard :card="card" data-card-preview />
+              <ProfileCard :card="card" :look="d.look" data-card-preview />
               <p class="why">Up to 3 disciplines and {{ BLURB_MAX }} characters, no links: the map's rules.</p>
               <div class="field">
                 <div class="row"><label class="label" for="blurb">One line about you</label><span class="count" :class="{ over: blurbLeft < 0 }" data-blurb-count>{{ blurbLeft }}</span></div>
@@ -570,66 +598,19 @@ const doneName = computed(() => firstName(me.value?.name ?? d.name));
         </section>
 
         <!-- Done -->
-        <section v-else-if="d.step === 'done'" data-step="done">
-          <div class="donehero">
-            <div class="ok"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg></div>
-            <h1 class="wizq" tabindex="-1">You're in{{ doneName ? `, ${doneName}` : '' }}</h1>
-            <p class="wizsub">{{ mapOf(d) !== 'off' && me?.map !== 'off' ? 'You\'re on the map. ' : '' }}A person on the core team reads every profile. If there's a fit, Thomas or a project lead will get in touch, usually within a week.</p>
-          </div>
-          <div class="next3">
-            <div class="it">
-              <span class="k">01</span>
-              <div class="grow" v-if="doneMatches[0]"><b>{{ doneMatches[0].title }}</b><span class="muted">{{ doneMatches[0].where }} · {{ doneMatches[0].because.replace(/^because: /, '') }}</span></div>
-              <div class="grow" v-else><b>See what's being built</b><span class="muted">Longshot, Arrow's battery pack, at a glance: what's done and what's next.</span></div>
-              <RouterLink class="btn sm" :to="doneMatches[0]?.to ?? '/longshot/overview/summary'">Open</RouterLink>
-            </div>
-            <div class="it">
-              <span class="k">02</span>
-              <div class="grow"><b>Say hello in #introductions</b><span class="muted">We drafted a hello from your answers. Edit it and post it on Arrow's Discord.</span></div>
-              <RouterLink class="btn sm" to="/you">See draft</RouterLink>
-            </div>
-            <div class="it">
-              <span class="k">03</span>
-              <template v-if="WELCOME_CALL">
-                <div class="grow"><b>{{ WELCOME_CALL.label }}</b><span class="muted">{{ WELCOME_CALL.detail }}</span></div>
-                <a v-if="WELCOME_CALL.url" class="btn sm" :href="WELCOME_CALL.url" target="_blank" rel="noopener">Add to calendar</a>
-              </template>
-              <template v-else-if="doneMatches[1]">
-                <div class="grow"><b>{{ doneMatches[1].title }}</b><span class="muted">{{ doneMatches[1].where }} · {{ doneMatches[1].because.replace(/^because: /, '') }}</span></div>
-                <RouterLink class="btn sm" :to="doneMatches[1].to">Open</RouterLink>
-              </template>
-              <template v-else>
-                <div class="grow"><b>Come and say hi on Discord</b><span class="muted">Most of Arrow's talk happens there.</span></div>
-                <a class="btn sm" :href="DISCORD_INVITE" target="_blank" rel="noopener">Open Discord</a>
-              </template>
-            </div>
-          </div>
-          <section class="extras" aria-labelledby="extras-h" data-extras>
-            <h2 id="extras-h">Add more when you like</h2>
-            <p class="why">All optional. It helps the team match you with work.</p>
-            <div class="opts">
-              <RouterLink v-for="x in EXTRA_STEPS" :key="x" class="opt link" :to="{ path: '/join', query: { step: x } }" :data-extra="x">
-                <span class="otext"><b>{{ EXTRA[x]!.label }}</b><span>{{ EXTRA[x]!.hint }}</span></span><Icon name="chevron-right" :size="14" class="go" />
-              </RouterLink>
-            </div>
-          </section>
-          <div class="wiznav">
-            <span class="skip"></span>
-            <RouterLink class="btn primary lg" to="/you">Go to your dashboard</RouterLink>
-          </div>
-        </section>
+        <JoinDone v-else-if="d.step === 'done' && me" :me="me" :hardware="PROJECT_SETS[0].items" :across="PROJECT_SETS[1].items" />
 
-        <div v-if="d.step !== 'signin' && d.step !== 'done'" class="wiznav">
-          <button v-if="d.edit" class="btn ghost lg" type="button" data-cancel @click="cancel">Cancel</button>
-          <button v-else-if="canBack" class="btn ghost lg" type="button" @click="back">Back</button>
+        <div v-if="discarding" class="wiznav" role="alertdialog" aria-labelledby="discard-q" data-discard-ask @keydown.esc="keepEditing">
+          <span id="discard-q" class="skip ask">Discard your changes? They haven't been saved.</span>
+          <button class="btn lg" type="button" data-keep @click="keepEditing">Keep editing</button>
+          <button class="btn lg danger" type="button" data-discard @click="discard">Discard</button>
+        </div>
+        <div v-else-if="d.step !== 'signin' && d.step !== 'done'" class="wiznav">
+          <button class="btn ghost lg" type="button" data-cancel @click="cancel">Cancel</button>
           <span class="skip" role="status">
-            <span v-if="saveNote" class="note">{{ saveNote }}</span>
-            <span v-else-if="d.step === 'interests' && !d.edit">{{ d.lanes.length }} selected</span>
-            <span v-else-if="d.step === 'skills'" data-counts>{{ d.can.length }} can do · {{ d.learn.length }} to learn</span>
-            <!-- In the bar, so it's on screen when they press Finish. -->
-            <small v-if="!d.edit && d.step === last" data-who-sees-short>Anyone signed in to Arrow can see your profile.</small>
+            <span v-if="d.step === 'skills'" data-counts>{{ d.can.length }} can do · {{ d.learn.length }} to learn</span>
           </span>
-          <button class="btn primary lg" type="button" :disabled="busy" data-next @click="next">{{ d.edit ? 'Save profile' : d.step === last ? 'Finish' : 'Continue' }}</button>
+          <button class="btn lg primary" type="button" :disabled="busy" data-next @click="next">{{ nextLabel }}</button>
         </div>
         <p v-if="saveError && d.step !== 'signin'" class="err right" role="alert">{{ saveError }}</p>
       </template>
@@ -640,21 +621,22 @@ const doneName = computed(() => firstName(me.value?.name ?? d.name));
 <style scoped>
 .join { display: flex; flex-direction: column; align-items: center; padding: 20px 16px 40px; }
 .wizcard { width: min(720px, 100%); }
+.wizcard.wide { width: min(880px, 100%); }
+@media (min-width: 1024px) { .join:has(.wizcard.wide) { padding: 0; } .wizcard.wide { width: 100%; } }
 .spacer { height: 20px; }
-.steps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; margin-bottom: 32px; }
-.steps button { padding: 0 0 10px; border: 0; border-bottom: 3px solid var(--slate-a4); background: none; color: var(--fg-muted); font: inherit; font-size: var(--text-base); text-align: left; cursor: pointer; transition: border-color 0.2s; }
-.steps button:disabled { cursor: default; }
-.steps button.on { border-bottom-color: var(--indigo-9); color: var(--indigo-11); }
-.steps button:not(:disabled):hover { color: var(--fg); }
+.leave { height: 30px; margin-right: 8px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--fg-muted); font: inherit; font-size: var(--text-base); cursor: pointer; }
+.leave:hover { background: var(--nav-hover); color: var(--fg); }
+.leave:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }
 .steps button:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }
-/* Editing: every section, as plain tabs. */
-.steps.all { display: flex; flex-wrap: wrap; gap: 4px 18px; border-bottom: 1px solid var(--slate-a3); }
-.steps.all button { margin-bottom: -1px; padding: 8px 0; border-bottom: 2px solid transparent; }
-.steps.all button.on { border-bottom-color: var(--fg); color: var(--fg); }
+/* Every section, as plain tabs. */
+.steps { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-bottom: 32px; border-bottom: 1px solid var(--slate-a3); }
+.steps button { margin-bottom: -1px; padding: 8px 0; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--fg-muted); font: inherit; font-size: var(--text-base); cursor: pointer; }
+.steps button:hover { color: var(--fg); }
+.steps button.on { border-bottom-color: var(--fg); color: var(--fg); }
 .wizq { margin: 0; color: var(--fg); font-size: 30px; font-weight: 600; line-height: 1.2; letter-spacing: -0.025em; outline: none; text-wrap: balance; }
 .wizsub { max-width: 600px; margin: 8px 0 24px; color: var(--fg-muted); font-size: 15px; line-height: 1.5; }
-[data-step='signin'], .donehero, .loaderr { text-align: center; }
-:is([data-step='signin'], .donehero, .loaderr) .wizsub { margin-inline: auto; }
+[data-step='signin'], .loaderr { text-align: center; }
+:is([data-step='signin'], .loaderr) .wizsub { margin-inline: auto; }
 .center { text-align: center; justify-content: center; }
 .right { text-align: right; }
 .faint { color: var(--fg-faint); }
@@ -669,30 +651,29 @@ const doneName = computed(() => firstName(me.value?.name ?? d.name));
 .signin .why { margin: 4px 0 0; }
 .input.big { padding: 10px 12px; border-radius: 10px; font-size: 15px; }
 .rg .label.strong { color: var(--fg); font-size: var(--text-base); font-weight: 500; }
-.field.half { max-width: 350px; }
+.who { margin-top: 14px; }
+.who .why { margin: 6px 0 0; }
 .ideas { margin-bottom: 22px; }
 .ideas .pick { min-height: 36px; padding: 6px 13px; }
 .opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.opt { display: flex; align-items: center; gap: 14px; min-height: 76px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--slate-a2); color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.opt { display: flex; align-items: center; gap: 14px; padding: 17px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--slate-a2); color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
 /* An odd one out takes the whole row. */
-.opt:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.opts > .opt:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .opt:hover { border-color: var(--slate-a7); }
 .opt[aria-checked='true'] { border-color: var(--indigo-9); background: var(--indigo-a3); }
-.opt .ic { display: grid; place-items: center; flex: none; color: var(--fg-muted); }
-.opt[aria-checked='true'] .ic { color: var(--indigo-11); }
-.otext { flex: 1; min-width: 0; }
-.opt b { display: block; margin-bottom: 1px; color: var(--fg); font-size: 14px; font-weight: 500; }
+/* The icon sits on the heading's line, and headings line up across a row. */
+.opt .ic { display: grid; place-items: center; align-self: flex-start; flex: none; height: 20px; color: var(--fg); }
+.optset { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.optset + .optset { margin-top: 28px; }
+.optset h2 { grid-column: 1 / -1; margin: 0; color: var(--fg-2); font-size: var(--text-base); font-weight: 500; }
+.optset + .textbtn { margin-top: 18px; }
+.otext { align-self: flex-start; flex: 1; min-width: 0; }
+.opt b { display: block; margin-bottom: 1px; color: var(--fg); font-size: 14px; font-weight: 500; line-height: 20px; }
 .otext span { color: var(--fg-muted); font-size: var(--text-base); line-height: 1.45; }
 .opt .box { display: grid; place-items: center; width: 18px; height: 18px; flex: none; border: 1.5px solid var(--slate-7); border-radius: 5px; color: #fff; }
 .opt[aria-checked='true'] .box { border-color: var(--indigo-9); background: var(--indigo-9); }
 .textbtn { margin-top: 12px; padding: 4px 0; border: 0; background: none; color: var(--link); font: inherit; font-size: var(--text-base); cursor: pointer; }
 .textbtn:hover { text-decoration: underline; }
-.extras { margin-top: 30px; }
-.extras h2 { margin: 0; color: var(--fg); font-size: var(--text-md); font-weight: 600; }
-.extras .why { margin: 2px 0 12px; }
-.extras .opt { min-height: 0; padding: 11px 14px; }
-.extras .go { flex: none; color: var(--fg-faint); }
-
 .storybox { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 14px; }
 .hint { padding: 12px 14px; border: 1px solid var(--border-soft); border-radius: 12px; background: var(--slate-a2); color: var(--fg-muted); font-size: var(--text-base); line-height: 1.5; }
 .hint b { display: block; margin-bottom: 4px; color: var(--fg-2); font-weight: 500; }
@@ -707,22 +688,14 @@ const doneName = computed(() => firstName(me.value?.name ?? d.name));
 .vis { display: grid; gap: 14px; }
 .pick.sm { min-height: 26px; font-size: var(--text-sm); }
 
-.donehero { text-align: center; }
-.donehero .ok { display: grid; place-items: center; width: 46px; height: 46px; margin: 0 auto 14px; border-radius: 50%; background: var(--jade-a3); color: var(--jade-11); }
-.next3 { display: grid; gap: 8px; margin-top: 4px; }
-.next3 .it { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border: 1px solid var(--border-soft); border-radius: 12px; background: var(--slate-a2); }
-.next3 .k { padding-top: 3px; color: var(--indigo-11); font: 600 11px/1 var(--font-mono); }
-.next3 .grow { flex: 1; min-width: 0; }
-.next3 b { display: block; color: var(--fg); font-weight: 500; }
-.next3 .muted { font-size: var(--text-sm); }
-
-.wiznav { position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; gap: 14px; margin-top: 28px; padding: 16px 0; border-top: 1px solid var(--slate-a4); background: var(--slot-bg); }
+.wiznav { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 28px; padding: 16px 0; border-top: 1px solid var(--slate-a4); background: var(--slot-bg); }
 .wiznav .btn.ghost { padding-left: 0; padding-right: 8px; }
 .wiznav .btn.ghost:hover { background: none; }
 .wiznav .skip > * { display: block; }
-.wiznav small { font-size: var(--text-sm); }
 .wiznav .skip { flex: 1; min-width: 0; color: var(--fg-muted); font-size: var(--text-base); }
-.wiznav .note { color: var(--amber-11); }
+.wiznav .ask { color: var(--fg); }
+.wiznav .btn.danger { border-color: var(--red-a7); color: var(--red-11); }
+.wiznav .btn.danger:hover { background: var(--red-a3); }
 .loaderr .center { display: flex; }
 
 @media (max-width: 767px) {
@@ -730,7 +703,7 @@ const doneName = computed(() => firstName(me.value?.name ?? d.name));
   .wizq { font-size: 23px; }
   .steps { margin-bottom: 22px; }
   .wizsub { font-size: 13.5px; margin-bottom: 18px; }
-  .opts, .formgrid, .grid2, .storybox { grid-template-columns: minmax(0, 1fr); }
+  .opts, .optset, .formgrid, .grid2, .storybox { grid-template-columns: minmax(0, 1fr); }
   .hide-sm { display: none; }
   .field.sub, .sub { margin-left: 0; }
   .wiznav { margin-top: 22px; padding: 10px 0; }

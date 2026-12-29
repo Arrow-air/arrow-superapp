@@ -7,16 +7,16 @@ import {
   type BuildOption, type Card, type Lane, type Link, type MapPrecision, type Person, type ProfileFields, type Tool, type Want,
 } from '../../lib/registry';
 import { remote } from '../../lib/backend';
-import { DEMO_PROJECTS } from '../../frame/account';
+import { blankLook, lookDone, lookProblem, type Look } from '../../lib/look';
 import { listing } from './taxonomy';
 
 export type StepId = 'signin' | 'interests' | 'projects' | 'goal' | 'skills' | 'story' | 'place' | 'time' | 'links' | 'visibility' | 'done';
 export const STEPS: StepId[] = ['signin', 'interests', 'projects', 'goal', 'skills', 'story', 'place', 'time', 'links', 'visibility', 'done'];
-/** Joining is four questions (Gavin's mockup, Dec 18); the rest is optional,
- * offered once they're in and whenever they edit their profile. */
+/** Joining asks for the first four, in one sentence (JoinSentence.vue); the rest
+ * is optional, offered once they're in and whenever they edit their profile. */
 export const EXTRA_STEPS: StepId[] = ['story', 'place', 'time', 'links', 'visibility'];
 export const STEP_LABEL: Record<StepId, string> = {
-  signin: 'Sign in', interests: 'Interests', projects: 'Projects', goal: 'Goal', skills: 'Skills', story: 'Story', place: 'Place', time: 'Time', links: 'Links', visibility: 'Privacy', done: 'Done',
+  signin: 'Sign in', interests: 'Interests', projects: 'Projects', goal: 'Bio', skills: 'Skills', story: 'Story', place: 'Place', time: 'Time', links: 'Links', visibility: 'Privacy', done: 'Done',
 };
 
 // Choices whose words are what gets saved.
@@ -66,6 +66,8 @@ export interface JoinDraft {
   work: string[];
   heard_from: string;
   name: string;
+  /** Their colour, and an icon or a photo: picked with their name. */
+  look: Look;
   blurb: string;
   map_disciplines: string[];
   /** False until they pick the card's disciplines themselves: until then it follows their first three can-dos. */
@@ -79,11 +81,11 @@ export const browserTz = () => { try { return Intl.DateTimeFormat().resolvedOpti
 export function blankDraft(): JoinDraft {
   return {
     v: 1, userId: null, step: 'signin', edit: false, updatedAt: new Date().toISOString(),
-    wants_to_build: '', lanes: [], projects: remote ? [] : [...DEMO_PROJECTS], can: [], learn: [], experience: '', story: '',
+    wants_to_build: '', lanes: [], projects: [], can: [], learn: [], experience: '', story: '',
     city: '', country: '', mapAt: 'city', mapOn: false, tools: [], build: [], buildNotNow: false, travel: '',
     hours: '', when: [], tz: browserTz(), tzSeen: false, wants: [], never: '',
     discord: '', x: '', linkedin: '', github: '', work: [''], heard_from: '',
-    name: '', blurb: '', map_disciplines: [], mapPicked: false, call_ok: false, call_windows: [],
+    name: '', look: blankLook(), blurb: '', map_disciplines: [], mapPicked: false, call_ok: false, call_windows: [],
   };
 }
 
@@ -125,22 +127,14 @@ export const joinLanding = /access_token=|[?&]code=/.test(location.hash + locati
 
 // Steps ------------------------------------------------------------------------
 export const following = (d: JoinDraft) => d.lanes.includes('follow');
-/** The steps this person goes through, in order: the four questions (three for
- * someone just following along), or every section when they edit. */
+/** The answers this person gives, in order: joining, the first four (three for
+ * someone just following along); editing, every section. */
 export function stepsFor(d: JoinDraft, signedIn: boolean): StepId[] {
   if (d.edit) return STEPS.filter((s) => s !== 'signin');
   return STEPS.filter((s) => !EXTRA_STEPS.includes(s) && !(s === 'skills' && following(d)) && !(s === 'signin' && signedIn));
 }
 /** The questions only: what the progress bar counts. */
 export const questionSteps = (d: JoinDraft, signedIn: boolean): StepId[] => stepsFor(d, signedIn).filter((s) => s !== 'signin' && s !== 'done');
-
-/** Where someone who left an unfinished profile on another device picks up:
- * the first question they haven't answered. */
-export function resumeStep(d: JoinDraft): StepId {
-  if (!d.lanes.length) return 'interests';
-  if (!d.wants_to_build.trim()) return 'projects';
-  return following(d) ? 'goal' : 'skills';
-}
 
 // Starting points ----------------------------------------------------------------
 const LANE_GOAL: Record<Lane, string> = {
@@ -154,6 +148,36 @@ export function goalIdeas(d: JoinDraft, projects: string[]): { id: string; text:
   if (projects.length) out.push({ id: 'projects', text: `I'd like to ${following(d) ? 'keep up with' : 'learn more about'} ${listing(projects)}.` });
   return out;
 }
+export type GoalIdea = { id: string; text: string };
+/** Several starting points as one sentence: "I'd like to make parts near me and
+ * work on firmware." */
+export function goalOf(picked: GoalIdea[]): string {
+  return picked.length ? `I'd like to ${listing(picked.map((i) => i.text.replace(/^I'd like to /, '').replace(/\.$/, '')))}.` : '';
+}
+/** Which starting points a goal holds: those its first sentence is made of, or
+ * that stand in it whole. `rest` is what they wrote after that sentence. Once
+ * they reword it, it's theirs and nothing here matches. */
+export function readGoal(goal: string, ideas: GoalIdea[]): { picked: string[]; lead: string[]; rest: string } {
+  const text = goal.trim();
+  let lead: GoalIdea[] = [];
+  for (let bits = 1; bits < 1 << ideas.length; bits++) {
+    const set = ideas.filter((_, i) => bits & (1 << i));
+    if (set.length > lead.length && text.startsWith(goalOf(set))) lead = set;
+  }
+  const rest = text.slice(goalOf(lead).length);
+  return { picked: ideas.filter((i) => lead.includes(i) || rest.includes(i.text)).map((i) => i.id), lead: lead.map((i) => i.id), rest };
+}
+/** A starting point tapped: in, or out again. Their own words stay. */
+export function toggleGoal(goal: string, ideas: GoalIdea[], id: string): string {
+  const { picked, lead, rest } = readGoal(goal, ideas);
+  const idea = ideas.find((i) => i.id === id)!;
+  if (picked.includes(id) && !lead.includes(id)) return goal.replace(idea.text, '').replace(/ {2,}/g, ' ').trim();
+  // Into the first sentence, unless they started with words of their own.
+  if (!lead.length && rest) return `${goal.trim()} ${idea.text}`;
+  const set = ideas.filter((i) => (i.id === id ? !lead.includes(id) : lead.includes(i.id)));
+  return (goalOf(set) + rest).trim();
+}
+
 /** The skill groups that go with each interest. */
 const LANE_GROUPS: Record<Lane, string[]> = {
   engineer: ['Engineering', 'Flight Systems'], hardware: ['Manufacturing', 'Local'], fly: ['Flight Ops'], code: ['Flight Systems', 'Design'],
@@ -199,17 +223,22 @@ export function linksOf(d: JoinDraft): Link[] {
   return out.slice(0, 12);
 }
 
+/** Asked with their name when they join, and with their links when they edit.
+ * Sent blank too, so clearing it takes it off their profile. */
+const discordOf = (d: JoinDraft) => ({ discord: handle(d.discord) });
+const discordProblem = (d: JoinDraft) => (d.discord.trim().length > 40 ? { discord: 'A Discord username is 40 characters at most.' } : {});
+
 /** What each step saves. */
 export function fieldsOf(step: StepId, d: JoinDraft): ProfileFields {
   switch (step) {
     case 'interests': return { lanes: d.lanes };
     case 'projects': return { projects: d.projects };
-    case 'goal': return { wants_to_build: d.wants_to_build.trim(), ...(d.name.trim() ? { display_name: d.name.trim() } : {}) };
+    case 'goal': return { wants_to_build: d.wants_to_build.trim(), ...(d.name.trim() ? { display_name: d.name.trim() } : {}), ...(lookDone(d.look) ? { look: { ...d.look } } : {}), ...discordOf(d) };
     case 'skills': return { can: d.can, learn: d.learn, experience: d.experience };
     case 'story': return { story: d.story };
     case 'place': return { city: d.city.trim() || null, country: d.country.trim() || null, map: mapOf(d), tools: d.tools, build: d.buildNotNow ? [] : d.build, travel: d.travel };
     case 'time': return { hours: d.hours, availability: d.when.join(', '), ...tzOf(d), wants: d.wants, never: d.never };
-    case 'links': return { ...(d.discord.trim() ? { discord: d.discord.trim() } : {}), links: linksOf(d), heard_from: d.heard_from };
+    case 'links': return { ...discordOf(d), links: linksOf(d), heard_from: d.heard_from };
     case 'visibility': return {
       blurb: d.blurb.trim(), map_disciplines: mapDisciplines(d), map: mapOf(d), call_ok: d.call_ok,
       call_windows: d.call_ok ? d.call_windows.join(', ') : '', ...tzOf(d),
@@ -251,6 +280,9 @@ export function problemsOf(step: StepId, d: JoinDraft): Problems {
     tooLong('wants_to_build', d.wants_to_build, 500, 'This');
     if (!d.name.trim()) p.name = 'Your name, as people will see it.';
     tooLong('name', d.name, 80, 'Your name');
+    // Profiles from before looks may have none.
+    if (!d.edit && !lookDone(d.look)) p.look = lookProblem(d.look);
+    if (!d.edit) Object.assign(p, discordProblem(d));
   }
   if (step === 'skills') {
     const bad = [...d.can, ...d.learn].find((x) => !DISCIPLINES.includes(x));
@@ -267,7 +299,7 @@ export function problemsOf(step: StepId, d: JoinDraft): Problems {
     tooLong('never', d.never, 500, 'This');
   }
   if (step === 'links') {
-    if (d.discord.trim().length > 40) p.discord = 'A Discord username is 40 characters at most.';
+    Object.assign(p, discordProblem(d));
     for (const k of ['x', 'linkedin', 'github'] as const) if (d[k].trim() && !linkUrl(k, d[k])) p[k] = 'That doesn\'t look like a link or a handle.';
     d.work.forEach((w, i) => { if (w.trim() && !linkUrl('work', w)) p[`work${i}`] = 'That doesn\'t look like a link. Paste the whole address.'; });
     if ([d.x, d.linkedin, d.github, ...d.work].filter((w) => w.trim()).length > 12) p.work = 'Twelve links at most.';
@@ -279,6 +311,16 @@ export function problemsOf(step: StepId, d: JoinDraft): Problems {
     if (d.mapOn && !d.country.trim()) p.country = 'The map needs at least your country. Add it, or turn the map off.';
   }
   return p;
+}
+/** Whether an edit changes anything that was saved. The time zone counts only
+ * when it differs: opening Time fills in the browser's. */
+export function changedFrom(me: Person, d: JoinDraft): boolean {
+  const was = draftFrom(me, blankDraft());
+  // Filled in from the link they came by, not by them.
+  if (!was.heard_from && d.heard_from === heardFromRef(me.ref)) was.heard_from = d.heard_from;
+  const all = (x: JoinDraft) => JSON.stringify(fieldsUpTo('visibility', { ...x, tzSeen: true }, stepsFor({ ...x, edit: true }, true)));
+  // A cleared name is left out of a save, but it's still a change.
+  return all(was) !== all(d) || was.name.trim() !== d.name.trim();
 }
 export function validTz(tz: string) {
   try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return !!tz; } catch { return false; }
@@ -324,7 +366,7 @@ export function draftFrom(me: Person, base = blankDraft()): JoinDraft {
     github: handleFrom(take('GitHub'), /^https:\/\/github\.com\/([A-Za-z0-9-]+)\/?$/), work: work.length ? work : [''],
     heard_from: pr?.heard_from ?? '',
     // 'You' is the demo's stand-in until they give a name.
-    name: me.name === 'You' ? '' : me.name, blurb: pr?.blurb ?? '',
+    name: me.name === 'You' ? '' : me.name, look: { ...(pr?.look ?? base.look) }, blurb: pr?.blurb ?? '',
     map_disciplines: pr?.map_disciplines ?? [], mapPicked: !!pr?.map_disciplines?.length,
     call_ok: !!pr?.call_ok, call_windows: splitList(pr?.call_windows, CALL_WINDOWS),
   };
