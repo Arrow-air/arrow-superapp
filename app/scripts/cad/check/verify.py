@@ -126,10 +126,16 @@ GEAR_BASELINE = "43edd06edc78bec12030cbbdb43ffa22197f572e46baa1ebd74ea287f7bf8bc
 # holds exactly this source. None now: the one there was, section 10, Longshot (decision d-2f6ca), was
 # taken out by Caribou #88 and is no section any more (DETAILS). Any other removal fails.
 REMOVALS = {}
-# Each STEP section's import file, as its import feature names it. SolidCraft keeps a converted
-# copy of every STEP it imports (its import cache), keyed by the STEP's bytes, this name and its own
-# build, so install() converts each accepted object once under it (warm()) and every rebuild of a
-# section, which keeps its import, reads that copy instead of converting the STEP again.
+# A bare STEP can select a different import mode (closed_surface_models) than the
+# saved design. Warm exactly the reviewed imports, including their saved settings.
+# Never use a PR's base or head as input to the more generous WARM budget.
+IMPORT_SOURCE = ("https://raw.githubusercontent.com/Arrow-air/project-caribou/"
+                 "eb6e4db5e51c2e11f15a8ca5fe6d41d85e51f37a/pt1.5/cad/solidcraft/")
+IMPORT_BASELINES = {
+    "frame": "5b083ee98c8ce611654362e0e0aa6a57a41ed7d2e4447237169533fa83337fe1",
+    "mounts-and-guides": "c29d8e9afc9c06c0cf510c22be10888caefe7ebd35da98b18fb932a6c6a77ddd",
+    "landing-gear": GEAR_BASELINE,
+}
 IMPORT_NAMES = {"frame": "01_Frame.step", "mounts-and-guides": "06_Mounts_and_guides.step",
                 "landing-gear": "07_Landing_gear.step"}
 # Linux CLI archive digests by machine (platform.machine()), for the checker and CI.
@@ -253,24 +259,31 @@ def warm(root):
     cli = root.resolve() / "solidcraft-cli"
     spent = {}
     for section, name in IMPORT_NAMES.items():
-        for digest in SECTIONS[section]:
-            before = set(cache.iterdir())
-            with tempfile.TemporaryDirectory() as td:
-                shutil.copyfile(root / digest, Path(td) / name)
-                link_imports(Path(td), root)
-                start = resource.getrusage(resource.RUSAGE_CHILDREN)
-                p = subprocess.run([cli, "eval", name, "--quiet", "--json-out", "report.json"], cwd=td,
-                                   env={"HOME": td, "MALLOC_ARENA_MAX": "2"}, stdin=subprocess.DEVNULL,
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                   preexec_fn=lambda: limits(WARM, IMPORT_FILE), timeout=WARM.wall)
-                end = resource.getrusage(resource.RUSAGE_CHILDREN)
+        with urllib.request.urlopen(IMPORT_SOURCE + section + ".json", timeout=60) as response:
+            raw = response.read(MAX + 1)
+        ensure(sha(raw) == IMPORT_BASELINES[section], f"{section}: baseline checksum failed")
+        doc = json.loads(raw)
+        digest, size = geometry(section, doc)
+        ensure(len(SECTIONS[section]) == 1 and len(doc["features"]) == 1
+               and doc["features"][0]["file"] == name, f"{section}: unexpected baseline import")
+        blob = (root / digest).read_bytes()
+        ensure(len(blob) == size and sha(blob) == digest, f"{section}: STEP checksum failed")
+        with tempfile.TemporaryDirectory() as td:
+            folder = Path(td)
+            write_part(folder, raw, digest, blob, native=False)
+            start = resource.getrusage(resource.RUSAGE_CHILDREN)
+            p = subprocess.run([cli, "eval", "--in", "part.sc", "--quiet", "--json-out", "report.json"], cwd=td,
+                               env={"HOME": td, "MALLOC_ARENA_MAX": "2"}, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               preexec_fn=lambda: limits(WARM, IMPORT_FILE), timeout=WARM.wall)
+            end = resource.getrusage(resource.RUSAGE_CHILDREN)
             ensure(p.returncode == 0, f"{section}: SolidCraft could not convert {digest}.")
-            new = set(cache.iterdir()) - before
-            kept = [f for f in new if f.suffix == ".step-import"]
-            ensure(len(kept) == 1 and kept[0].stat().st_size <= IMPORT_FILE,
-                   f"{section}: SolidCraft kept no converted import of {digest}.")
-            for other in new - set(kept):
-                other.unlink()  # its model of the bare STEP opened as a design, which no rebuild opens
+            # Discard the rest of this private HOME, including any opened-designs model cache.
+            kept = list((folder / IMPORT_CACHE[platform.system()]).glob("*.step-import"))
+            ensure(len(kept) == 1 and not kept[0].is_symlink() and kept[0].is_file()
+                   and 0 < kept[0].stat().st_size <= IMPORT_FILE and not (cache / kept[0].name).exists(),
+                   f"{section}: expected one new converted import of {digest}.")
+            shutil.copyfile(kept[0], cache / kept[0].name)
             spent[digest] = round(end.ru_utime - start.ru_utime + end.ru_stime - start.ru_stime, 1)
     for f in cache.iterdir():
         f.chmod(0o444)
@@ -820,6 +833,9 @@ class Headless:
     def __init__(self, cli, folder, bound, env, *more):
         # more: tests only (test_verify.py lets the server save a draft with --allow-path).
         self.bound, self.expired, self.n = bound, False, 0
+        # A one-shot native check never reopens the model. Avoid building its background
+        # cache and reserving extra allocator arenas under RLIMIT_AS. STEP eval still caches.
+        env = {**env, "SOLIDCRAFT_NO_MODEL_CACHE": "1", "MALLOC_ARENA_MAX": "2"}
         self.p = subprocess.Popen([cli, "mcp", "--headless", "--in", "part.sc", "--structured", *more], cwd=folder,
                                   env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                   preexec_fn=lambda: limits(bound), start_new_session=True)
@@ -962,6 +978,17 @@ def check_native(cli, folder, section, raw, doc, key, bound, env):
                 volume_mm3=round(volume, 3))
 
 
+def write_part(folder, raw, key, blob, *, native):
+    with zipfile.ZipFile(folder / "part.sc", "x") as z:
+        z.writestr("document.json", raw)
+        if native:
+            z.writestr("blobs/" + EMPTY + ".step", b"")
+            z.writestr("blobs/" + key + ".records", blob)
+        else:
+            z.writestr("blobs/" + key + ".step", blob)
+        z.writestr("container.json", '{"format":"solidcraft-container/1"}')
+
+
 def rebuild(root, section, raw, before=None, *, release_check=False):
     doc, _ = compare(section, raw, before)
     key, size = geometry(section, doc)
@@ -970,14 +997,7 @@ def rebuild(root, section, raw, before=None, *, release_check=False):
     with tempfile.TemporaryDirectory() as td:
         folder = Path(td)
         link_imports(folder, root)  # read-only: a draft's own evaluation is never kept
-        with zipfile.ZipFile(folder / "part.sc", "x") as z:
-            z.writestr("document.json", raw)
-            if section in DETAILS:
-                z.writestr("blobs/" + EMPTY + ".step", b"")
-                z.writestr("blobs/" + key + ".records", blob)
-            else:
-                z.writestr("blobs/" + key + ".step", blob)
-            z.writestr("container.json", '{"format":"solidcraft-container/1"}')
+        write_part(folder, raw, key, blob, native=section in DETAILS)
         # Native evaluator receives no tokens, no shell and no user-controlled paths.
         bound = budget(section, raw, release_check=release_check)
         env = {"HOME": td, "TMPDIR": td, "RAYON_NUM_THREADS": "2"}  # its temporary files go with td
