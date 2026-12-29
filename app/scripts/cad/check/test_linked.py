@@ -73,6 +73,29 @@ class LayoutTest(unittest.TestCase):
                     _, changes = verify.compare(SECTION, encode(doc), self.raw)
                     self.assertEqual(changes, {k: case["expect"].get(k, []) for k in KINDS})
 
+    def test_copy_frames(self):
+        # Layout only: keep the pin's format gate separate while testing actual later saves.
+        copies = json.loads(fixture("copy-cases.json"))
+
+        def apply(name, ops):
+            steps = [step for op in ops for step in (copies["patches"][op] if isinstance(op, str) else [op])]
+            return patch(json.loads(fixture(name)), copy.deepcopy(steps))
+
+        for case in copies["cases"]:
+            with self.subTest(case["name"]):
+                common = case.get("both", [])
+                before = apply("mounts-and-guides.json", common)
+                draft = apply("mounts-independent.json", copies["start"] + common + case["draft"])
+                if "reject" in case:
+                    with self.assertRaises(ValueError) as refused:
+                        verify.layout_changes(before, draft)
+                    self.assertTrue(str(refused.exception).startswith(case["reject"]))
+                else:
+                    self.assertEqual(verify.layout_changes(before, draft), {
+                        "independent": [[26, 40]], "parts": [], "placements": [], "moved": case.get("moved", []),
+                        "unlocked": [], "joints": [],
+                    })
+
     def test_drafts_parse_with_one_import(self):
         # Copies and new parts are features, not new geometry: still the single reviewed STEP import.
         for name in ("mounts-edit-all.json", "mounts-independent.json", "mounts-new-part.json", "mounts-more-parts.json"):

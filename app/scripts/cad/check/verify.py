@@ -375,6 +375,8 @@ PLACEMENT_KEYS = {"component", "grounded", "id", "name", "parent", "transform"}
 COPY_KEYS = {"bodies", "body_names", "component", "copy", "copy_frames", "id", "name", "param_names", "suppressed",
              "translate", "type"}
 TRANSFER_KEYS = {"bodies", "component", "from", "id", "name", "suppressed", "to", "transform", "type"}
+CORRECTION_KEYS = {"angle", "bodies", "component", "id", "name", "origin", "param_names", "rotate_axis", "suppressed",
+                   "translate", "type"}
 REFERENCE_KEYS = {"file", "step", "records", "link_faces", "links", "link", "linked"}
 
 
@@ -475,6 +477,83 @@ def nesting(occurrences):
         level(component, frozenset())
 
 
+def millimetres(value):
+    """solid.move in a transformed parent writes constant linear combinations, e.g. "-1 * (780 mm) + 5 mm".
+    Read only that bounded syntax, never parameters or arbitrary SolidCraft expressions."""
+    if not isinstance(value, str) or len(value) > 512:
+        return math.nan
+    terms = value.replace(" - ", " + -").split(" + ")
+    if len(terms) > 4:
+        return math.nan
+    total = 0.0
+    for term in terms:
+        m = re.fullmatch(r"(-?[0-9]+(?:\.[0-9]+)?) mm|(?:(-?[0-9]+(?:\.[0-9]+)?) \* )?\((-?[0-9]+(?:\.[0-9]+)?) mm\)", term)
+        if not m:
+            return math.nan
+        total += float(m[1]) if m[1] is not None else float(m[2] or 1) * float(m[3])
+    return total
+
+
+def restores_offset(f, t, offset):
+    """For transfer T and STEP offset O, the bridge's old world-space fix is W O W^-1.
+    SolidCraft stores move M in the new part's coordinates (the parent cancels): M T = T O.
+    Only axis-angle reconstruction needs floating-point tolerance; frames and transfers are exact."""
+    if not (isinstance(f, dict) and f.get("type") == "move" and f.get("copy") is not True and f.get("suppressed") is False
+            and same(f.get("component"), t["to"]) and same(f.get("bodies"), t["bodies"])
+            and all(isinstance(f.get(k), list) and len(f[k]) == 3 for k in ("translate", "origin", "rotate_axis"))
+            and all(number(v) for v in f["rotate_axis"])
+            and isinstance(f.get("angle"), str) and re.fullmatch(r"-?[0-9]+(?:\.[0-9]+)? rad", f["angle"])):
+        return False
+    origin, delta = [list(map(millimetres, f[k])) for k in ("origin", "translate")]
+    x, y, z = f["rotate_axis"]
+    angle = float(f["angle"][:-4])
+    if abs(x*x + y*y + z*z - 1) > 1e-9 or abs(angle) > math.pi:
+        return False
+    c, s = math.cos(angle), math.sin(angle)
+    d = 1 - c
+    rotation = [[c+x*x*d, x*y*d-z*s, x*z*d+y*s],
+                [y*x*d+z*s, c+y*y*d, y*z*d-x*s], [z*x*d-y*s, z*y*d+x*s, c+z*z*d]]
+    for i, col in enumerate(t["transform"]):
+        for j, row in enumerate(rotation):
+            actual = sum(a * (col[k] - col[3] * origin[k]) for k, a in enumerate(row)) + col[3] * (origin[j] + delta[j])
+            expected = sum(a * t["transform"][k][j] for k, a in enumerate(offset[i]))
+            if not abs(actual - expected) <= 1e-9:
+                return False
+    return True
+
+
+def copy_frames(base, doc, c, t, fresh):
+    offsets = base.get("body_offsets")
+    if offsets is None:
+        offsets = {}
+    ensure(isinstance(offsets, dict) and rigid(t["transform"]), COPY)
+    # Pair by the copy's source order, NOT the sorted coverage list or the new names.
+    frames = [offsets.get(name, IDENTITY) for name in c["bodies"]]
+    ensure(all(map(rigid, frames)), COPY)
+    features = doc["features"]
+    at = features.index(t)
+    ensure(features.index(c) + 1 == at, COPY)
+    native = same(c["copy_frames"], frames)
+    shared = all(same(m, frames[0]) for m in frames)
+    if not shared or same(frames[0], IDENTITY):
+        ensure(native, COPY)
+        return
+
+    # A resaved old file still has identity frames and a separate, common correction.
+    # Recognize the generated sequence, not its names or the release that last saved it.
+    if not native:
+        ensure(all(same(m, IDENTITY) for m in c["copy_frames"]), COPY)
+        # Pre-0.68 (format 95) also allowed a bare pair as the final layout operation.
+        if doc.get("format") == "solidcraft/95" and at + 1 == len(features):
+            return
+        ensure(at + 1 < len(features), COPY)
+        fix = features[at + 1]
+        ensure(fix in fresh and set(fix) == CORRECTION_KEYS and restores_offset(fix, t, frames[0]), COPY)
+        at += 1
+    # Do not apply the same correction twice. Later edits and placement moves are free.
+    ensure(at + 1 == len(features) or not restores_offset(features[at + 1], t, frames[0]), COPY)
+
+
 def independent(base, doc, removed, created, added):
     """[[removed occurrence, new component, its placement]] for each placement made independent,
     else ValueError: each removed placement of a shared definition became a definition of its own,
@@ -524,8 +603,8 @@ def independent(base, doc, removed, created, added):
                and len(names) == len(set(names)) == len(bodies)
                and all(x not in owners for x in names)
                and isinstance(c["copy_frames"], list) and len(c["copy_frames"]) == len(bodies)
-               and all(same(m, IDENTITY) for m in c["copy_frames"]) and same(c["translate"], ["0", "0", "0"])
-               and doc["features"].index(c) < doc["features"].index(t), COPY)
+               and same(c["translate"], ["0", "0", "0"]), COPY)
+        copy_frames(base, doc, c, t, fresh)
         out.append([r["id"], own, n["id"]])
     return out
 
