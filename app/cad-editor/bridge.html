@@ -368,6 +368,45 @@ async function projectionOff(app) {
   return false;
 }
 
+// A populated timeline need not mean the imported parts are ready. SolidCraft can still
+// be checking or healing them on the editor thread, even at 100% progress. Keep that work
+// inside the original open deadline, not in the first section visibility change.
+async function waitForAircraft(editor,rev,names,parts,until){
+  const timeout=()=>Error('SolidCraft did not finish checking the aircraft in time.');
+  function check(){
+    if(Date.now()>=until)throw timeout();
+    if(frame.contentWindow?.solidcraft!==editor)throw Error('The aircraft editor changed while opening.');
+  }
+  const isImport=row=>/^import-(check|heal):/.test(row.key);
+  async function settle(){
+    for(;;){
+      check();
+      const {operations,finished}=await editor.request('ui.operations',{});
+      check();
+      if(!Array.isArray(operations) || !Array.isArray(finished) ||
+         [...operations,...finished].some(row=>typeof row?.key!=='string'))
+        throw Error('Cannot inspect aircraft import progress.');
+      if(finished.some(row=>isImport(row)&&row.outcome!=='done') ||
+         operations.some(row=>isImport(row)&&row.cancelling))
+        throw Error('Aircraft import checks did not finish normally.');
+      if(!operations.some(isImport))break;
+      await new Promise(resolve=>setTimeout(resolve,40));
+    }
+    const state=await editor.inspect({timeline:'summary',bodies:'names'});
+    check();
+    const end=await editor.request('document.revision');
+    check();
+    if(end.document_id!==rev.document_id || end.revision!==rev.revision || state.dirty!==false ||
+       state.bodies.length!==parts || state.timeline.length!==names.length ||
+       names.some((name,i)=>state.timeline[i]?.name!==name || state.timeline[i].error))
+      throw Error('The aircraft changed during import checks.');
+  }
+  let timer;
+  try{
+    await Promise.race([settle(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(timeout()),until-Date.now());})]);
+  }finally{clearTimeout(timer);}
+}
+
 // The complete aircraft (the 'native' whole release, app releases.ts): which of its sections show.
 // The host names section keys, never placements: these are that file's own, as in the app's
 // aircraftView.ts, for the release open (told apart by its body count). A shown section keeps its PCB component detail hidden (desktop only).
@@ -951,10 +990,11 @@ if (parent !== window && top === parent) {
                 app=next;
                 // A new SolidCraft session: no face edges in new sketches here either.
                 await projectionOff(app);
+                await app.execute('view.fit',{});
+                if(whole)await waitForAircraft(next,rev,names,state.bodies.length,until);
                 context=whole?{root:rev.document_id,viewer:true,internal:true,aircraft:true,
                   shown:opening&&inView(view,opening),parts:state.bodies.length}
                   :{child:rev.document_id,label:args.section};
-                await app.execute('view.fit',{});
                 result={...rev,location:whole?'assembly':'section',internal:whole,errors:state.timeline.filter(f=>f.error).length,
                   ...(cache?{from:'cache'}:{})};
                 break;
