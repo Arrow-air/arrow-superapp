@@ -1,4 +1,4 @@
-FROM ghcr.io/tangency-labs/solidcraft-web:0.68.0@sha256:d9e1fa197ea1da5ef1bbb76598c9d0dd9864e89859f250e0fd0a39738fd0f862 AS editor
+FROM ghcr.io/tangency-labs/solidcraft-web:0.76.0@sha256:89951c100aefe0be60cf562d7e087caf21296d8fd5eb26ce88b5a457c255eb96 AS editor
 FROM node:22-alpine
 COPY --from=editor /srv/solidcraft/ /runtime/
 COPY --chown=node:node scripts/ /service/scripts/
