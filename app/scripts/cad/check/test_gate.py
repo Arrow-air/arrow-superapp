@@ -352,7 +352,7 @@ class Dec27WaiverTest(unittest.TestCase):
             for scope in [(old_version, "0.74.0", project), (old_version, self.next_patch, project),
                           ("0.67.1", new_version, project), (new_version, old_version, project),
                           (old_version, new_version, "quiver"), (old_version, new_version, "longshot"),
-                          (old_version, "0.77.0", project)]:
+                          (old_version, "0.78.0", project)]:
                 self.assertEqual(gate.waivers_for(*scope, path), [])
             self.assertEqual(gate.waivers_for(*self.release, path + ".bak"), [])
             old, new = self.reports(section)
@@ -443,6 +443,19 @@ class Dec28WaiverTest(Dec27WaiverTest):
             path = self.path(section)
             self.assertEqual(gate.waivers_for("0.75.0", "0.76.0", "caribou", path), [])
             self.assertEqual(gate.waivers_for("0.68.0", "0.76", "caribou", path), [])
+
+
+class Dec29WaiverTest(Dec27WaiverTest):
+    release = ("0.68.0", "0.77.0", "caribou")
+    decision = "d-97de4"
+    next_patch = "0.77.1"
+
+    def test_only_from_the_approved_pin(self):
+        for section in self.counts:
+            path = self.path(section)
+            for old in ("0.68.1", "0.75.0", "0.76.0"):
+                self.assertEqual(gate.waivers_for(old, "0.77.0", "caribou", path), [])
+            self.assertEqual(gate.waivers_for("0.68.0", "0.77", "caribou", path), [])
 
 
 class FormatPolicyTest(unittest.TestCase):

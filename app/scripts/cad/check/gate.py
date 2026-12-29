@@ -90,6 +90,7 @@ WAIVERS = (
 CARIBOU_DECISIONS = {
     ("0.68.0", "0.75.0", "caribou"): "d-d0b42",  # Dec 27
     ("0.68.0", "0.76.0", "caribou"): "d-a7e97",  # Dec 28
+    ("0.68.0", "0.77.0", "caribou"): "d-97de4",  # Dec 29
 }
 
 
