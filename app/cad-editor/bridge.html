@@ -985,11 +985,16 @@ if (parent !== window && top === parent) {
                   throw Error('Unexpected aircraft geometry.');
                 // A cached section must open as it was made: its own bodies, no feature errors.
                 if(cache && (state.bodies.length!==cache.bodies || state.timeline.some(f=>f.error)))throw Error('No model cache.');
-                const rev=await next.request('document.revision');
-                if(rev.document_id!==active.document_id)continue;
+                const opened=await next.request('document.revision');
+                if(opened.document_id!==active.document_id)continue;
                 app=next;
                 // A new SolidCraft session: no face edges in new sketches here either.
                 await projectionOff(app);
+                // 0.78 can issue a new revision during session setup. Keep the same clean
+                // aircraft and guard its configured revision across fit and import checks.
+                const rev=whole?await next.request('document.revision'):opened;
+                if(whole && (rev.document_id!==opened.document_id || state.dirty!==false))
+                  throw Error('The aircraft changed during setup.');
                 await app.execute('view.fit',{});
                 if(whole)await waitForAircraft(next,rev,names,state.bodies.length,until);
                 context=whole?{root:rev.document_id,viewer:true,internal:true,aircraft:true,
