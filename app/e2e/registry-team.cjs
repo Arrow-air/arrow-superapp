@@ -53,6 +53,8 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
     await p.locator('.demo .trigger').click();
     await p.waitForTimeout(300);
   };
+  // The app puts its own address back if it's changed while starting, so wait for the page.
+  const reload = async (p) => { await p.reload(); await p.waitForSelector('.slot .cm'); };
   const people = async (p, query = '') => {
     await p.goto(`${BASE}/community/people${query}`);
     await p.waitForSelector('[data-count]');
@@ -147,7 +149,7 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
     await p.waitForTimeout(250);
     check(await count(p) === n && (await names(p)).includes(who), `core: ${v} lists ${n}, ${who} among them`);
   }
-  check(!(await p.locator('[data-match]').count()), 'core: no "same person?" cards (a lead settles them)');
+  check(!(await p.locator('[data-dupe], [data-match]').count()), 'core: no "same person?" cards (a lead settles them)');
   check(await p.getByRole('link', { name: /Reach out/ }).count() >= 1, 'core: the Reach out tab and sidebar link');
   await people(p);
   const ade = p.locator('tr[data-person="ade"]');
@@ -229,21 +231,28 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
   // A lead --------------------------------------------------------------------------------------
   await as(p, 'lead');
   await people(p);
-  check(await p.locator('[data-match]').count() === 1 && (await p.locator('[data-match]').innerText()).includes('Rosa Delgado'), 'lead: a "same person?" card for Rosa');
+  check(await p.locator('[data-dupe]').count() === 1 && (await p.locator('[data-dupe]').innerText()).includes('Rosa Delgado') && !(await p.locator('[data-evidence]').count()), 'lead: one line for Rosa, who may be on the list already');
+  await shoot(p, '1440-lead-people');
+  // A pane still sliding out would take the click.
+  const review = async (x) => { await x.waitForSelector('[data-person-pane]', { state: 'detached' }); await x.locator('[data-dupe] a').click(); await x.waitForSelector('[data-person-pane] [data-match]'); };
+  await review(p);
+  // In the pane everything stacks: the team's panel under the person, nothing past its edge.
+  const pane = await p.evaluate(() => { const r = (q) => document.querySelector(`[data-person-pane] ${q}`).getBoundingClientRect(); const s = document.querySelector('[data-person-pane] .scroll'); return { under: r('[data-teampanel]').top >= r('.main').bottom, inside: s.scrollWidth <= s.clientWidth + 1 }; });
+  check(pane.under && pane.inside, `lead: the pane stacks and fits (${JSON.stringify(pane)})`);
   const ev = await p.locator('[data-evidence]').innerText();
   check(ev.includes('rdelgado.waco@example.com') && ev.includes('rosa@example.com') && /rdelgado-waco\s*· signed in with/.test(ev) && ev.includes('Account made'), 'lead: the card shows the evidence: the account\'s email and GitHub, the record\'s email, when the account was made');
-  await shoot(p, '1440-lead-people');
   // A record that holds a GitHub account the account doesn't sign in with: the link is refused, with the reason.
   await p.evaluate(() => { const k = 'superapp:registry.v3'; const st = JSON.parse(localStorage.getItem(k)); Object.assign(st.people.find((x) => x.id === 'rosa'), { github_login: 'rosa-real', github_id: 12345678 }); localStorage.setItem(k, JSON.stringify(st)); });
-  await p.reload();
+  await reload(p);
   await people(p);
+  await review(p);
   check((await p.locator('[data-ev="github"]').innerText()).includes('rosa-real · resolved to an account'), 'lead: the record\'s GitHub, resolved');
   await p.locator('[data-link]').click();
   await p.waitForSelector('[data-refused]');
   check((await p.locator('[data-refused]').innerText()).includes('holds a GitHub account that this account doesn\'t sign in with') && await p.locator('[data-match]').count() === 1, 'lead: Link refused, with the database\'s reason; the card stays');
   await shoot(p, '1440-lead-refused');
   await p.evaluate(() => { const k = 'superapp:registry.v3'; const st = JSON.parse(localStorage.getItem(k)); Object.assign(st.people.find((x) => x.id === 'rosa'), { github_login: null, github_id: null }); localStorage.setItem(k, JSON.stringify(st)); });
-  await p.reload();
+  await reload(p);
   await people(p);
   await person(p, 'kenji');
   const erickNote = p.locator('[data-note]', { hasText: 'Three good PRs' });
@@ -255,9 +264,10 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
   check((await p.locator('[data-note]', { hasText: 'Email him about' }).innerText()).includes('edited'), 'lead: edited someone else\'s note');
   // Different people: the card goes, both records stay.
   await people(p);
+  await review(p);
   await p.locator('[data-different]').click();
   await p.waitForTimeout(500);
-  check(!(await p.locator('[data-match]').count()) && (await p.locator('[data-linkmsg]').innerText()).includes('different people') && await count(p) === 16, 'lead: Different people settles the card, both records stay');
+  check(!(await p.locator('[data-match], [data-dupe]').count()) && (await p.locator('[data-linkmsg]').innerText()).includes('different people') && await count(p) === 16, 'lead: Different people settles the card, both records stay');
 
   // A fresh browser: Link them folds the account into Rosa's record.
   const q = await open();
@@ -265,12 +275,8 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
   await as(q, 'lead');
   await people(q);
   await person(q, 'rosa');
-  // Rosa opens in the pane beside the list, which shows the card too; count it in the pane.
   check(await q.locator('[data-person-pane] [data-match]').count() === 1, 'lead: the card shows on Rosa\'s page too');
   await shoot(q, '1440-lead-person-rosa');
-  await people(q);
-  // The pane slides out like every other; wait for it, so only the list's card is left.
-  await q.waitForSelector('[data-person-pane]', { state: 'detached' });
   await q.locator('[data-link]').click();
   await q.waitForTimeout(500);
   check((await q.locator('[data-linkmsg]').innerText()).includes('Linked'), 'lead: Link them');
@@ -303,7 +309,7 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
 
   // Light theme, and phones.
   await q.evaluate(() => localStorage.setItem('arrow.theme', 'light'));
-  await q.reload();
+  await reload(q);
   await people(q);
   await shoot(q, '1440-light-lead-people');
   await person(q, 'maya');

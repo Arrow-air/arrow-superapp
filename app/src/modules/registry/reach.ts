@@ -9,7 +9,7 @@ import { isOpen, state as threadState } from '../threads/store';
 import { ZONE_TAGS } from './matching';
 import { intro, skillsOf, teamAdded } from './community';
 import { firstName } from './you';
-import { listing } from './taxonomy';
+import { isSentence, listing } from './taxonomy';
 
 // Who is where ------------------------------------------------------------------------------
 export type Stage = 'queue' | 'invited' | 'booked' | 'talked' | 'due';
@@ -133,6 +133,7 @@ export function hookFor(p: Person, pointer: string | null): { line: string; from
   const story = p.profile?.story?.trim();
   if (story) return { line: `I read your profile: “${firstSentence(story)}” I'd like to hear more about that.`, from: 'story' };
   const wtb = p.profile?.wants_to_build?.trim();
+  if (wtb && isSentence(wtb)) return { line: `You told us “${noStop(wtb)}”. I'd like to hear more about that.`, from: 'build' };
   if (wtb) return { line: `You said you'd like to build ${lowerFirst(noStop(wtb))}. I'd like to hear more about that.`, from: 'build' };
   if (pointer) return { line: `${pointer} pointed me your way, and I'd like to hear what you're working on.`, from: 'pointer' };
   return { line: 'I\'d like to hear what you\'re working on.', from: 'none' };

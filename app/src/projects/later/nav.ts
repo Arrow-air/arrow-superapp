@@ -16,7 +16,7 @@ const later = (id: string, label: string, kind: string, icon: Project['icon'], a
 
 export const spearhead = later('spearhead', 'Spearhead', 'Aircraft', 'wing', 'orange');
 
-// Growth and Ops has its Work board (pages/growth/WorkPage.vue), for the trusted circle for now.
+// Growth and Ops has its Work board (pages/growth/WorkPage.vue), open to every member.
 export const growth: Project = {
   ...later('growth', 'Growth and Ops', 'Team', 'chart', 'plum'),
   tabs: [{ id: 'overview', label: 'Overview', groups: [] }, { id: 'work', label: 'Work', groups: [] }],

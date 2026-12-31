@@ -212,7 +212,7 @@ const earned = computed<Entry[]>(() => {
               <span v-if="clock"><Icon name="clock" :size="13" />{{ clock }}</span>
               <span v-if="came"><Icon name="flag" :size="13" />{{ came }}</span>
             </div>
-            <p v-if="wtb" class="wtb" data-wtb><span class="faint">Wants to build</span> “{{ wtb }}”</p>
+            <p v-if="wtb" class="wtb" data-wtb><span class="faint">Goal</span> “{{ wtb }}”</p>
           </div>
         </header>
 
@@ -308,13 +308,14 @@ const earned = computed<Entry[]>(() => {
 </template>
 
 <style scoped>
+/* Laid out by its own width, not the window's: it's a page and a side pane. */
+.personp { container: person / inline-size; }
 .person { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; max-width: 900px; }
-.person.withteam { grid-template-columns: minmax(0, 1fr) 380px; max-width: 1320px; }
 .main { min-width: 0; padding: 18px; border: 1px solid var(--border-soft); border-radius: 12px; background: var(--surface); }
 .phead { display: flex; align-items: flex-start; gap: 16px; }
 .titlerow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .phead h1 { font-size: 22px; overflow-wrap: anywhere; }
-.pills { display: flex; gap: 6px; }
+.pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .meta { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; color: var(--fg-muted); font-size: var(--text-base); }
 .meta > span { display: inline-flex; align-items: center; gap: 5px; }
 .wtb { margin: 10px 0 0; color: var(--fg); font-size: var(--text-nav); line-height: 1.5; }
@@ -338,19 +339,21 @@ const earned = computed<Entry[]>(() => {
 .public .row, .state .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .err { margin: 0 0 10px; color: var(--red-11); }
 
-@media (max-width: 1279px) {
-  .person.withteam { grid-template-columns: minmax(0, 1fr) 340px; }
+@container person (min-width: 800px) {
+  .person.withteam { grid-template-columns: minmax(0, 1fr) 340px; max-width: 1320px; }
 }
-@media (max-width: 1023px) {
-  .person.withteam { grid-template-columns: minmax(0, 1fr); }
+@container person (min-width: 1000px) {
+  .person.withteam { grid-template-columns: minmax(0, 1fr) 380px; }
 }
-@media (max-width: 767px) {
+@container person (max-width: 600px) {
+  .grid2 { grid-template-columns: minmax(0, 1fr); }
+}
+@container person (max-width: 440px) {
   .main { padding: 14px 12px; }
   .phead { gap: 12px; }
   .phead :deep(.av) { width: 40px !important; height: 40px !important; font-size: 14px !important; }
   .phead h1 { font-size: 19px; }
   .layer { padding: 14px 12px; }
-  .grid2 { grid-template-columns: minmax(0, 1fr); }
   .linkrow { flex-wrap: wrap; gap: 2px 10px; }
   .linkrow .grow { flex-basis: calc(100% - 106px); }
   .linkrow > .small { flex-basis: 100%; padding-left: 106px; }

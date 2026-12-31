@@ -1,7 +1,8 @@
 import { computed, ref } from 'vue';
 import { remote } from '../lib/backend';
-import { entryFor, loadWork, trusted, work, type WorkItem, type WorkUpdate } from '../modules/growth/work';
+import { entryFor, loadWork, canPost, needsEvidence, work, type WorkItem, type WorkUpdate } from '../modules/growth/work';
 import { loadClaims, myClaims, type Claim } from '../modules/home/claims';
+import { SAFE, toSign } from '../modules/growth/payouts';
 
 // What's new for you across every app, in one place (the bell in the top bar).
 // Work board decisions and lapsing claims are real, live and in the demo; the
@@ -29,11 +30,14 @@ const quoted = (w: WorkItem) => `“${w.title}”`;
 function decision(w: WorkItem, u: WorkUpdate) {
   const lv = /^Level (\d)/.exec(u.text);
   if (lv) return `${quoted(w)} was paid, at level ${lv[1]}`;
+  const ap = /^Approved at level (\d)/.exec(u.text);
+  if (ap) return `${quoted(w)} was approved at level ${ap[1]}; it goes out in the next payout`;
+  if (u.text.startsWith('Paid in payout')) return `${quoted(w)} was paid`;
   if (u.text.startsWith('Backed')) return `The Senate backed ${quoted(w)}: go ahead`;
   if (u.text.startsWith('Not for now')) return `${quoted(w)} is not for now; the note says why`;
   return `The Senate wants to talk over ${quoted(w)}`;
 }
-const decisions = computed<Notice[]>(() => (trusted.value ? work.items.filter((w) => w.by === 'me') : []).flatMap((w) =>
+const decisions = computed<Notice[]>(() => (canPost.value ? work.items.filter((w) => w.by === 'me') : []).flatMap((w) =>
   w.updates.flatMap((u, i) => (u.senate ? [{
     id: `work:${w.id}:${i}`, app: 'Work board', accent: 'var(--jade-9)', text: decision(w, u),
     when: ago(Date.parse(u.at)), to: `/?s=work&work=${w.id}`, t: Date.parse(u.at),
@@ -54,10 +58,22 @@ const lapsing = computed<Notice[]>(() => myClaims.value.flatMap((c) => {
 }));
 
 /** Reads what the notices are worked out from; the bell calls it once it's on screen. */
-export function loadNotices() { void loadClaims(); if (trusted.value) void loadWork(); }
+export function loadNotices() { void loadClaims(); if (canPost.value) void loadWork(); }
+
+// Your finished entries with nothing linked, before the review (Gavin, Dec 17).
+const unproven = computed<Notice[]>(() => (canPost.value ? work.items.filter((w) => w.by === 'me' && needsEvidence(w)) : []).map((w) => ({
+  id: `evidence:${w.id}`, app: 'Work board', accent: 'var(--amber-9)', text: `Add evidence to ${quoted(w)} before the Senate review`,
+  when: ago(Date.parse(w.at)), to: `/?s=work&work=${w.id}`, t: Date.parse(w.at),
+})));
+
+// A payout batch waiting on your signature, for Senate members (Gavin, Dec 17).
+const signing = computed<Notice[]>(() => toSign.value.map((b) => ({
+  id: `sign:${b.id}`, app: 'Treasury', accent: 'var(--plum-9)', text: `Payout ${b.id} needs your signature: ${b.signed.length} of ${SAFE.threshold} signed`,
+  when: ago(Date.parse(b.at)), to: '/?s=treasury', t: Date.now(),
+})));
 
 export const notices = computed<Notice[]>(() => [
-  ...[...lapsing.value, ...decisions.value].sort((a, b) => (b.t ?? 0) - (a.t ?? 0)),
+  ...[...signing.value, ...unproven.value, ...lapsing.value, ...decisions.value].sort((a, b) => (b.t ?? 0) - (a.t ?? 0)),
   ...(remote ? [] : sample),
 ]);
 const seen = ref(new Set<string>(JSON.parse(localStorage.getItem('arrow.seen') ?? '[]')));

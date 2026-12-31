@@ -39,7 +39,8 @@ const gkey = (id: string) => `${project.value?.id ?? ''}:${id}`;
 const isOpen = (g: SideGroup) => !foldable.value || !closedGroups.value.has(gkey(g.id)) || g.items.some((i) => i.active);
 
 // An app page with no sidebar groups gets the full width: no sidebar at all.
-const empty = computed(() => inWorkspace.value && groups.value.length === 0);
+// Nor does the join wizard have one: one question at a time, nothing beside it.
+const empty = computed(() => route.path === '/join' || (inWorkspace.value && groups.value.length === 0));
 
 // Width per app, dragged from the edge. A click on the edge (no drag) still
 // collapses to the rail; dragging far left collapses too.

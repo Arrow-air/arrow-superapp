@@ -11,7 +11,7 @@ import Icon from '../frame/Icon.vue';
 import ProfileCard from '../modules/registry/ProfileCard.vue';
 import WalletsCard from '../modules/wallet/WalletsCard.vue';
 import { matchedFrom, matchesFor } from '../modules/registry/matching';
-import { DISCORD_INVITE, WELCOME_CALL, firstName, greeting, helloDraft, useTick } from '../modules/registry/you';
+import { DISCORD_INVITE, WELCOME_CALL, firstName, greeting, refreshHello, useTick } from '../modules/registry/you';
 import { deleteMyProfile, myProfile, type Card, type Person } from '../lib/registry';
 import { forgetDraft } from '../modules/registry/join';
 import { remote } from '../lib/backend';
@@ -66,7 +66,7 @@ const hello = computed(() => `${greeting()}${helloName.value ? `, ${helloName.va
 
 // Getting started ------------------------------------------------------------------
 const { text: helloText } = useDraft(() => 'registry-hello');
-watch(me, (m) => { if (m?.profile && !helloText.value.trim()) helloText.value = helloDraft(m); }, { immediate: true });
+watch(me, (m) => { if (m?.profile?.finished_at) helloText.value = refreshHello(helloText.value, m); }, { immediate: true });
 const posted = useTick('hello-posted');
 const copied = ref(false);
 async function copyHello() {
@@ -80,7 +80,7 @@ async function copyHello() {
   copied.value = true;
   window.setTimeout(() => (copied.value = false), 2500);
 }
-const redraft = () => { if (me.value) helloText.value = helloDraft(me.value); };
+const redraft = () => { if (me.value) helloText.value = refreshHello(helloText.value, me.value, true); };
 
 // What they've done here ------------------------------------------------------------
 interface Entry { at: string; text: string; link?: { label: string; to: string | { path: string; query: Record<string, string> } } }
@@ -183,7 +183,7 @@ const card = computed<Card | null>(() => {
     <div v-else class="you">
       <div class="col">
         <h1 class="title">{{ hello }}</h1>
-        <p class="lede" data-wtb>You want to build: <span class="wtb">{{ wtb }}</span> Here's where to start.</p>
+        <p class="lede" data-wtb>Your goal: <span class="wtb">{{ wtb }}</span> Here's where to start.</p>
 
         <section class="sec" aria-labelledby="gs-h">
           <h2 id="gs-h">Getting started <span class="n">{{ doneCount }} of {{ steps.length }}</span></h2>
@@ -240,7 +240,7 @@ const card = computed<Card | null>(() => {
       </div>
 
       <aside class="col side">
-        <div class="callout indigo"><Icon name="people" :size="16" /><div><b>What happens next</b><br />A person on the core team reads every profile. If there's a fit, Thomas or a project lead will message you on Discord, usually within a week.</div></div>
+        <div class="callout indigo"><Icon name="people" :size="16" /><div><b>What happens next</b><br />A person on the core team reads every profile. If there's a fit, Thomas or a project lead will get in touch, usually within a week.</div></div>
 
         <section class="sec" aria-labelledby="c-h">
           <h2 id="c-h">Your card</h2>
@@ -309,10 +309,10 @@ const card = computed<Card | null>(() => {
 .wtb { color: var(--fg); }
 .sec { margin-top: 40px; }
 .side .sec:first-of-type { margin-top: 18px; }
-/* Same as .sec-title in views.css. */
-.sec h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; color: var(--fg); font-size: var(--text-lg); font-weight: 600; }
-.sec h2::after { content: ''; flex: 1; min-width: 24px; height: 1px; background: var(--slate-a4); }
-.sec h2 .n { color: var(--fg-muted); font: 400 var(--text-base) var(--font-sans); }
+/* Same as .sec-title in views.css; the wallet section (.wal) is its own component. */
+.sec h2, .wal :deep(h2) { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; color: var(--fg); font-size: var(--text-lg); font-weight: 600; }
+.sec h2::after, .wal :deep(h2)::after { content: ''; flex: 1; min-width: 24px; height: 1px; background: var(--slate-a4); }
+.sec h2 .n, .wal :deep(h2 .n) { color: var(--fg-muted); font: 400 var(--text-base) var(--font-sans); }
 .small { font-size: var(--text-sm); }
 .muted { color: var(--fg-muted); }
 .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }

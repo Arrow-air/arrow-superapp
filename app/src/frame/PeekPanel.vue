@@ -28,7 +28,7 @@ function close() {
 }
 const onKey = (e: KeyboardEvent) => {
   const el = e.target as HTMLElement | null;
-  if (e.key === 'Escape' && active.value && !el?.closest?.('input, textarea')) close();
+  if (e.key === 'Escape' && !e.defaultPrevented && active.value && !el?.closest?.('input, textarea')) close();
 };
 onMounted(() => window.addEventListener('keydown', onKey));
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey));

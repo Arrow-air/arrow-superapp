@@ -3,18 +3,20 @@
 // dropped connection loses nothing; each step is then saved with
 // sa_save_profile (lib/registry.ts) and the last one finishes the profile.
 import {
-  BLURB_MAX, DISCIPLINES, blurbHasLink,
+  BLURB_MAX, DISCIPLINES, TAXONOMY, blurbHasLink,
   type BuildOption, type Card, type Lane, type Link, type MapPrecision, type Person, type ProfileFields, type Tool, type Want,
 } from '../../lib/registry';
 import { remote } from '../../lib/backend';
 import { DEMO_PROJECTS } from '../../frame/account';
+import { listing } from './taxonomy';
 
-export type StepId = 'signin' | 'build' | 'skills' | 'story' | 'place' | 'time' | 'links' | 'visibility' | 'done';
-export const STEPS: StepId[] = ['signin', 'build', 'skills', 'story', 'place', 'time', 'links', 'visibility', 'done'];
-/** The questions "Just following along" skips, as in Gavin's wizard. */
-export const WORK_STEPS: StepId[] = ['skills', 'story', 'place', 'time'];
+export type StepId = 'signin' | 'interests' | 'projects' | 'goal' | 'skills' | 'story' | 'place' | 'time' | 'links' | 'visibility' | 'done';
+export const STEPS: StepId[] = ['signin', 'interests', 'projects', 'goal', 'skills', 'story', 'place', 'time', 'links', 'visibility', 'done'];
+/** Joining is four questions (Gavin's mockup, Dec 18); the rest is optional,
+ * offered once they're in and whenever they edit their profile. */
+export const EXTRA_STEPS: StepId[] = ['story', 'place', 'time', 'links', 'visibility'];
 export const STEP_LABEL: Record<StepId, string> = {
-  signin: 'Sign in', build: 'Build', skills: 'Skills', story: 'Story', place: 'Place', time: 'Time', links: 'Links', visibility: 'Who sees what', done: 'Done',
+  signin: 'Sign in', interests: 'Interests', projects: 'Projects', goal: 'Goal', skills: 'Skills', story: 'Story', place: 'Place', time: 'Time', links: 'Links', visibility: 'Privacy', done: 'Done',
 };
 
 // Choices whose words are what gets saved.
@@ -53,6 +55,8 @@ export interface JoinDraft {
   hours: string;
   when: string[];
   tz: string;
+  /** They've seen the time zone (the Time step, or a saved one): the browser's guess isn't saved before that, unless they go on the map. */
+  tzSeen: boolean;
   wants: Want[];
   never: string;
   discord: string;
@@ -77,7 +81,7 @@ export function blankDraft(): JoinDraft {
     v: 1, userId: null, step: 'signin', edit: false, updatedAt: new Date().toISOString(),
     wants_to_build: '', lanes: [], projects: remote ? [] : [...DEMO_PROJECTS], can: [], learn: [], experience: '', story: '',
     city: '', country: '', mapAt: 'city', mapOn: false, tools: [], build: [], buildNotNow: false, travel: '',
-    hours: '', when: [], tz: browserTz(), wants: [], never: '',
+    hours: '', when: [], tz: browserTz(), tzSeen: false, wants: [], never: '',
     discord: '', x: '', linkedin: '', github: '', work: [''], heard_from: '',
     name: '', blurb: '', map_disciplines: [], mapPicked: false, call_ok: false, call_windows: [],
   };
@@ -88,6 +92,8 @@ const KEY = 'superapp:join-draft.v1';
 export function loadDraft(): JoinDraft | null {
   try {
     const d = JSON.parse(localStorage.getItem(KEY) ?? 'null');
+    // The first question was one step, 'build', until Dec 18.
+    if (d?.step === 'build') d.step = 'interests';
     if (d && d.v === 1 && STEPS.includes(d.step)) return { ...blankDraft(), ...d };
   } catch { /* corrupt: start again */ }
   return null;
@@ -119,9 +125,11 @@ export const joinLanding = /access_token=|[?&]code=/.test(location.hash + locati
 
 // Steps ------------------------------------------------------------------------
 export const following = (d: JoinDraft) => d.lanes.includes('follow');
-/** The steps this person goes through, in order. */
+/** The steps this person goes through, in order: the four questions (three for
+ * someone just following along), or every section when they edit. */
 export function stepsFor(d: JoinDraft, signedIn: boolean): StepId[] {
-  return STEPS.filter((s) => !(following(d) && WORK_STEPS.includes(s)) && !(s === 'signin' && (signedIn || d.edit)));
+  if (d.edit) return STEPS.filter((s) => s !== 'signin');
+  return STEPS.filter((s) => !EXTRA_STEPS.includes(s) && !(s === 'skills' && following(d)) && !(s === 'signin' && signedIn));
 }
 /** The questions only: what the progress bar counts. */
 export const questionSteps = (d: JoinDraft, signedIn: boolean): StepId[] => stepsFor(d, signedIn).filter((s) => s !== 'signin' && s !== 'done');
@@ -129,15 +137,40 @@ export const questionSteps = (d: JoinDraft, signedIn: boolean): StepId[] => step
 /** Where someone who left an unfinished profile on another device picks up:
  * the first question they haven't answered. */
 export function resumeStep(d: JoinDraft): StepId {
-  if (!d.wants_to_build.trim()) return 'build';
-  const filled: Partial<Record<StepId, boolean>> = {
-    skills: d.can.length + d.learn.length > 0, story: !!d.story.trim(), place: !!(d.country || d.city || d.tools.length),
-    time: !!(d.hours || d.when.length || d.wants.length), links: !!(d.heard_from || d.x || d.linkedin || d.work.some((w) => w.trim())),
-  };
-  return questionSteps(d, true).find((s) => filled[s] === false) ?? 'visibility';
+  if (!d.lanes.length) return 'interests';
+  if (!d.wants_to_build.trim()) return 'projects';
+  return following(d) ? 'goal' : 'skills';
+}
+
+// Starting points ----------------------------------------------------------------
+const LANE_GOAL: Record<Lane, string> = {
+  engineer: 'I\'d like to design aircraft parts in CAD.', hardware: 'I\'d like to make or assemble parts near me.', fly: 'I\'d like to help with flight tests and logs.',
+  code: 'I\'d like to work on firmware or developer tools.', story: 'I\'d like to make videos or write guides.', dao: 'I\'d like to review funding proposals.', follow: '',
+};
+/** Goals to start from: one per interest, and one about the projects they
+ * follow (by their names). Keyed, so a changed answer can replace its own. */
+export function goalIdeas(d: JoinDraft, projects: string[]): { id: string; text: string }[] {
+  const out = d.lanes.filter((l) => LANE_GOAL[l]).map((l) => ({ id: l as string, text: LANE_GOAL[l] }));
+  if (projects.length) out.push({ id: 'projects', text: `I'd like to ${following(d) ? 'keep up with' : 'learn more about'} ${listing(projects)}.` });
+  return out;
+}
+/** The skill groups that go with each interest. */
+const LANE_GROUPS: Record<Lane, string[]> = {
+  engineer: ['Engineering', 'Flight Systems'], hardware: ['Manufacturing', 'Local'], fly: ['Flight Ops'], code: ['Flight Systems', 'Design'],
+  story: ['Content', 'Design', 'Growth'], dao: ['Operations', 'Growth'], follow: [],
+};
+/** Up to 8 skills for their interests, taken in turn so each one gets some. */
+export function suggestedSkills(lanes: Lane[], max = 8): string[] {
+  const lists = lanes.map((l) => LANE_GROUPS[l].flatMap((g) => TAXONOMY.find((t) => t[0] === g)?.[3] ?? []));
+  const out: string[] = [];
+  for (let i = 0; i < Math.max(0, ...lists.map((l) => l.length)); i++) {
+    for (const l of lists) if (l[i] && !out.includes(l[i]) && out.length < max) out.push(l[i]);
+  }
+  return out;
 }
 
 // The answers as the database takes them -------------------------------------------
+const tzOf = (d: JoinDraft) => (d.tzSeen || d.mapOn ? { tz: d.tz } : {});
 /** What the map shows: city precision needs a city; nothing, if they said so. */
 export function mapOf(d: JoinDraft): MapPrecision {
   if (!d.mapOn) return 'off';
@@ -169,18 +202,17 @@ export function linksOf(d: JoinDraft): Link[] {
 /** What each step saves. */
 export function fieldsOf(step: StepId, d: JoinDraft): ProfileFields {
   switch (step) {
-    case 'build': return { wants_to_build: d.wants_to_build.trim(), lanes: d.lanes, projects: d.projects };
+    case 'interests': return { lanes: d.lanes };
+    case 'projects': return { projects: d.projects };
+    case 'goal': return { wants_to_build: d.wants_to_build.trim(), ...(d.name.trim() ? { display_name: d.name.trim() } : {}) };
     case 'skills': return { can: d.can, learn: d.learn, experience: d.experience };
     case 'story': return { story: d.story };
     case 'place': return { city: d.city.trim() || null, country: d.country.trim() || null, map: mapOf(d), tools: d.tools, build: d.buildNotNow ? [] : d.build, travel: d.travel };
-    case 'time': return { hours: d.hours, availability: d.when.join(', '), tz: d.tz, wants: d.wants, never: d.never };
+    case 'time': return { hours: d.hours, availability: d.when.join(', '), ...tzOf(d), wants: d.wants, never: d.never };
     case 'links': return { ...(d.discord.trim() ? { discord: d.discord.trim() } : {}), links: linksOf(d), heard_from: d.heard_from };
     case 'visibility': return {
-      ...(d.name.trim() ? { display_name: d.name.trim() } : {}),
-      // The visibility step can fill in the country a follower skipped.
-      ...(following(d) ? { country: d.country.trim() || null } : {}),
       blurb: d.blurb.trim(), map_disciplines: mapDisciplines(d), map: mapOf(d), call_ok: d.call_ok,
-      call_windows: d.call_ok ? d.call_windows.join(', ') : '', tz: d.tz,
+      call_windows: d.call_ok ? d.call_windows.join(', ') : '', ...tzOf(d),
     };
     default: return {};
   }
@@ -212,9 +244,13 @@ export type Problems = Partial<Record<string, string>>;
 export function problemsOf(step: StepId, d: JoinDraft): Problems {
   const p: Problems = {};
   const tooLong = (field: string, v: string, max: number, what: string) => { if (v.trim().length > max) p[field] = `${what} is ${v.trim().length} characters; ${max} at most.`; };
-  if (step === 'build') {
-    if (!d.wants_to_build.trim()) p.wants_to_build = 'Tell us what you want to build, in a sentence or two. It\'s the one answer we need.';
+  // Profiles from before the interests had a step of their own may have none.
+  if (step === 'interests' && !d.lanes.length && !d.edit) p.lanes = 'Pick at least one. You can change it later.';
+  if (step === 'goal') {
+    if (!d.wants_to_build.trim()) p.wants_to_build = 'Pick a starting point or write a sentence of your own.';
     tooLong('wants_to_build', d.wants_to_build, 500, 'This');
+    if (!d.name.trim()) p.name = 'Your name, as people will see it.';
+    tooLong('name', d.name, 80, 'Your name');
   }
   if (step === 'skills') {
     const bad = [...d.can, ...d.learn].find((x) => !DISCIPLINES.includes(x));
@@ -237,8 +273,6 @@ export function problemsOf(step: StepId, d: JoinDraft): Problems {
     if ([d.x, d.linkedin, d.github, ...d.work].filter((w) => w.trim()).length > 12) p.work = 'Twelve links at most.';
   }
   if (step === 'visibility') {
-    if (!d.name.trim()) p.name = 'Your name, as people will see it.';
-    tooLong('name', d.name, 80, 'Your name');
     if (d.blurb.trim().length > BLURB_MAX) p.blurb = `${d.blurb.trim().length} characters: the map takes ${BLURB_MAX} at most.`;
     else if (blurbHasLink(d.blurb)) p.blurb = 'Keep links out of the blurb; add them on the Links step.';
     if (d.mapPicked && d.map_disciplines.length > 3) p.map_disciplines = 'Pick 3 at most.';
@@ -255,9 +289,9 @@ export function fieldOfError(msg: string): { step: StepId; field: string } | nul
   const m = msg.toLowerCase();
   // Most specific first: "Keep links out of the blurb" is about the blurb, not the links.
   const map: [RegExp, StepId, string][] = [
-    [/blurb/, 'visibility', 'blurb'], [/map disciplines/, 'visibility', 'map_disciplines'], [/your name/, 'visibility', 'name'],
+    [/blurb/, 'visibility', 'blurb'], [/map disciplines/, 'visibility', 'map_disciplines'], [/your name/, 'goal', 'name'],
     [/call times/, 'visibility', 'call_windows'], [/the map shows/, 'place', 'city'],
-    [/what you want to build|tell us what you want/, 'build', 'wants_to_build'], [/lanes/, 'build', 'wants_to_build'],
+    [/what you want to build|tell us what you want/, 'goal', 'wants_to_build'], [/lanes/, 'interests', 'lanes'],
     [/disciplines|want to learn|experience/, 'skills', 'can'],
     [/your story/, 'story', 'story'],
     [/city/, 'place', 'city'], [/country/, 'place', 'country'], [/travel/, 'place', 'travel'], [/tools|build has/, 'place', 'tools'],
@@ -285,7 +319,7 @@ export function draftFrom(me: Person, base = blankDraft()): JoinDraft {
     city: me.city ?? '', country: me.country ?? '',
     mapAt: me.map === 'country' ? 'country' : 'city', mapOn: me.map ? me.map !== 'off' : base.mapOn,
     tools: pr?.tools ?? [], build: pr?.build ?? [], buildNotNow: !!pr?.finished_at && !(pr?.build ?? []).length, travel: pr?.travel ?? '',
-    hours: pr?.hours ?? '', when: splitList(pr?.availability, WHEN), tz: me.tz ?? base.tz, wants: pr?.wants ?? [], never: pr?.never ?? '',
+    hours: pr?.hours ?? '', when: splitList(pr?.availability, WHEN), tz: me.tz ?? base.tz, tzSeen: !!me.tz, wants: pr?.wants ?? [], never: pr?.never ?? '',
     discord: pr?.discord_said ?? me.discord ?? '', x: handleFrom(take('X'), /^https:\/\/(?:x|twitter)\.com\/([A-Za-z0-9_]+)\/?$/), linkedin: take('LinkedIn'),
     github: handleFrom(take('GitHub'), /^https:\/\/github\.com\/([A-Za-z0-9-]+)\/?$/), work: work.length ? work : [''],
     heard_from: pr?.heard_from ?? '',

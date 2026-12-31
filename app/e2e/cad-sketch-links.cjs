@@ -62,6 +62,9 @@ function editor(docs,old){
   parent.postMessage('arrow.cad.v1','*',[channel.port2]);
 }
 const button=(p,name)=>p.getByRole('button',{name,exact:true});
+// The notice opens where the editor frame was a moment before, and Chrome can still send a mouse click
+// made in its first few milliseconds to that frame. Check the button can be clicked, then press it.
+const press=async b=>{await b.click({trial:true});await b.evaluate(el=>el.click());};
 const idb=(p,key)=>p.evaluate(key=>new Promise((ok,fail)=>{
   const open=indexedDB.open('arrow-cad-github',1);
   open.onerror=()=>fail(open.error);
@@ -140,13 +143,13 @@ async function run(){
     assert.equal(await summary.count(),0);
     assert.equal(await idb(p,'caribou/mounts-and-guides'),undefined);
     // Keep editing: nothing converted, nothing saved; Review draft asks again.
-    await button(notice,'Keep editing').click();
+    await press(button(notice,'Keep editing'));
     await notice.waitFor({state:'hidden'});
     assert.equal(await calls('unlinkSketches'),0);
     await button(dlg,'Review draft').click();
     await notice.getByText(NOTICE).waitFor();
     // Convert: exactly the linked sketch, then the draft saves with plain lines.
-    await button(notice,'Convert to plain lines').click();
+    await press(button(notice,'Convert to plain lines'));
     await summary.locator('.placements').filter({hasText:'6 changed · 14 unchanged'}).waitFor();
     assert.deepEqual(await bridgeFrame().evaluate(()=>window.converted),{sketches:[40]});
     const saved=await idb(p,'caribou/mounts-and-guides');
@@ -159,13 +162,13 @@ async function run(){
     await open();
     await bridgeFrame().evaluate(()=>{window.fail=true;});
     await review('linked');
-    await button(notice,'Convert to plain lines').click();
+    await press(button(notice,'Convert to plain lines'));
     await notice.getByText('Converting the links would have changed the model, so nothing changed.').waitFor();
     await notice.getByText(STEPS,{exact:false}).waitFor();
     assert.equal(await button(notice,'Convert to plain lines').count(),0);
     assert.equal(await summary.count(),0);
     assert.equal(await idb(p,'caribou/mounts-and-guides'),undefined);
-    await button(notice,'Keep editing').click();
+    await press(button(notice,'Keep editing'));
     await notice.waitFor({state:'hidden'});
 
     // Links outside a sketch: not offered for conversion.

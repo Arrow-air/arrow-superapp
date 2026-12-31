@@ -20,23 +20,23 @@ const logTo = computed(() => ({ path: '/', query: {
 } }));
 // Logged already: the entry, whoever logged it, in place of the claim.
 const entry = computed(() => entryFor(props.kind, props.refId));
-onMounted(() => { if (trusted.value) void loadWork(); });
+onMounted(() => { if (canPost.value) void loadWork(); });
 const c = computed(() => claimOf(props.kind, props.refId));
 const isMine = computed(() => mine(c.value));
 const who = computed(() => (c.value ? person(c.value.by)?.name ?? 'Someone' : ''));
-import { entryFor, loadWork, trusted } from '../growth/work';
+import { entryFor, loadWork, canPost } from '../growth/work';
 </script>
 
 <template>
   <span v-if="entry" class="clm on logged" :data-claim="`${kind}:${refId}`" data-claim-state="logged" :title="`Logged on the Work board as ${entry.id}: ${entry.title}`">
     <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
-    <RouterLink v-if="trusted" :to="{ path: '/', query: { s: 'work', work: entry.id } }" data-claim-entry>{{ compact ? entry.id : `Logged as ${entry.id}` }}</RouterLink>
+    <RouterLink v-if="canPost" :to="{ path: '/', query: { s: 'work', work: entry.id } }" data-claim-entry>{{ compact ? entry.id : `Logged as ${entry.id}` }}</RouterLink>
     <span v-else>Logged</span>
   </span>
   <span v-else-if="isMine" class="clm on mine" :data-claim="`${kind}:${refId}`" data-claim-state="mine">
     <img v-if="!remote" class="pic" :src="DEMO_AVATAR" alt="" /><Avatar v-else id="me" :size="16" />
     <span>You're on it<template v-if="!compact"> · {{ timeLeft(c!) }}</template></span>
-    <RouterLink v-if="!compact && trusted" class="let" :to="logTo" data-claim-log>Log it</RouterLink>
+    <RouterLink v-if="!compact && canPost" class="let" :to="logTo" data-claim-log>Log it</RouterLink>
     <button v-if="!compact" type="button" class="let" @click="release(kind, refId)">Let go</button>
   </span>
   <span v-else-if="c" class="clm on" :data-claim="`${kind}:${refId}`" data-claim-state="taken" :title="`${who} claimed this; ${timeLeft(c)}`">
