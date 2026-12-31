@@ -18,7 +18,7 @@ number of bodies; and per body, matched by name (then by order among equal names
 edges, vertices, face types, volume, area and mass (relative 1e-7 plus absolute 1e-6), centre of
 mass and bounding box (1e-5 mm). Changed warning text is reported but does not fail the gate.
 A one-release waiver lets only differences accepted for a specific pair of releases through:
-the original single-measure WAIVERS or the complete, exact body deltas in caribou_deltas.
+the original single-measure WAIVERS or the complete, exact body deltas in CARIBOU_DECISIONS.
 Waived differences are listed under "Waived" in the summary, never dropped silently.
 Standard library only, like verify.py.
 """
@@ -86,11 +86,30 @@ WAIVERS = (
 )
 
 
-# Same observed data, separate approvals. Never infer eligibility from matching data.
+# d-40737: Caribou eb6e4db, Dec 31. Keep the full reported coordinate, not a
+# positional tolerance around either endpoint. Areas use the six places in gate.md.
+_DEC31 = {
+    "pt1.5/cad/solidcraft/harness.json": (
+        ({"bbox.min.z": (-45.371084501106814, -45.3710742805278)},
+         ("PW-CABLE-003-Silicone_8AWG_Black [Cable_R_X15_minus_8AWG] (6)",)),
+    ),
+    "pt1.5/cad/solidcraft/power.json": (
+        ({"area_mm2": (937011.432518, 937009.447191)}, (
+            "reexpressed",  # PW-BAT-000-Battery:1 in the report
+            *(f"reexpressed (03_Power:1/PW-BAT-000-Battery:{i})" for i in range(2, 7)),
+        )),
+    ),
+    "pt1.5/cad/solidcraft/sensors.json": (
+        ({"area_mm2": (30876.894289, 30876.889157)}, ("Nanoradar_NRA-15",)),
+    ),
+}
+
+# Never infer eligibility from matching data. Each release pair names its own manifest.
 CARIBOU_DECISIONS = {
-    ("0.68.0", "0.75.0", "caribou"): "d-d0b42",  # Dec 27
-    ("0.68.0", "0.76.0", "caribou"): "d-a7e97",  # Dec 28
-    ("0.68.0", "0.77.0", "caribou"): "d-97de4",  # Dec 29
+    ("0.68.0", "0.75.0", "caribou"): ("d-d0b42", caribou_deltas.SECTIONS),  # Dec 27
+    ("0.68.0", "0.76.0", "caribou"): ("d-a7e97", caribou_deltas.SECTIONS),  # Dec 28
+    ("0.68.0", "0.77.0", "caribou"): ("d-97de4", caribou_deltas.SECTIONS),  # Dec 29
+    ("0.78.0", "0.79.0", "caribou"): ("d-40737", _DEC31),
 }
 
 
@@ -159,9 +178,9 @@ def pair_bodies(old, new):
 
 def waivers_for(old_version, new_version, project, path):
     """Waivers for one design and one pair of releases: all four must match exactly."""
-    decision = CARIBOU_DECISIONS.get((old_version, new_version, project))
-    if decision and path in caribou_deltas.SECTIONS:
-        deltas = {name: fields for fields, names in caribou_deltas.SECTIONS[path] for name in names}
+    decision, sections = CARIBOU_DECISIONS.get((old_version, new_version, project), (None, {}))
+    if path in sections:
+        deltas = {name: fields for fields, names in sections[path] for name in names}
         return [{"decision": decision, "deltas": deltas}]
     return [w for w in WAIVERS if (w["old"], w["new"], w["project"], w["path"]) == (old_version, new_version, project, path)]
 
@@ -185,6 +204,9 @@ def matches_delta(actual, expected):
         for value, target in zip(pair, expected[key]):
             if key == "area_mm2":
                 if not is_number(value) or not math.isfinite(value) or round(value, 6) != target:
+                    return False
+            elif key == "bbox.min.z":
+                if not is_number(value) or value != target:
                     return False
             elif key == "face_types":
                 if value != target or not all(type(n) is int for n in value.values()):
@@ -220,8 +242,20 @@ def compare_body(a, b, waivers=(), waived=None):
         problems.append(f"center_of_mass {a.get('center_of_mass')} → {b.get('center_of_mass')}")
     box_a, box_b = a.get("bbox") or {}, b.get("bbox") or {}
     for corner in ("min", "max"):
-        if not points_close(box_a.get(corner), box_b.get(corner)):
-            problems.append(f"bbox {corner} {box_a.get(corner)} → {box_b.get(corner)}")
+        left, right = box_a.get(corner), box_b.get(corner)
+        if points_close(left, right):
+            continue
+        # Only a minimum Z difference can qualify. X/Y and the maximum corner
+        # still have to pass their ordinary checks; malformed points never qualify.
+        if (corner == "min" and waived is not None and isinstance(name, str) and name == b.get("name")
+                and all(isinstance(p, list) and len(p) == 3 and all(is_number(v) and math.isfinite(v) for v in p)
+                        for p in (left, right)) and points_close(left[:2], right[:2])):
+            delta = {"bbox.min.z": (left[2], right[2])}
+            waiver = next((w for w in waivers if matches_delta(delta, w.get("deltas", {}).get(name))), None)
+            if waiver:
+                waived.append(f"bbox.min.z {left[2]} → {right[2]}, waived ({waiver['decision']})")
+                continue
+        problems.append(f"bbox {corner} {left} → {right}")
     return problems
 
 
@@ -435,11 +469,11 @@ def rebuild(cli, source, folder, timeout):
 
 def check_sections(results, old_version, new_version):
     """Don't apply a subset of the approved deltas if a whole section goes missing."""
-    for old, new, project in CARIBOU_DECISIONS:
+    for (old, new, project), (_, sections) in CARIBOU_DECISIONS.items():
         if (old_version, new_version) != (old, new):
             continue
         found = {r["path"] for r in results if r["project"] == project}
-        missing = caribou_deltas.SECTIONS.keys() - found
+        missing = sections.keys() - found
         verify.ensure(not missing, f"Missing waiver sections: {', '.join(sorted(missing))}")
 
 
