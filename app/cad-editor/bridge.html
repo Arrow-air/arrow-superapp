@@ -95,7 +95,7 @@ const sections={
 let context;
 // The SolidCraft release this editor runs. scripts/cad/solidcraft-pin.mjs keeps this line
 // equal to scripts/cad/solidcraft.json; the editor opens that format and every older one.
-const solidcraft={version:'0.78.0',format:108};
+const solidcraft={version:'0.79.0',format:109};
 function openableFormat(doc,label) {
   const number=typeof doc?.format==='string' ? /^solidcraft\/([1-9][0-9]{0,8})$/.exec(doc.format)?.[1] : undefined;
   if(number && Number(number)>solidcraft.format)
@@ -178,7 +178,7 @@ const airframes=new Map([
 // used only when this editor's engine is the one that wrote it, and only after its bytes have the
 // listed size and SHA-256; anything else (no cache, another build, a missing or wrong object, a
 // failed open) opens exactly as without caches. The host names a source hash, never a URL.
-const modelCaches={"engine":"ace77d113b88e63d900276d91ab0fda13a9feba482d720139a111a39bbb1b154","caches":{"170429d1f8744f9c8f1b77fab3201a5c2e60aeee2f8f9e554453ec052070e9b5":{"section":"airframe","cache":"65e55b747aa0a66b732a51864003ff9243ca3fec2fe3ea62a856a023d430b6e0","bytes":10879908,"bodies":126}}};
+const modelCaches={"engine":"","caches":{}};
 const cacheStore='https://supabase.arrowair.com/storage/v1/object/public/sa-cad-pt15-public-v1/sha256/';
 const hex=bytes=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
 function cacheEntry(section,source){
