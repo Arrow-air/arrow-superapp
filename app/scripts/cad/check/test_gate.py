@@ -458,6 +458,82 @@ class Dec29WaiverTest(Dec27WaiverTest):
             self.assertEqual(gate.waivers_for("0.68.0", "0.77", "caribou", path), [])
 
 
+class Dec31WaiverTest(unittest.TestCase):
+    pair = ("0.78.0", "0.79.0", "caribou")
+    cable = "PW-CABLE-003-Silicone_8AWG_Black [Cable_R_X15_minus_8AWG] (6)"
+    batteries = ["reexpressed"] + [f"reexpressed (03_Power:1/PW-BAT-000-Battery:{i})" for i in range(2, 7)]
+
+    @staticmethod
+    def path(section):
+        return f"pt1.5/cad/solidcraft/{section}.json"
+
+    def reports(self, section):
+        if section == "harness":
+            return [rebuild([body(self.cable, bbox={"min": [475.4754988180649, 6.25, z], "max": [480, 10, 10]})])
+                    for z in (-45.371084501106814, -45.3710742805278)]
+        if section == "power":
+            return [rebuild([body(name, area_mm2=a) for name in self.batteries]) for a in (937011.432518, 937009.447191)]
+        return [rebuild([body("Nanoradar_NRA-15", area_mm2=a)]) for a in (30876.894289, 30876.889157)]
+
+    def compare(self, section, old, new):
+        waived = []
+        failures, _ = gate.compare(old, new, gate.waivers_for(*self.pair, self.path(section)), waived)
+        return failures, waived
+
+    def test_eight_reported_changes_only(self):
+        for section, count in [("harness", 1), ("power", 6), ("sensors", 1)]:
+            old, new = self.reports(section)
+            self.assertEqual(len(gate.compare(old, new)[0]), count)
+            failures, waived = self.compare(section, old, new)
+            self.assertEqual(failures, [])
+            self.assertEqual(len(waived), count)
+            for line in waived:
+                self.assertIn("waived (d-40737)", line)
+                self.assertIn("bbox.min.z -45.371084501106814 → -45.3710742805278" if section == "harness"
+                              else "area_mm2", line)
+            self.assertTrue(self.compare(section, new, old)[0])
+            self.assertTrue(self.compare(section, old, old)[0])
+            for scope in [("0.77.0", "0.79.0", "caribou"), ("0.78.0", "0.79.1", "caribou"),
+                          ("0.78.0", "0.79.0", "quiver")]:
+                self.assertFalse(gate.waivers_for(*scope, self.path(section)))
+            self.assertFalse(gate.waivers_for(*self.pair, self.path(section) + ".bak"))
+
+    def test_no_coordinate_or_endpoint_leeway(self):
+        for side in (0, 1):
+            for corner in ("min", "max"):
+                for axis in range(3):
+                    reports = self.reports("harness")
+                    reports[side]["report"]["bodies"][0]["bbox"][corner][axis] += (
+                        1e-12 if corner == "min" and axis == 2 else 0.001)
+                    self.assertTrue(self.compare("harness", *reports)[0], (side, corner, axis))
+            for section in ("power", "sensors"):
+                for i in range(6 if section == "power" else 1):
+                    reports = self.reports(section)
+                    reports[side]["report"]["bodies"][i]["area_mm2"] += 0.000001
+                    self.assertTrue(self.compare(section, *reports)[0], (side, section, i))
+
+    def test_no_partial_duplicate_or_other_changes(self):
+        for section in ("harness", "power", "sensors"):
+            for case in ("missing", "duplicate", "renamed", "extra field"):
+                old, new = self.reports(section)
+                for report in (old, new):
+                    bodies = report["report"]["bodies"]
+                    if case == "missing":
+                        bodies.pop()
+                    elif case == "duplicate":
+                        bodies.append(bodies[0])
+                    elif case == "renamed":
+                        bodies[0]["name"] += " (copy)"
+                    elif report is new:
+                        bodies[0]["edges"] += 1
+                self.assertTrue(self.compare(section, recount(old), recount(new))[0], (section, case))
+        sections = [dict(project="caribou", path=self.path(s)) for s in ("power", "harness", "sensors")]
+        gate.check_sections(sections, *self.pair[:2])
+        for i in range(3):
+            with self.assertRaises(ValueError):
+                gate.check_sections(sections[:i] + sections[i+1:], *self.pair[:2])
+
+
 class FormatPolicyTest(unittest.TestCase):
     def test_accepts_the_pinned_format_and_every_older_one(self):
         for number in range(1, verify.FORMAT + 1):
