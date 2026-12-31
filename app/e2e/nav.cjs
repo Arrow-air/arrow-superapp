@@ -65,10 +65,10 @@ const hashPath = (p) => decodeURIComponent(new URL(p.url()).hash.replace(/^#/, '
     await back.waitFor({ timeout: 10000 });
     check((await back.innerText()).trim() === 'Back to Quiver', 'after a reload the bar still says "Back to Quiver"');
 
-    // Join has the bar too.
+    // Join has no sidebar (one question at a time); the top bar has just a way out.
     await p.goto(`${BASE}/join`);
-    await back.waitFor({ timeout: 10000 });
-    check((await back.innerText()).trim() === 'Back to Quiver', 'Join offers the way back too');
+    await p.waitForSelector('section[data-step]', { timeout: 10000 });
+    check(!(await back.isVisible()) && !(await dash.count()) && await p.locator('[data-leave]').isVisible(), 'Join has no navigation, just a way out in the top bar');
     await ctx.close();
 
     // A first visit straight to the dashboard falls back to Quiver's home.

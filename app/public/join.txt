@@ -1,0 +1,129 @@
+# Joining Arrow for someone: a guide for AI agents
+
+Arrow is a community that designs, builds and flies its own aircraft. Join asks
+for a name, and then has one sentence to fill in. It makes a contributor
+profile, which Arrow uses to match people with open tasks and discussions. A
+person on the core team reads every profile.
+
+If someone asked you to join Arrow for them, you can fill it in and
+submit it yourself. The form is at #/join on this same site.
+
+## Before you start
+
+- You need a browser that runs JavaScript. There is no API for this yet.
+- The sentence has blanks. Some are text boxes; the others open a menu of
+  checkboxes, which you can also move through with its "Next" button.
+- A press ticks a choice and a second press clears it. Some answers may already
+  be filled in, so read the whole sentence before you submit: it shows
+  everything that is chosen, with long lists cut to "2 more".
+- Submit only for someone who asked you to, and only as themselves.
+- Once submitted, anyone signed in to Arrow can see the profile.
+
+## Answer honestly
+
+- Use what you already know about the person. Don't guess.
+- Claim a skill only if you can point to something they have done with it. Someone
+  still learning can claim it, once they have used it.
+- Two or three skills you are sure of are better than ten that might be true.
+  One is enough: a wrong one gets them work they can't do.
+- Write in their voice, plainly. Polish counts for nothing here.
+- Leave out anything private they wouldn't want other members to read.
+
+## 1. Sign in
+
+Press "Continue with GitHub" or "Continue with email". If they aren't signed in
+already, let them do this part: never ask them for their password. (If the page
+says it is a demo, there are no accounts and either button carries on.) An
+unfinished profile comes back with the answers it had.
+
+## 2. "First, what's your name?"
+
+- Name (required): as other people will see it, 80 characters at most. It may be
+  filled in from their account, so check it's the name they want.
+- Your color (required): one of ten. It goes on their avatar and their dashboard,
+  so ask them which they'd like.
+- Your icon (required, unless they upload a photo): Drone, Plane, Helicopter,
+  Rocket, Propeller, Planet, Moon, Sun, Telescope, Compass, Mountains, Pine tree,
+  Leaf, Clover, Lotus, Waves, Snowflake, Flame, Lightning, Anchor, Sailboat,
+  Lighthouse, Wrench, Chip, Feather, Guitar or Knight. "Or upload a photo" is for them
+  to do; the photo gets a ring of their color, or a wash of it.
+- Discord username (optional): 40 characters at most, so the team can reach
+  them. Other members can see it too.
+
+Press "Continue". The sentence opens, starting with that name.
+
+## 3. "I'd like to contribute to ..." (pick at least one)
+
+The menu is called "How would you like to contribute?" and may already be open:
+
+- Design and engineering: CAD, electronics and aircraft design
+- Building hardware: print and assemble
+- Writing software: apps, firmware, docs and tools
+- Flying and testing: missions and flight logs
+- Creating and sharing: videos, guides and social media
+- Governance and funding: proposals, tokens and funding
+- Just following along: updates and votes. This clears the others, and the
+  sentence no longer asks for skills.
+
+## 4. "and I'm interested in ..." (pick at least one)
+
+The menu is called "What are you interested in?". Each one adds a pane to
+their dashboard. Some may already be ticked. "All engineering
+projects" ticks the first four, and "Follow everything" ticks them all:
+
+- Quiver: quadcopter
+- Spearhead: fixed-wing aircraft
+- Caribou: heavy-lift aircraft
+- Longshot: battery pack
+- Community: meet other members
+- DAO Voting: vote on proposals
+- Growth and Ops: help run Arrow
+
+## 5. "I can do ..." (pick at least one)
+
+The menu is called "What can you do?". It lists every area, the ones that fit
+their picks first, with a search box. These are the only skills Arrow uses,
+spelled exactly like this:
+
+- Engineering: Mechanical, CAD, Electrical, Aerodynamics, Power, Propulsion, Certification, Safety
+- Flight Systems: Firmware, Software, Controls, Autonomy, Telemetry, Simulation
+- Flight Ops: Piloting, Flight Test, Maintenance, Support, Regulatory, Missions
+- Manufacturing: 3D Printing, Machining, Composites, Assembly, Sourcing, Quality
+- Design: Industrial, Interface, Graphics
+- Content: Documentation, Media, Social Media
+- Growth: Marketing, Community, Business Development
+- Local: Hosting, Workshops, Vertiports
+- Operations: Governance, Tokenomics, Coordination, Legal, Tooling
+
+If two skills seem to fit the same experience, pick the closer one.
+
+## 6. Their bio (optional)
+
+Once the sentence is done, "+ Add a bio in your own words" appears under it. Who
+they are, what they've done and what they'd like to work on, in a few sentences,
+500 characters at most. It goes on their profile and the core team reads it, so
+fill it in if you know it. Left empty, Arrow writes one from
+the interests and projects you ticked.
+
+## 7. Submit
+
+One main button leads through the steps: "Next: interests", then "Next: skills".
+It won't go past a step until something is ticked. After the last step it says
+"Join Arrow" (on a phone, press "Done" first). Press it.
+
+## 8. Check it worked
+
+The page says "You're in" and shows their member card with the sentence on it.
+If a message in red appears instead, it says what to fix. Nothing typed is lost.
+
+Then tell the person everything you submitted, so they can correct it: their
+name, color, icon, Discord username, interests, projects, skills and bio. They
+can change it all at #/join, signed in. The page also drafts a hello for Arrow's
+Discord. Don't post it unless they ask.
+
+## Optional, afterwards
+
+Their dashboard offers five more sections, under "Add more to your profile":
+"Something you've built", "Links to your work", "Place and tools", "Time" and
+"Map and privacy". Fill these in only if they ask you to. "Something you've
+built" also asks what went wrong along the way, and must be a true story.

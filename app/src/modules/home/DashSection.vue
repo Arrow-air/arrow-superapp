@@ -6,6 +6,7 @@ import Icon from '../../frame/Icon.vue';
 import SourceIcon from '../../frame/SourceIcon.vue';
 import AppIcon from '../../frame/AppIcon.vue';
 import ClaimButton from './ClaimButton.vue';
+import PayoutsPanel from '../growth/PayoutsPanel.vue';
 import { Tag } from '../../frame/kit';
 import { shortDate } from '../../data/quiver';
 import { zoneLabel, zonePath, findProject } from '../../frame/nav';
@@ -258,6 +259,7 @@ const weeks = computed(() => {
         <div class="tile"><span>Runway, in USDC and ETH</span><b>{{ runway }} months</b></div>
         <RouterLink class="tile link" :to="{ path: '/', query: { s: 'work' } }"><span>Work to review</span><b>{{ toReview }}</b></RouterLink>
       </div>
+      <PayoutsPanel />
       <h2 class="sub">Holdings</h2>
       <ul class="rows">
         <li v-for="h in [...TREASURY.holdings].sort((a, b) => (a.asset === 'ARROW' ? -1 : b.asset === 'ARROW' ? 1 : 0))" :key="h.asset"><div class="row"><span class="ri mono">{{ h.asset }}</span><span class="rt"><b>{{ h.amount }} {{ h.asset }}</b><span class="rd">{{ h.chain }}</span></span><span class="rv">{{ usd(holdingUsd(h)) }}</span></div></li>

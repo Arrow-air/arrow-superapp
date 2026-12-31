@@ -15,9 +15,12 @@ import LinkWallet from './modules/wallet/LinkWallet.vue';
 import { session } from './lib/session';
 import { useWorkspace } from './frame/useWorkspace';
 import { findProject } from './frame/nav';
+import { joining } from './frame/quiet';
 
 const { route, project, tab, item } = useWorkspace();
 const inWorkspace = computed(() => !!project.value && !!tab.value);
+// Joining: the lockup, the avatar and a way out, no navigation (frame/quiet.ts).
+const quiet = computed(() => route.path === '/join' && joining.value);
 // A project's dashboard on Arrow's home (#/?project=quiver) wears that
 // project's colour too (Gavin, Dec 11).
 const inked = computed(() => project.value ?? (route.path === '/' && typeof route.query.project === 'string' ? findProject(route.query.project) : undefined));
@@ -73,7 +76,7 @@ watch(
 
 <template>
   <div class="shell">
-  <div class="frame">
+  <div class="frame" :class="{ quiet }">
     <!-- Navigation (Gavin, Dec 9): the top bar has the lockup, the app
          dropdown and its version ("Quiver Dev Kit"), the ⌘K search field,
          then the dashboard and the wallet, compact, on the right. Under it
@@ -83,11 +86,12 @@ watch(
     <div class="app" :style="accent">
       <div class="top">
         <div class="brand"><ArrowLockup /></div>
-        <AppTabs class="appsel" />
-        <SideHead class="search" />
+        <AppTabs v-if="!quiet" class="appsel" />
+        <SideHead v-if="!quiet" class="search" />
         <div class="band">
           <span class="spacer"></span>
-          <AccountBar />
+          <div id="join-actions"></div>
+          <AccountBar :quiet="quiet" />
         </div>
       </div>
       <div class="body" :style="appInk" :data-app-ink="inked?.accent">
@@ -111,7 +115,7 @@ watch(
         </div>
       </div>
     </div>
-    <AppFooter />
+    <AppFooter v-if="!quiet" />
   </div>
   <SignInDialog />
   <LinkWallet />
@@ -200,6 +204,10 @@ watch(
   .search { flex: none; order: 1; margin-left: auto; }
   .band { order: 2; margin-left: 0 !important; }
   .under { flex-direction: column; }
+  /* Joining: the way out and the avatar on the right, and the page scrolls with
+     the window, so its bar of buttons stays at the bottom of the screen. */
+  .quiet .band { margin-left: auto !important; }
+  .quiet .slot { overflow: visible; }
   .body > .wide { padding-left: var(--gutter); }
   .slot { min-height: 60dvh; }
 }

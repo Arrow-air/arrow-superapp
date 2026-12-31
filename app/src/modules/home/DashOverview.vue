@@ -4,6 +4,8 @@
 // says what's waiting on you; four focus cards in their apps' colours with
 // the launcher's glass icons; the live vote with its count; work picked for
 // you; and Arrow's latest, beside the treasury for the Senate.
+import { itemsOf, SAFE, toSign, totals } from '../growth/payouts';
+import { money, nameOf } from '../growth/workView';
 import { computed } from 'vue';
 import Icon from '../../frame/Icon.vue';
 import SourceIcon from '../../frame/SourceIcon.vue';
@@ -14,6 +16,9 @@ import { greeting, firstName } from '../registry/you';
 import { DEMO_AVATAR, DEMO_COLOR, DEMO_NAME } from '../../frame/account';
 import { session } from '../../lib/session';
 import { usePictureColor } from '../../lib/avatarColor';
+import { myLook } from '../../frame/me';
+import LookAvatar from '../registry/LookAvatar.vue';
+import ProfileExtras from '../registry/ProfileExtras.vue';
 import { remote } from '../../lib/backend';
 import { shortDate } from '../../data/quiver';
 import { tally, until } from '../governance/governance';
@@ -39,7 +44,8 @@ const hello = computed(() => `${greeting()}${helloName.value ? `, ${helloName.va
 // picture when signed in, Sleety's stand-in in the demo.
 const picture = computed(() => (remote ? session.member?.avatar_url ?? null : DEMO_AVATAR));
 const sampled = usePictureColor(picture);
-const me = computed(() => (remote ? sampled.value : DEMO_COLOR));
+// The colour they picked when they joined wins (Gavin, Dec 29).
+const me = computed(() => myLook.value?.color ?? (remote ? sampled.value : DEMO_COLOR));
 const ink = (accent: string) => (accent === 'amber' ? 'rgba(48, 30, 0, 0.88)' : 'rgba(255, 255, 255, 0.96)');
 const glass = (accent: string) => ({ '--a9': `var(--${accent}-9)`, '--ink': ink(accent) });
 
@@ -61,7 +67,7 @@ const focus = computed(() => [
   { id: 'inbox', accent: 'jade', icon: 'help' as const, n: String(inboxCount.value), label: 'Support',
     sub: `DMs, Discord and social questions, and ${unanswered.value.length} unanswered threads`, cta: 'Answer', to: { path: '/', query: { s: 'inbox' } } },
   // The Work board in place of bounties (Gavin, Dec 14): log what you did, paid after the weekly review.
-  { id: 'work', accent: 'amber', icon: 'check-square' as const, n: String(toReview.value), label: 'On the Work board',
+  { id: 'work', accent: 'amber', icon: 'ui-card' as const, n: String(toReview.value), label: 'On the Work board',
     sub: toReview.value === 1 ? '1 entry for this week\'s review' : `${toReview.value} entries for this week's review`, cta: 'Log your work', unit: undefined as string | undefined, to: { path: '/', query: { s: 'work' } } },
 ]);
 
@@ -96,7 +102,8 @@ const latestCall = computed(() => meetings.value[0]);
   <div class="ov" data-home-overview>
     <div class="pane mine" :class="{ tinted: !!me }" :style="me ? { '--me': me } : undefined" :data-me-color="me ?? undefined">
       <header class="hero">
-        <img v-if="picture" class="me-pic" :src="picture" alt="" />
+        <LookAvatar v-if="myLook" :look="myLook" :size="56" flip />
+        <img v-else-if="picture" class="me-pic" :src="picture" alt="" />
         <div class="hi">
           <h1 class="title" data-home-hello>{{ hello }}</h1>
           <p class="sum">{{ summary }}</p>
@@ -104,6 +111,11 @@ const latestCall = computed(() => meetings.value[0]);
       </header>
 
       <header class="ph"><div><h2>Waiting on you</h2><p>Your tasks, votes and questions, and the money on offer right now.</p></div></header>
+      <!-- A payout waiting on your signature (Gavin, Dec 17), for Senate members who own the Safe. -->
+      <FrameCard v-for="b in toSign" :key="b.id" class="tosign" :to="{ path: '/', query: { s: 'treasury' } }" :title="`To sign: payout ${b.id}`" :desc="`${money(totals(itemsOf(b)).usd)} to ${itemsOf(b).length} ${itemsOf(b).length === 1 ? 'person' : 'people'} · ${b.signed.length} of ${SAFE.threshold} signed · proposed by ${nameOf(b.by)}`" :style="glass('plum')" :data-to-sign="b.id">
+        <template #icon><span class="glass sm"><Icon name="send" :size="16" /></span></template>
+        <span class="fcta">Sign in Safe <Icon name="chevron-right" :size="12" /></span>
+      </FrameCard>
       <section class="focus" aria-label="Waiting on you">
         <FrameCard v-for="f in focus" :key="f.id" :to="f.to" :title="f.label" :desc="f.sub" :style="glass(f.accent)" :data-focus="f.id">
           <template #icon><span class="glass sm"><Icon :name="f.icon" :size="16" /></span></template>
@@ -111,6 +123,7 @@ const latestCall = computed(() => meetings.value[0]);
           <span class="fcta">{{ f.cta }} <Icon name="chevron-right" :size="12" /></span>
         </FrameCard>
       </section>
+      <ProfileExtras :me="profile" />
     </div>
 
     <DashProjectPane v-for="mp in myProjects" :key="mp.id" :project="mp" />
@@ -308,6 +321,7 @@ const latestCall = computed(() => meetings.value[0]);
 .glass.sm { width: 34px; height: 34px; }
 
 /* Focus cards: one number each, in its app's colour (FrameCard). */
+.tosign { margin: 0 0 12px; }
 .focus { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .focus .glass.sm { width: 30px; height: 30px; flex: none; }
 .fn { color: var(--fg); font-size: 32px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.1; }

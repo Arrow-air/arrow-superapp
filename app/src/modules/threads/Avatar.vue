@@ -1,12 +1,18 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { person } from './store';
+import { myLook } from '../../frame/me';
+import { session } from '../../lib/session';
+import LookAvatar from '../registry/LookAvatar.vue';
 const props = withDefaults(defineProps<{ id: string; size?: number }>(), { size: 18 });
 const p = computed(() => person(props.id));
+const look = computed(() => (props.id === 'me' || props.id === session.userId ? myLook.value : null));
 </script>
 
 <template>
+  <LookAvatar v-if="look" :look="look" :size="size" :title="p?.name" />
   <span
+    v-else
     class="av"
     :data-hue="p?.hue"
     :style="{ width: `${size}px`, height: `${size}px`, fontSize: `${Math.round(size * 0.42)}px` }"

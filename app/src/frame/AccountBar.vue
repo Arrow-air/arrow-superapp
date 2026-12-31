@@ -10,6 +10,8 @@ import { DEMO_AVATAR, balanceShow, contributor, formatMoney, quote, quoteValue, 
 import { arrowLine, arrowRate, ethLine, ethRate, since, usd, usePrices, type Rate } from '../lib/prices';
 import { arrowAmount, myArrow, myLinks } from '../modules/wallet/wallet';
 import Avatar from '../modules/threads/Avatar.vue';
+import LookAvatar from '../modules/registry/LookAvatar.vue';
+import { myLook } from './me';
 import { remote } from '../lib/backend';
 import { session } from '../lib/session';
 import { backTo } from './back';
@@ -17,6 +19,8 @@ import { backTo } from './back';
 // Top right: the bell and the dashboard button on their own, then a toolbar
 // (after coss ui Toolbar) holding the balance with its quote select, and the
 // contributor, which opens the wallet drawer.
+// Quiet (joining, frame/quiet.ts): just the avatar.
+const props = defineProps<{ quiet?: boolean }>();
 // The demo's balance: the ARROW in the wallets linked in this browser.
 // It's worth what the market says (lib/prices.ts); each currency in the menu
 // names the price it uses, with its source and age.
@@ -57,7 +61,7 @@ const balanceLabel = computed(() => {
 const walletOpen = ref(false);
 // Live, signed in: the balance shows once a wallet is linked (the demo visitor
 // always has one), and your name opens the same wallet drawer.
-const showBalance = computed(() => !remote || myLinks.value.length > 0);
+const showBalance = computed(() => !props.quiet && (!remote || myLinks.value.length > 0));
 const whoName = computed(() => (remote ? session.member?.display_name ?? '' : contributor.name));
 // Your Arrow when signed in (the demo visitor always is); the join wizard otherwise.
 const route = useRoute();
@@ -70,15 +74,15 @@ const dashLabel = computed(() => (onDashboard.value ? `Back to ${backTo.value.la
 
 <template>
   <div class="account">
-    <NotificationsBell />
-    <RouterLink class="tbtn dash" :to="dashTo" :aria-current="onDashboard ? 'page' : undefined" :aria-label="dashLabel" :title="dashLabel" data-dashboard-button>
+    <NotificationsBell v-if="!quiet" />
+    <RouterLink v-if="!quiet" class="tbtn dash" :to="dashTo" :aria-current="onDashboard ? 'page' : undefined" :aria-label="dashLabel" :title="dashLabel" data-dashboard-button>
       <Icon name="grid" :size="12" class="icon" />
       <span class="hide-md">Contributor Dashboard</span>
       <span class="show-md">Dashboard</span>
     </RouterLink>
 
-    <button v-if="remote && !session.member" class="tbtn signin" type="button" @click="session.signInOpen = true">Sign in</button>
-    <div v-else class="toolbar" role="toolbar" aria-label="Wallet">
+    <button v-if="remote && !session.member && !quiet" class="tbtn signin" type="button" @click="session.signInOpen = true">Sign in</button>
+    <div v-else-if="!remote || session.member" class="toolbar" role="toolbar" aria-label="Wallet">
       <Menu v-if="showBalance" class="hide-sm" :items="quotes" :current="quote" align="end" @select="quote = $event as Quote">
         <template #trigger="{ open, toggle }">
           <button
@@ -148,8 +152,9 @@ const dashLabel = computed(() => (onDashboard.value ? `Back to ${backTo.value.la
           <span v-if="session.member && session.member.role !== 'member'" class="rolechip">{{ session.member.role }}</span>
         </template>
         <template v-else>
-          <span class="avatar" aria-hidden="true">
-            <img :src="DEMO_AVATAR" alt="" />
+          <span class="avatar" :class="{ mine: myLook }" aria-hidden="true">
+            <LookAvatar v-if="myLook" :look="myLook" :size="22" />
+            <img v-else :src="DEMO_AVATAR" alt="" />
             <span class="status" title="Wallet connected"></span>
           </span>
           <span class="hide-sm">{{ contributor.name }}</span>
@@ -257,7 +262,8 @@ const dashLabel = computed(() => (onDashboard.value ? `Back to ${backTo.value.la
   font-weight: 700;
   text-shadow: 0 1px 0 rgb(255 255 255 / 0.2);
 }
-.avatar img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+.avatar.mine { border-radius: 50%; background: none; box-shadow: none; }
+.avatar > img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 .status {
   position: absolute;
   right: -2px;

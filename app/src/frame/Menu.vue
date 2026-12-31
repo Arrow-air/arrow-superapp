@@ -12,12 +12,18 @@ const root = ref<HTMLElement>();
 const onDoc = (e: MouseEvent) => {
   if (!root.value?.contains(e.target as Node)) open.value = false;
 };
-const onKey = (e: KeyboardEvent) => e.key === 'Escape' && (open.value = false);
+// Escape closes an open menu only: it runs first (capture) and marks the key as
+// used, so a pane behind the menu stays open.
+const onKey = (e: KeyboardEvent) => {
+  if (e.key !== 'Escape' || !open.value) return;
+  open.value = false;
+  e.preventDefault();
+};
 document.addEventListener('click', onDoc);
-document.addEventListener('keydown', onKey);
+document.addEventListener('keydown', onKey, true);
 onBeforeUnmount(() => {
   document.removeEventListener('click', onDoc);
-  document.removeEventListener('keydown', onKey);
+  document.removeEventListener('keydown', onKey, true);
 });
 
 function choose(id: string) {

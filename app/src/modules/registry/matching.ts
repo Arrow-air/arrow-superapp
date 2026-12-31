@@ -93,7 +93,7 @@ export const GUIDE_STEP_TAGS: Record<string, Tags> = {
   'store-ship': { d: ['Safety', 'Regulatory', 'Sourcing'] },
 };
 
-export interface Interests { can: string[]; learn: string[]; tools: Tool[]; lanes: Lane[]; build?: BuildOption[] }
+export interface Interests { can: string[]; learn: string[]; tools: Tool[]; lanes: Lane[]; build?: BuildOption[]; projects?: string[] }
 export interface MatchItem {
   key: string;
   kind: 'guide' | 'thread' | 'zone';
@@ -104,6 +104,8 @@ export interface MatchItem {
   because: string;
   to: RouteLocationRaw;
   score: number;
+  /** In a project they follow: those come before everything else. */
+  followed: boolean;
 }
 
 interface Hit { score: number; can: string[]; learn: string[]; tools: Tool[]; lane: boolean }
@@ -126,10 +128,13 @@ function why(h: Hit, more?: string) {
 }
 const projectLabel = (id: string | undefined) => findProject(id)?.label ?? 'Arrow';
 
-/** Up to `max` places to start, best first, at most two of any kind from the guide. */
+/** Up to `max` places to start, the projects they follow first and the best first
+ * within those, at most two of any kind from the guide. */
 export function matchesFor(me: Interests, threads: Thread[], guideSteps: GuideStep[], answered: (question: string) => boolean, max = 5): MatchItem[] {
   if (me.lanes.length === 1 && me.lanes[0] === 'follow') return [];
   const out: MatchItem[] = [];
+  const follows = (project: string | undefined) => !!project && !!me.projects?.includes(project);
+  const best = (a: MatchItem, b: MatchItem) => Number(b.followed) - Number(a.followed) || b.score - a.score;
   for (const s of guideSteps) {
     const tags = GUIDE_STEP_TAGS[s.id];
     const open = s.questions.filter((q) => !answered(q.id)).length;
@@ -141,7 +146,7 @@ export function matchesFor(me: Interests, threads: Thread[], guideSteps: GuideSt
     out.push({
       key: `guide:${s.id}`, kind: 'guide', where: 'Longshot · Manufacturing guide',
       title: `${s.title}: ${open} open question${open === 1 ? '' : 's'}`,
-      because: why(h, 'your answer goes straight into the guide'), to: { path: '/longshot/build/guide', query: { step: s.id } }, score: h.score + bonus,
+      because: why(h, 'your answer goes straight into the guide'), to: { path: '/longshot/build/guide', query: { step: s.id } }, score: h.score + bonus, followed: follows('longshot'),
     });
   }
   const zonesWithThreads = new Set<string>();
@@ -155,7 +160,7 @@ export function matchesFor(me: Interests, threads: Thread[], guideSteps: GuideSt
     const n = liveComments(t).length;
     out.push({
       key: `thread:${t.id}`, kind: 'thread', where: `${projectLabel(projectOf(t))} · ${zoneLabel(t.zone)}`, title: t.title,
-      because: why(h, `open ${t.type}, ${n} comment${n === 1 ? '' : 's'}`), to: { path: zonePath(t.zone), query: { thread: t.id } }, score: h.score + 0.5,
+      because: why(h, `open ${t.type}, ${n} comment${n === 1 ? '' : 's'}`), to: { path: zonePath(t.zone), query: { thread: t.id } }, score: h.score + 0.5, followed: follows(projectOf(t)),
     });
   }
   for (const [zone, tags] of Object.entries(ZONE_TAGS)) {
@@ -164,10 +169,10 @@ export function matchesFor(me: Interests, threads: Thread[], guideSteps: GuideSt
     if (h.score < 3) continue;
     out.push({
       key: `zone:${zone}`, kind: 'zone', where: `${projectLabel(projectOfZone(zone))} · ${zoneLabel(zone)}`,
-      title: `${zoneLabel(zone)}: no open threads yet. Start one.`, because: why(h), to: zonePath(zone), score: h.score - 1,
+      title: `${zoneLabel(zone)}: no open threads yet. Start one.`, because: why(h), to: zonePath(zone), score: h.score - 1, followed: follows(projectOfZone(zone)),
     });
   }
-  out.sort((a, b) => b.score - a.score);
+  out.sort(best);
   // A mix: the best of each kind first, then the rest by score, with at most
   // two from any one zone, so one busy zone doesn't fill the list.
   const picked: MatchItem[] = [];
@@ -182,9 +187,9 @@ export function matchesFor(me: Interests, threads: Thread[], guideSteps: GuideSt
     picked.push(m);
   };
   const firsts = (['guide', 'thread', 'zone'] as const).map((k) => out.find((m) => m.kind === k)).filter((m): m is MatchItem => !!m);
-  for (const m of firsts.sort((a, b) => b.score - a.score)) take(m);
+  for (const m of firsts.sort(best)) take(m);
   for (const m of out) take(m);
-  return picked.sort((a, b) => b.score - a.score);
+  return picked.sort(best);
 }
 
 /** What the matches came from: "Electrical, Power, Assembly and your spot welder". */
