@@ -459,6 +459,8 @@ class Dec29WaiverTest(Dec27WaiverTest):
 
 
 class Dec31WaiverTest(unittest.TestCase):
+    decision = "d-40737"
+    other_target = "0.79.1"
     pair = ("0.78.0", "0.79.0", "caribou")
     cable = "PW-CABLE-003-Silicone_8AWG_Black [Cable_R_X15_minus_8AWG] (6)"
     batteries = ["reexpressed"] + [f"reexpressed (03_Power:1/PW-BAT-000-Battery:{i})" for i in range(2, 7)]
@@ -488,13 +490,13 @@ class Dec31WaiverTest(unittest.TestCase):
             self.assertEqual(failures, [])
             self.assertEqual(len(waived), count)
             for line in waived:
-                self.assertIn("waived (d-40737)", line)
+                self.assertIn(f"waived ({self.decision})", line)
                 self.assertIn("bbox.min.z -45.371084501106814 → -45.3710742805278" if section == "harness"
                               else "area_mm2", line)
             self.assertTrue(self.compare(section, new, old)[0])
             self.assertTrue(self.compare(section, old, old)[0])
-            for scope in [("0.77.0", "0.79.0", "caribou"), ("0.78.0", "0.79.1", "caribou"),
-                          ("0.78.0", "0.79.0", "quiver")]:
+            for scope in [("0.77.0", self.pair[1], "caribou"), ("0.78.0", self.other_target, "caribou"),
+                          ("0.78.0", self.pair[1], "quiver")]:
                 self.assertFalse(gate.waivers_for(*scope, self.path(section)))
             self.assertFalse(gate.waivers_for(*self.pair, self.path(section) + ".bak"))
 
@@ -532,6 +534,17 @@ class Dec31WaiverTest(unittest.TestCase):
         for i in range(3):
             with self.assertRaises(ValueError):
                 gate.check_sections(sections[:i] + sections[i+1:], *self.pair[:2])
+
+
+class Jan1WaiverTest(Dec31WaiverTest):
+    pair = ("0.78.0", "0.80.0", "caribou")
+    decision = "d-e4f5a"
+    other_target = "0.80.1"
+
+    def test_no_intermediate_or_future_pair(self):
+        for section in ("harness", "power", "sensors"):
+            for versions in [("0.79.0", "0.80.0"), ("0.78.0", "0.81.0"), ("0.80.0", "0.78.0")]:
+                self.assertFalse(gate.waivers_for(*versions, "caribou", self.path(section)))
 
 
 class FormatPolicyTest(unittest.TestCase):

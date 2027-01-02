@@ -110,6 +110,7 @@ CARIBOU_DECISIONS = {
     ("0.68.0", "0.76.0", "caribou"): ("d-a7e97", caribou_deltas.SECTIONS),  # Dec 28
     ("0.68.0", "0.77.0", "caribou"): ("d-97de4", caribou_deltas.SECTIONS),  # Dec 29
     ("0.78.0", "0.79.0", "caribou"): ("d-40737", _DEC31),
+    ("0.78.0", "0.80.0", "caribou"): ("d-e4f5a", _DEC31),  # Jan 1: same eight deltas, gate.md 3064dad3
 }
 
 
