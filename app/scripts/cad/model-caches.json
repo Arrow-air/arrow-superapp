@@ -1,6 +1,13 @@
 {
   "solidcraft": "0.80.0",
   "image": "sha256:d595d7035b1f49e2d85953b07e36bb12ba9162f4318f7514998d950db1f78148",
-  "engine": "",
-  "caches": {}
+  "engine": "052817ba494b942ccbaea671a6da3bf71d4c72f17b61fd164b603a6949950d8d",
+  "caches": {
+    "170429d1f8744f9c8f1b77fab3201a5c2e60aeee2f8f9e554453ec052070e9b5": {
+      "section": "airframe",
+      "cache": "a3ce666eca7209b93c818d3009ae66068e600aae6a8c462a20c701698f654bf7",
+      "bytes": 10879901,
+      "bodies": 126
+    }
+  }
 }
