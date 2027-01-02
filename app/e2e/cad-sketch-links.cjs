@@ -81,7 +81,8 @@ async function run(){
   const browser=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader']});
   try{
     const p=await browser.newPage({viewport:{width:1440,height:900}});
-    p.setDefaultTimeout(15000);
+    const timeout=15000;
+    p.setDefaultTimeout(timeout);
     const errors=[];
     let old=false;
     p.on('pageerror',e=>errors.push(e.message));
@@ -109,6 +110,21 @@ async function run(){
     const summary=p.getByLabel('Engineering change summary');
     const bridgeFrame=()=>p.frames().find(f=>f.url().includes('/bridge.html') && !f.url().includes('mesh='));
     const notice=dlg.locator('.sketch-links');
+    // The notice pushes the editor iframe down. Chrome can still route a pointer event
+    // into the old frame bounds after the button has appeared. Repeat only the hover
+    // until the button receives it, then click once, sharing the original action budget.
+    async function clickNotice(name){
+      const target=button(notice,name), deadline=performance.now()+timeout;
+      const remaining=()=>{
+        const ms=deadline-performance.now();
+        if(ms<=0)throw Error('Pointer did not reach the sketch notice: '+name);
+        return Math.ceil(ms);
+      };
+      do{
+        await target.hover({timeout:remaining()});
+      }while(!await target.evaluate(el=>el.matches(':hover'),undefined,{timeout:remaining()}));
+      await target.click({timeout:remaining()});
+    }
     // Edit all 6 battery guides (no second question about the shared part), then the cut. Caribou
     // main's real sections show their published overview layers (public/cad/pt15, served by the app
     // itself) under the published body names, with no SolidCraft build: on a fresh page and after
@@ -140,15 +156,16 @@ async function run(){
     assert.equal(await summary.count(),0);
     assert.equal(await idb(p,'caribou/mounts-and-guides'),undefined);
     // Keep editing: nothing converted, nothing saved; Review draft asks again.
-    await button(notice,'Keep editing').click();
+    await clickNotice('Keep editing');
     await notice.waitFor({state:'hidden'});
     assert.equal(await calls('unlinkSketches'),0);
     await button(dlg,'Review draft').click();
     await notice.getByText(NOTICE).waitFor();
     // Convert: exactly the linked sketch, then the draft saves with plain lines.
-    await button(notice,'Convert to plain lines').click();
+    await clickNotice('Convert to plain lines');
     await summary.locator('.placements').filter({hasText:'6 changed · 14 unchanged'}).waitFor();
     assert.deepEqual(await bridgeFrame().evaluate(()=>window.converted),{sketches:[40]});
+    assert.equal(await calls('unlinkSketches'),1);
     const saved=await idb(p,'caribou/mounts-and-guides');
     assert.equal(saved.document,docs.unlinked);
     assert.deepEqual(linkedSketches(saved.document),{sketches:[],other:0});
@@ -159,13 +176,14 @@ async function run(){
     await open();
     await bridgeFrame().evaluate(()=>{window.fail=true;});
     await review('linked');
-    await button(notice,'Convert to plain lines').click();
+    await clickNotice('Convert to plain lines');
     await notice.getByText('Converting the links would have changed the model, so nothing changed.').waitFor();
     await notice.getByText(STEPS,{exact:false}).waitFor();
+    assert.equal(await calls('unlinkSketches'),1);
     assert.equal(await button(notice,'Convert to plain lines').count(),0);
     assert.equal(await summary.count(),0);
     assert.equal(await idb(p,'caribou/mounts-and-guides'),undefined);
-    await button(notice,'Keep editing').click();
+    await clickNotice('Keep editing');
     await notice.waitFor({state:'hidden'});
 
     // Links outside a sketch: not offered for conversion.
